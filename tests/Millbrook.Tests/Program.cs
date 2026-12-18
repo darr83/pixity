@@ -9,6 +9,14 @@ if (args.Length > 0 && args[0] == "dump-map")
     w.Write(t.Cells); foreach (var h in t.H) w.Write(h);
     return 0;
 }
+if (args.Length > 0 && args[0] == "draw-map")
+{
+    var city = new Millbrook.City(new Millbrook.CitySettings { FastGrowth = true });
+    Millbrook.DemoTown.Build(city, new Millbrook.DemoTown.Options { City = args.Length > 2 && args[2] == "city" });
+    Console.WriteLine($"pop {city.Pop.Count} homes {city.Zones.Buildings.Sum(b => b.Alive ? b.Homes : 0)} jobs {city.Zones.Buildings.Sum(b => b.Alive ? b.Jobs : 0)}");
+    DebugDraw.Write(city, args[1], new(0, 0), new(2048, 2048), 1400);
+    return 0;
+}
 if (args.Length > 0 && args[0] == "draw-town")
 {
     var city = new Millbrook.City(new Millbrook.CitySettings { FastGrowth = true });
@@ -33,6 +41,55 @@ if (args.Length > 0 && args[0] == "services-report")
     }
     Console.WriteLine(Report.Full(city));
     Console.WriteLine($"{sw.Elapsed.TotalSeconds:F1}s total");
+    return 0;
+}
+if (args.Length > 0 && args[0] == "transport-report")
+{
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    var c = new Millbrook.City(new Millbrook.CitySettings { FastGrowth = true });
+    Millbrook.DemoTown.Build(c, new Millbrook.DemoTown.Options { City = args.Length > 2 && args[2] == "city" });
+    c.Settings.FastGrowth = false;
+    c.StartDay();
+    Console.WriteLine($"built in {sw.Elapsed.TotalSeconds:F1}s; pop {c.Pop.Count}");
+    if (args.Length < 4) foreach (var st in c.Transit.Stops) { var sg = c.Roads.Segments[st.Seg]; Console.WriteLine($"    stop {st.Id} {st.Name} {st.Kind} seg {st.Seg} type {sg.Type} tram {sg.Tram} s {st.S:F0}/{sg.Length:F0} pos {st.Pos} A {sg.A}({c.Roads.Nodes[sg.A].Segs.Count}) B {sg.B}({c.Roads.Nodes[sg.B].Segs.Count}) valid {c.Router.Valid(sg.Id*2)} {c.Router.Valid(sg.Id*2+1)}"); }
+    foreach (var l in c.Transit.Lines) Console.WriteLine($"  line {l.Name} {l.Mode} stops {l.Stops.Count} ok {l.Ok} {l.Problem} cycle {l.CycleSeconds/60:F0} min alloc {l.Allocated}/{l.Vehicles} suggested {l.SuggestedVehicles}");
+    int days = args.Length > 1 ? int.Parse(args[1]) : 1;
+    double end = Millbrook.Core.GameClock.At(c.Clock.Day + days, 0.01);
+    while (c.Clock.Seconds < end)
+    {
+        var t0 = sw.Elapsed.TotalSeconds;
+        c.RunFor(3600);
+        Console.WriteLine(TransportReport.Line(c) + $" | {(sw.Elapsed.TotalSeconds - t0) * 1000 / 7200:F2} ms/tick");
+    }
+    Console.WriteLine(TransportReport.Full(c));
+    return 0;
+}
+if (args.Length > 0 && args[0] == "tram-debug")
+{
+    var c = new Millbrook.City(new Millbrook.CitySettings { FastGrowth = true });
+    Millbrook.DemoTown.Build(c, new Millbrook.DemoTown.Options { City = args.Length > 1 && args[1] == "city" });
+    c.Settings.FastGrowth = false;
+    c.StartDay();
+    var l = c.Transit.Lines[int.Parse(args.Length > 2 ? args[2] : "0")];
+    Console.WriteLine($"{l.Name}: patterns {l.Pattern.Length}: " + string.Join(" | ", Enumerable.Range(0, l.Pattern.Length).Select(p => string.Join(",", l.Pattern[p].Select(s => c.Transit.Stops[s].Name)) + " legs " + string.Join(",", l.LegTime[p].Select(x => x.ToString("F0"))))));
+    for (int i = 0; i < 30; i++)
+    {
+        c.RunFor(300);
+        var vs = c.Transit.Vehicles.Where(v => v.Line == l.Id).Select(v => $"{v.State}:p{v.Pattern}i{v.Index}{(v.Traffic >= 0 ? "@" + c.Traffic.Vehicles[v.Traffic].Speed.ToString("F0") + "s" + c.Traffic.Vehicles[v.Traffic].Stuck.ToString("F0") : "")}r{v.Riders.Count}");
+        Console.WriteLine($"{c.Clock.Format()} next {string.Join(",", l.NextStart)} runs {l.RunsToday} board {l.BoardingsToday} waiting {string.Join(",", l.Stops.Select(s => c.Transit.Stops[s].Waiting.Count))} | {string.Join(" ", vs)}");
+    }
+    return 0;
+}
+if (args.Length > 0 && args[0] == "mode-debug")
+{
+    var c = new Millbrook.City(new Millbrook.CitySettings { FastGrowth = true });
+    Millbrook.DemoTown.Build(c, new Millbrook.DemoTown.Options { City = args.Length > 1 && args[1] == "city" });
+    c.Settings.FastGrowth = false;
+    c.StartDay();
+    int n = 0;
+    c.Travel.Debug = s => { if (n++ % 300 == 0) Console.WriteLine(s); };
+    c.RunFor(Millbrook.Core.GameClock.At(0, 9) - c.Clock.Seconds);
+    Console.WriteLine($"households with car {c.Pop.Households.Count(h => h.Alive && h.HasCar)}/{c.Pop.Households.Count(h => h.Alive)}; car at home {c.Pop.Households.Count(h => h.Alive && h.HasCar && h.CarAt == h.Home)}");
     return 0;
 }
 if (args.Length > 0 && args[0] == "autotest-sim")

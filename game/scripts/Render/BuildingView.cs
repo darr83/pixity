@@ -92,7 +92,7 @@ public partial class BuildingView : Node3D
             var b = _city.Zones.Buildings[lot.Building];
             if (b.State != BuildState.Built || b.Homes == 0 || b.Style is Style.Shops) continue;
             uint h = b.Seed;
-            if (h % 100 < (b.Style == Style.Flats ? 70 : 35))
+            if (h % 100 < (b.Style is Style.Flats or Style.Tower ? 70 : 35))
             {
                 float u = 0.25f + (h >> 8) % 50 / 100f;
                 GardenTrees.Add((lot.At(u, 0.88f), lot.Ground, 0.8f + (h >> 16) % 40 / 100f));
@@ -148,6 +148,7 @@ public partial class BuildingView : Node3D
                 break;
             }
             case Style.Flats:
+            case Style.Tower:
                 mb.GroundQuad(q[0], q[1], q[2], q[3], g, Pal.Lawn2);
                 mb.GroundQuad(lot.At(0, 0.85f), lot.At(1, 0.85f), q[2], q[3], g + 0.02f, Pal.AsphaltL);
                 break;
@@ -155,6 +156,7 @@ public partial class BuildingView : Node3D
                 mb.GroundQuad(q[0], q[1], q[2], q[3], g, Pal.Pave);
                 break;
             case Style.Offices:
+            case Style.OfficeTower:
                 mb.GroundQuad(q[0], q[1], q[2], q[3], g, Pal.Concrete);
                 mb.GroundQuad(lot.At(0, 0), lot.At(1, 0), lot.At(1, 0.12f), lot.At(0, 0.12f), g + 0.02f, Pal.Lawn);
                 break;
@@ -235,6 +237,35 @@ public partial class BuildingView : Node3D
                     WindowBand(mb, fp[2], fp[3], centre, g + f * info.FloorHeight + 1.0f, 1.3f, 2.2f, seed + 9 + (uint)f);
                 }
                 Door(mb, fp[0], fp[1], centre, g, 0.5f, 2.2f);
+                break;
+            }
+            case Style.Tower:
+            {
+                // 1960s council tower: concrete with coloured balcony panels and a lift motor room on top
+                var col = (seed % 2) == 0 ? Pal.Concrete : Pal.Stone;
+                var panel = ((seed >> 3) % 4) switch { 0 => Pal.Teal, 1 => Pal.Mustard, 2 => Pal.Bus, _ => Pal.Navy.Lightened(0.3f) };
+                mb.Prism(fp, g, g + wallH, col, col.Darkened(0.2f), Pal.RoofFlat);
+                Parapet(mb, fp, g + wallH);
+                for (int f = 0; f < info.Floors; f++)
+                    for (int side = 0; side < 4; side++)
+                        WindowBand(mb, fp[side], fp[(side + 1) % 4], centre, g + f * info.FloorHeight + 0.9f, 1.3f, 2.0f, seed + (uint)(f * 4 + side), 0.55f);
+                var dir = Geo.Norm(fp[1] - fp[0]);
+                var outN = OutNormal(fp[0], fp[1], centre);
+                for (int f = 1; f < info.Floors; f += 1)
+                    mb.Box((fp[0] + fp[1]) * 0.5f + outN * 0.5f, dir, SV2.Distance(fp[0], fp[1]) * 0.18f, 0.5f, g + f * info.FloorHeight, g + f * info.FloorHeight + 1.0f, panel, panel.Darkened(0.1f));
+                mb.Box(centre, dir, 3f, 2.5f, g + wallH, g + wallH + 3f, col.Darkened(0.1f), Pal.RoofFlat);
+                Door(mb, fp[0], fp[1], centre, g, 0.5f, 2.4f, 2.2f);
+                break;
+            }
+            case Style.OfficeTower:
+            {
+                var glass = (seed % 3) switch { 0 => Pal.Glass, 1 => Pal.Teal.Darkened(0.2f), _ => Pal.Navy.Lightened(0.2f) };
+                mb.Prism(fp, g, g + wallH, glass, glass.Darkened(0.2f), Pal.RoofFlat);
+                for (int f = 0; f < info.Floors; f++)
+                    for (int side = 0; side < 4; side++)
+                        BuildingView.Edge(mb, fp[side], fp[(side + 1) % 4], g + f * info.FloorHeight, 0.35f, 0.15f, Pal.Concrete);
+                Parapet(mb, fp, g + wallH);
+                mb.Box(centre, Geo.Norm(fp[1] - fp[0]), 4f, 3f, g + wallH, g + wallH + 2.5f, Pal.Rock, Pal.RoofFlat);
                 break;
             }
             case Style.Shops:

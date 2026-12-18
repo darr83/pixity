@@ -316,27 +316,48 @@ public sealed class InspectTool : Tool
     public override string Hint => "Click a car or a building to see who's inside";
     public int Vehicle = -1;
     public int Building = -1;
+    public int Stop = -1;
+    public int Walker = -1;
     public bool Follow;
 
     public override void OnClick(SV2 p, MouseButton button, bool dbl)
     {
         if (button != MouseButton.Left) return;
-        Vehicle = -1; Building = -1;
+        Vehicle = -1; Building = -1; Stop = -1; Walker = -1;
         float best = 9;
         foreach (var v in City.Traffic.Vehicles)
         {
             if (!v.Alive) continue;
             City.Traffic.Pose(v, out var vp, out _, out _);
             float d = SV2.Distance(vp, p);
+            // long vehicles: also near their middle
+            if (v.Length > 8) { City.Traffic.PoseBack(v, v.Length * 0.5f, out var mid, out _, out _); d = Math.Min(d, SV2.Distance(mid, p)); }
             if (d < best) { best = d; Vehicle = v.Id; }
         }
-        if (Vehicle < 0) Building = City.Zones.BuildingAt(p);
-        if (dbl && Vehicle >= 0) Follow = true;
+        if (Vehicle < 0)
+        {
+            float bs = 10;
+            foreach (var st in City.Transit.Stops)
+                if (st.Alive && SV2.Distance(st.Pos, p) < bs) { bs = SV2.Distance(st.Pos, p); Stop = st.Id; }
+        }
+        if (Vehicle < 0 && Stop < 0)
+        {
+            float bw = 2.5f;
+            double now = City.Clock.Seconds;
+            foreach (var w in City.Travel.Peds.All)
+            {
+                if (!w.Alive) continue;
+                float d = SV2.Distance(City.Travel.Peds.Where(w, now, out _), p);
+                if (d < bw) { bw = d; Walker = w.Id; }
+            }
+        }
+        if (Vehicle < 0 && Stop < 0 && Walker < 0) Building = City.Zones.BuildingAt(p);
+        if (dbl && (Vehicle >= 0 || Walker >= 0)) Follow = true;
     }
 
     public override bool OnKey(Key key, bool shift)
     {
-        if (key == Key.F && Vehicle >= 0) { Follow = !Follow; return true; }
+        if (key == Key.F && (Vehicle >= 0 || Walker >= 0)) { Follow = !Follow; return true; }
         return false;
     }
 
@@ -358,6 +379,23 @@ public sealed class InspectTool : Tool
             }
             o.Ribbon(pts, 0.6f, new Color(1, 0.85f, 0.3f, 0.6f));
             if (Follow) Game.Cam.Target = new Vector3(p.X, Game.Cam.Target.Y, p.Y);
+        }
+        if (Walker >= 0)
+        {
+            var w = City.Travel.Peds.All[Walker];
+            if (!w.Alive) { Walker = -1; Follow = false; }
+            else
+            {
+                var p = City.Travel.Peds.Where(w, City.Clock.Seconds, out _);
+                o.Ring(p, 2, 0.4f, new Color(1, 0.85f, 0.3f, 0.95f));
+                o.Ribbon(w.Path.Pts, 0.4f, new Color(1, 0.85f, 0.3f, 0.5f));
+                if (Follow) Game.Cam.Target = new Vector3(p.X, Game.Cam.Target.Y, p.Y);
+            }
+        }
+        if (Stop >= 0)
+        {
+            var st = City.Transit.Stops[Stop];
+            if (!st.Alive) Stop = -1; else o.Ring(st.Pos, 5, 0.6f, new Color(1, 0.85f, 0.3f, 0.95f));
         }
         if (Building >= 0)
         {

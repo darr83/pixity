@@ -29,6 +29,7 @@ public sealed class RoadSegment
     public float[] Heights;     // per Center point
     public bool[] Bridge;       // per Center point
     public float TrimA, TrimB;  // metres cut back at each end for the junction box
+    public bool Tram;           // tram rails laid in this road
 
     public RoadType RT => RoadType.Get(Type);
     public float Length => Center.Length;
@@ -265,6 +266,7 @@ public sealed class RoadNetwork
         KillSegment(s, false);
         var s1 = NewSegment(s.A, node.Id, c1, s.Type);
         var s2 = NewSegment(node.Id, s.B, c2, s.Type);
+        s1.Tram = s2.Tram = s.Tram;
         SegmentSplit?.Invoke(segId, s1.Id, s2.Id, t);
         return node.Id;
     }

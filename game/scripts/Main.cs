@@ -38,12 +38,19 @@ public partial class Main : Node
     ShaderMaterial _toon, _post;
     Godot.Environment _env;
     double _simDebt;
-    public double LastSimMs;
+    public double LastSimMs, LastViewMs;
+    TransportView _transport;
     public string SavePath => ProjectSettings.GlobalizePath("user://millbrook.sav");
     Vector2 _dragFrom; bool _dragging;
     double _lastClickTime; SV2 _lastClickPos;
 
     public override void _Ready()
+    {
+        try { Ready_(); }
+        catch (Exception e) { GD.PrintErr(e.ToString()); throw; }
+    }
+
+    void Ready_()
     {
         var args = OS.GetCmdlineUserArgs();
         GetWindow().Title = "Millbrook";
@@ -74,6 +81,7 @@ public partial class Main : Node
         _trees = new TreeView(); _world.AddChild(_trees);
         _traffic = new TrafficView(); _world.AddChild(_traffic);
         _services = new ServiceView(); _world.AddChild(_services);
+        _transport = new TransportView(); _world.AddChild(_transport);
         Data = new DataOverlay(); _world.AddChild(Data);
         _overlay = new Overlay(); _world.AddChild(_overlay);
 
@@ -83,6 +91,7 @@ public partial class Main : Node
         ToolList.Add(new ZoneTool { Game = this });
         ToolList.Add(new ServiceTool { Game = this });
         ToolList.Add(new BulldozeTool { Game = this });
+        ToolList.Add(new TransportTool { Game = this });
         CurrentTool = ToolList[0];
 
         var ui = new CanvasLayer();
@@ -94,7 +103,13 @@ public partial class Main : Node
         NewCity(!empty, setupHud: false);
         Hud.Setup(this);
 
-        if (args.Any(a => a.StartsWith("--autotest")))
+        if (args.Any(a => a.StartsWith("--benchmark")))
+        {
+            var file = args.First(a => a.StartsWith("--benchmark")).Split('=').ElementAtOrDefault(1) ?? "user://benchmark.txt";
+            int frames = int.TryParse(args.FirstOrDefault(a => a.StartsWith("--frames="))?.Split('=')[1], out int f) ? f : 600;
+            AddChild(new Testing.Benchmark { Game = this, OutFile = file, Quit = args.Contains("--quit"), Frames = frames });
+        }
+        else if (args.Any(a => a.StartsWith("--autotest")))
         {
             var dir = args.First(a => a.StartsWith("--autotest")).Split('=').ElementAtOrDefault(1) ?? "user://autotest";
             AddChild(new Testing.AutoTest { Game = this, OutDir = dir });
@@ -103,14 +118,14 @@ public partial class Main : Node
 
     // ---------------------------------------------------------------- city lifecycle
 
-    public void NewCity(bool demo, bool setupHud = true)
+    public void NewCity(bool demo, bool setupHud = true, bool big = false)
     {
         var settings = new CitySettings();
         var city = new City(settings);
         if (demo)
         {
             settings.FastGrowth = true;
-            DemoTown.Build(city);
+            DemoTown.Build(city, new DemoTown.Options { City = big });
             settings.FastGrowth = false;
             city.StartDay();
         }
@@ -123,7 +138,7 @@ public partial class Main : Node
         }
         AttachCity(city);
         Cam.Target = new Vector3(1250, 8, 1300);
-        if (setupHud) Hud.Toast(demo ? "Demo town ready: 10,000 people are starting their Monday." : "Empty valley: start with a road.");
+        if (setupHud) Hud.Toast(!demo ? "Empty valley: start with a road." : big ? $"Millbrook city: {city.Pop.Count:N0} people, tower blocks, an office quarter and seven lines." : "Demo town ready: 10,000 people are starting their Monday.");
     }
 
     void AttachCity(City city)
@@ -135,6 +150,7 @@ public partial class Main : Node
         _trees.Setup(city, _toon, _buildings);
         _traffic.Setup(city);
         _services.Setup(city, _toon);
+        _transport.Setup(city, _toon, _traffic.Mat);
         Data.Setup(city);
         _overlay.Setup(city);
         foreach (var t in ToolList) t.Cancel();
@@ -175,6 +191,12 @@ public partial class Main : Node
 
     public override void _Process(double delta)
     {
+        try { Process_(delta); }
+        catch (Exception e) { GD.PrintErr(e.ToString()); throw; }
+    }
+
+    void Process_(double delta)
+    {
         // simulation, within a time budget so the frame rate holds
         var sw = System.Diagnostics.Stopwatch.StartNew();
         _simDebt += SpeedFactor[Speed] * Math.Min(delta, 0.1);
@@ -190,13 +212,17 @@ public partial class Main : Node
 
         Cam.LowResHeight = (int)(_vp.Size.Y);
         KeyboardPan(delta);
+        sw.Restart();
         _terrain.UpdateDirty();
         _roads.Refresh();
         _buildings.Refresh();
         _trees.Refresh();
         _traffic.Refresh(delta);
         _services.Refresh(delta);
+        _transport.ShowRoutes = CurrentTool is TransportTool || Hud.LinesOpen;
+        _transport.Refresh(delta);
         Data.Refresh(delta);
+        LastViewMs = sw.Elapsed.TotalMilliseconds;
         DayNight();
 
         // tool hover + preview
@@ -306,6 +332,8 @@ public partial class Main : Node
                 case Key.V: SetTool(ToolList[4]); break;
                 case Key.B: SetTool(ToolList[5]); break;
                 case Key.M: Hud.ToggleBudget(); break;
+                case Key.T: SetTool(ToolList[6]); break;
+                case Key.L: if (Hud.LinesOpen) Hud.CloseLines(); else Hud.OpenLines(-1); break;
                 case Key.Tab when CurrentTool is not ServiceTool: SetTool(ToolList[4]); break;
                 case Key.I: SetTool(ToolList[0]); break;
                 case Key.F5: SaveGame(); break;

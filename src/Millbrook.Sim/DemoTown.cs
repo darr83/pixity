@@ -1,6 +1,7 @@
 using System.Numerics;
 using Millbrook.Roads;
 using Millbrook.Services;
+using Millbrook.Transport;
 using Millbrook.Zoning;
 
 namespace Millbrook;
@@ -19,6 +20,9 @@ public static class DemoTown
         public bool Zones = true;
         public float Scale = 1f; // 1 = full town (~10k people)
         public bool Services = true;
+        public bool Transport = true;
+        /// <summary>The 50,000-person city: tower-block estates and an office quarter added to the town.</summary>
+        public bool City;
     }
 
     public static void Build(City city, Options opt = null)
@@ -106,6 +110,8 @@ public static class DemoTown
         Zone(city, Rect(1390, 1360, 1940, 1760), ZoneType.Industrial, Style.Factory, Tenure.Private);
 
         if (opt.Services) PlaceServices(city);
+        if (opt.Transport) PlaceTransport(city);
+        if (opt.City) PlaceCity(city, opt.Transport);
 
         city.Settings.FreeBuilding = free;
         // the demo town is a gift: start its council with sensible money rather than every lot sale
@@ -149,11 +155,162 @@ public static class DemoTown
         Svc(c, ServiceType.WindTurbine, 1300, 430);
     }
 
+    /// <summary>A tram up the high street, three bus lines, a taxi firm with ranks, car parks and footpaths.</summary>
+    static void PlaceTransport(City c)
+    {
+        // depots and car parks
+        Svc(c, ServiceType.BusDepot, 1365, 1880);
+        Svc(c, ServiceType.TramDepot, 1250, 1950);
+        Svc(c, ServiceType.TaxiOffice, 1360, 1020);
+        Svc(c, ServiceType.MultiStoreyCarPark, 1355, 1665);
+        Svc(c, ServiceType.CarPark, 1540, 1015);
+
+        // tram rails: hospital, down the north road, round the roundabout, along the high street and south
+        c.LayTramTrack(V(1331, 860), V(1300, 1600));
+        c.LayTramTrack(V(1300, 1600), V(1290, 1890));
+        var tram = new List<int>();
+        foreach (var (x, y) in new[] { (1331f, 880f), (1313f, 1030f), (1305f, 1180f), (1300f, 1420f), (1300f, 1560f), (1296f, 1760f), (1290f, 1880f) })
+            if (c.BuildStop(V(x, y), StopKind.Tram) is { } st) tram.Add(st.Id); else Console.Error.WriteLine($"DemoTown tram stop failed at {x},{y}: {c.LastMessage}");
+        var t1 = c.CreateLine(TransitMode.Tram, tram);
+        if (t1 != null) { t1.Vehicles = 4; t1.Name = "T1"; }
+
+        int[] Stops(params (float x, float y)[] pts)
+        {
+            var ids = new List<int>();
+            foreach (var (x, y) in pts)
+            {
+                var st = c.BuildStop(V(x, y), StopKind.Bus);
+                if (st != null) ids.Add(st.Id); else Console.Error.WriteLine($"DemoTown bus stop failed at {x},{y}: {c.LastMessage}");
+            }
+            return ids.ToArray();
+        }
+        var l1 = c.CreateLine(TransitMode.Bus, Stops((700, 1383), (902, 1520), (1100, 1596), (1270, 1385), (1450, 1226), (1800, 1146), (1960, 1110)));
+        if (l1 != null) { l1.Vehicles = 6; l1.DoubleDeckers = true; }
+        var l2 = c.CreateLine(TransitMode.Bus, Stops((641, 1120), (800, 1222), (1100, 1218), (1480, 1155), (1641, 1110), (1960, 1180)));
+        if (l2 != null) l2.Vehicles = 5;
+        var l3 = c.CreateLine(TransitMode.Bus, Stops((1325, 920), (1500, 994), (1641, 1180), (1661, 1420), (1560, 1560), (1800, 1690), (1665, 1820)));
+        if (l3 != null) l3.Vehicles = 4;
+
+        // taxi ranks: town centre and the hospital
+        c.BuildStop(V(1300, 1490), StopKind.TaxiRank);
+        c.BuildStop(V(1328, 960), StopKind.TaxiRank);
+
+        // footpaths along the river bank and up to the schools
+        c.BuildFootpath(V(560, 1330), V(575, 1520), V(560, 1740));
+        c.BuildFootpath(V(1000, 990), null, V(1010, 860));
+        c.BuildFootpath(V(1200, 1770), V(1000, 1800), V(700, 1772));
+    }
+
+    /// <summary>
+    /// Grows the town into a city of about 50,000: tower-block estates on the north bank and to the
+    /// south, an office quarter across the river, a new bridge, more services and transport.
+    /// </summary>
+    static void PlaceCity(City c, bool transport)
+    {
+        // roads: north bank grid, a second bridge, the office boulevard and the southern estate
+        Road(c, V(1240, 260), null, V(1760, 260), RoadType.ARoad);                       // office boulevard
+        Road(c, V(1250, 180), null, V(1760, 180), RoadType.Street);
+        foreach (var x in new float[] { 1500, 1760 }) Road(c, V(x, 180), null, V(x, 260), RoadType.Street);
+        Road(c, V(1250, 180), null, V(1240, 260), RoadType.Street);
+        Road(c, V(1760, 260), null, V(1960, 260), RoadType.Street);
+        Road(c, V(620, 40), null, V(620, 560), RoadType.Street);                         // school lane
+        Road(c, V(620, 40), null, V(700, 50), RoadType.Street);
+        Road(c, V(620, 560), null, V(700, 560), RoadType.Street);
+        Road(c, V(700, 222), V(1000, 215), V(1240, 258), RoadType.Street);
+        Road(c, V(700, 130), null, V(1250, 130), RoadType.Street);
+        Road(c, V(700, 50), null, V(1250, 50), RoadType.Street);
+        Road(c, V(700, 50), null, V(700, 200), RoadType.Street);
+        Road(c, V(1000, 50), null, V(1000, 200), RoadType.Street);
+        Road(c, V(1250, 50), null, V(1250, 180), RoadType.Street);
+        Road(c, V(700, 300), null, V(1258, 300), RoadType.Street);
+        Road(c, V(700, 380), null, V(1288, 380), RoadType.Street);
+        Road(c, V(700, 460), null, V(1311, 460), RoadType.Street);
+        Road(c, V(700, 540), null, V(1000, 540), RoadType.Street);
+        Road(c, V(700, 200), null, V(700, 560), RoadType.Street);
+        Road(c, V(1000, 200), null, V(1000, 540), RoadType.Street);
+        Road(c, V(1000, 540), V(1005, 760), V(1000, 990), RoadType.Street);              // the new bridge into town
+        Road(c, V(640, 1760), null, V(640, 1880), RoadType.Street);
+        Road(c, V(902, 1760), null, V(902, 1880), RoadType.Street);
+        Road(c, V(640, 1880), null, V(1180, 1880), RoadType.Street);
+        c.RefreshNetwork();
+
+        // tower-block estates and office towers
+        foreach (var (y0, y1, x1) in new[] { (182f, 260f, 1225f), (262f, 340f, 1245f), (342f, 420f, 1275f), (422f, 500f, 1295f) })
+        {
+            Zone(c, Rect(715, y0, 990, y1), ZoneType.Residential, Style.Tower, Tenure.Social);
+            Zone(c, Rect(1010, y0, x1, y1), ZoneType.Residential, Style.Tower, Tenure.Private);
+        }
+        Zone(c, Rect(715, 502, 990, 580), ZoneType.Residential, Style.Tower, Tenure.Private);
+        foreach (var (y0, y1) in new[] { (12f, 90f), (92f, 170f) })
+        {
+            Zone(c, Rect(715, y0, 990, y1), ZoneType.Residential, Style.Tower, Tenure.Private);
+            Zone(c, Rect(1010, y0, 1235, y1), ZoneType.Residential, Style.Tower, Tenure.Social);
+        }
+        Zone(c, Rect(660, 1840, 1170, 1922), ZoneType.Residential, Style.Tower, Tenure.Social);
+        Zone(c, Rect(1262, 140, 1745, 218), ZoneType.Commercial, Style.OfficeTower, Tenure.Private);
+        Zone(c, Rect(1262, 222, 1745, 305), ZoneType.Commercial, Style.OfficeTower, Tenure.Private);
+
+        // services for the new districts
+        Svc(c, ServiceType.PrimarySchool, 655, 290);
+        Svc(c, ServiceType.PrimarySchool, 662, 470);
+        Svc(c, ServiceType.PrimarySchool, 662, 140);
+        Svc(c, ServiceType.PrimarySchool, 1080, 590);
+        Svc(c, ServiceType.PrimarySchool, 600, 1820);
+        Svc(c, ServiceType.SecondarySchool, 1070, 660);
+        Svc(c, ServiceType.SecondarySchool, 575, 190);
+        Svc(c, ServiceType.GpSurgery, 655, 380);
+        Svc(c, ServiceType.GpSurgery, 655, 200);
+        Svc(c, ServiceType.GpSurgery, 1800, 220);
+        Svc(c, ServiceType.FireStation, 655, 540);
+        Svc(c, ServiceType.PoliceStation, 1300, 30);
+        Svc(c, ServiceType.AmbulanceStation, 950, 800);
+        Svc(c, ServiceType.Substation, 655, 30);
+        Svc(c, ServiceType.Substation, 1800, 140);
+        Svc(c, ServiceType.WaterTower, 655, 400);
+        Svc(c, ServiceType.WaterTower, 1800, 300);
+        Svc(c, ServiceType.WaterPumping, 1080, 720);
+        Svc(c, ServiceType.GasPowerStation, 1885, 205);
+        Svc(c, ServiceType.WasteDepot, 1060, 860);
+        Svc(c, ServiceType.CareHome, 1300, 200);
+        if (!transport) return;
+        Svc(c, ServiceType.TaxiOffice, 940, 650);
+
+        // the tram goes over the river to the office quarter
+        c.LayTramTrack(V(1331, 860), V(1700, 260));
+        var t1 = c.Transit.Lines.FirstOrDefault(l => l.Mode == TransitMode.Tram);
+        var north = new List<int>();
+        foreach (var (x, y) in new[] { (1690f, 262f), (1520f, 262f), (1350f, 262f), (1290f, 400f), (1331f, 650f) })
+            if (c.BuildStop(V(x, y), StopKind.Tram) is { } st) north.Add(st.Id); else Console.Error.WriteLine($"City tram stop failed at {x},{y}: {c.LastMessage}");
+        if (t1 != null) { t1.Stops.InsertRange(0, north); t1.Vehicles = 9; c.Transit.MarkDirty(t1); }
+
+        int[] Stops(params (float x, float y)[] pts)
+        {
+            var ids = new List<int>();
+            foreach (var (x, y) in pts)
+            {
+                var st = c.BuildStop(V(x, y), StopKind.Bus);
+                if (st != null) ids.Add(st.Id); else Console.Error.WriteLine($"City bus stop failed at {x},{y}: {c.LastMessage}");
+            }
+            return ids.ToArray();
+        }
+        var l4 = c.CreateLine(TransitMode.Bus, Stops((760, 222), (760, 380), (900, 460), (1001, 420), (1001, 300), (1150, 300), (1250, 180), (1600, 180)));
+        if (l4 != null) { l4.Vehicles = 6; l4.DoubleDeckers = true; }
+        var l5 = c.CreateLine(TransitMode.Bus, Stops((1150, 380), (1150, 460), (900, 540), (1002, 700), (1001, 900), (1100, 1150), (1300, 1500)));
+        if (l5 != null) { l5.Vehicles = 6; l5.DoubleDeckers = true; }
+        var l6 = c.CreateLine(TransitMode.Bus, Stops((700, 1880), (900, 1880), (1100, 1880), (903, 1700), (902, 1600), (1100, 1527)));
+        if (l6 != null) l6.Vehicles = 4;
+        c.BuildStop(V(1500, 262), StopKind.TaxiRank);
+    }
+
     static void Svc(City c, ServiceType t, float x, float y)
     {
+        var why = new List<string>();
         foreach (var (dx, dy) in new[] { (0f, 0f), (30f, 0f), (-30f, 0f), (0f, -25f), (60f, 0f), (-60f, 0f), (0f, 25f), (90f, 0f), (-90f, 0f) })
+        {
             if (c.PlaceService(t, V(x + dx, y + dy)) != null) return;
-        Console.Error.WriteLine($"DemoTown service failed: {t} at {x},{y}: {c.LastMessage}");
+            why.Add(c.LastMessage);
+        }
+        Console.Error.WriteLine($"DemoTown service failed: {t} at {x},{y}: {string.Join(" / ", why.Distinct())}");
     }
 
     static void Road(City c, Vector2 a, Vector2? ctrl, Vector2 b, int type)

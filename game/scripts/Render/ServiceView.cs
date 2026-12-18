@@ -63,6 +63,9 @@ public partial class ServiceView : Node3D
             var b = _city.Zones.Buildings[st.Building];
             s = s * 31 + st.Building * 7 + (int)b.State * 3 + (int)(b.Progress * 5) + (int)(b.Damage * 4) * 11 + st.Plots / 6 + (b.Alive ? 0 : 17);
         }
+        // buses and trams in their depots, cabs at their offices
+        foreach (var v in _city.Transit.Vehicles) if (v.State == Millbrook.Transport.VehState.Depot) s = s * 7 + v.Depot;
+        foreach (var cab in _city.Taxis.Cabs) if (cab.State == Millbrook.Transport.CabState.Idle && cab.Rank < 0) s = s * 5 + cab.Firm;
         return s;
     }
 
@@ -384,6 +387,79 @@ public partial class ServiceView : Node3D
                 mb.GableHouse(new[] { shed[1], shed[2], shed[3], shed[0] }, g, 8, 2, Pal.Teal.Darkened(0.15f), Pal.Teal.Darkened(0.3f), Pal.RoofFlat, Pal.RoofFlat.Darkened(0.15f));
                 for (int i = 0; i < 3; i++) BuildingView.Door(mb, shed[0], shed[1], Mid(shed), g, 0.2f + i * 0.3f, 5.5f, 4.5f, Pal.PaveD);
                 for (int i = 0; i < 4; i++) mb.Box(l.At(0.85f, 0.4f + i * 0.13f), Back(l), 1.8f, 1.1f, g, g + 1.4f, i % 2 == 0 ? Pal.Mustard : Pal.LeafL, Pal.Ink); // skips
+                break;
+            }
+            case ServiceType.BusDepot:
+            case ServiceType.TramDepot:
+            {
+                bool tram = b.Service == ServiceType.TramDepot;
+                Ground(mb, all, g, Pal.AsphaltL);
+                var shed = R(l, 0.08f, 0.42f, 0.92f, 0.95f);
+                mb.GableHouse(new[] { shed[1], shed[2], shed[3], shed[0] }, g, 8.5f, 2.5f, tram ? Pal.BrickD : Pal.Concrete, (tram ? Pal.BrickD : Pal.Concrete).Darkened(0.2f), Pal.RoofFlat, Pal.RoofFlat.Darkened(0.15f));
+                int doors = tram ? 3 : 4;
+                for (int i = 0; i < doors; i++) BuildingView.Door(mb, shed[0], shed[1], Mid(shed), g, (i + 0.5f) / doors, 5.5f, 4.8f, Pal.PaveD);
+                if (tram)
+                    for (int i = 0; i < doors; i++)
+                        foreach (var off in new[] { -0.72f, 0.72f })
+                        {
+                            float u = (0.08f + 0.84f * (i + 0.5f) / doors) + off / SV2.Distance(l.Corners[0], l.Corners[1]);
+                            BuildingView.Edge(mb, l.At(u, 0.0f), l.At(u, 0.42f), g + 0.03f, 0.03f, 0.09f, Pal.Rock);
+                        }
+                // vehicles parked in the yard
+                int parked = _city.Transit.Vehicles.Count(v => v.Depot == b.Id && v.State == Millbrook.Transport.VehState.Depot);
+                int k = 0;
+                for (int row = 0; row < 2 && k < parked; row++)
+                    for (int i = 0; i < 6 && k < parked; i++, k++)
+                    {
+                        var p0 = l.At(0.12f + i * 0.14f, 0.12f + row * 0.15f);
+                        var col = Pal.Lines[(k + (int)(seed % 8)) % Pal.Lines.Length];
+                        mb.Box(p0, Back(l), tram ? 7f : 5.6f, 1.25f, g, g + 3f, col, Pal.White);
+                    }
+                Sign(mb, l, 0.92f, g, tram ? Pal.Teal : Pal.Bus);
+                break;
+            }
+            case ServiceType.TaxiOffice:
+            {
+                Ground(mb, all, g, Pal.Asphalt);
+                var q = R(l, 0.1f, 0.4f, 0.9f, 0.92f);
+                Block(mb, q, g, 2, Pal.Render, seed, 3.2f);
+                mb.Box(l.At(0.5f, 0.4f) - Back(l) * 0.15f, Across(l), 6f, 0.15f, g + 3.0f, g + 3.8f, Pal.Yellow, Pal.Yellow);
+                int idle = _city.Taxis.Cabs.Count(c => c.Firm == b.Id && c.State == Millbrook.Transport.CabState.Idle && c.Rank < 0);
+                for (int i = 0; i < Math.Min(idle, 6); i++)
+                    mb.Box(l.At(0.15f + i * 0.14f, 0.18f), Back(l), 2.2f, 0.9f, g, g + 1.5f, i % 2 == 0 ? Pal.Ink : Pal.Cars[i % Pal.Cars.Length], Pal.Ink);
+                break;
+            }
+            case ServiceType.CarPark:
+            {
+                Ground(mb, all, g, Pal.Asphalt);
+                int perRow = Math.Max(1, (int)(SV2.Distance(l.Corners[0], l.Corners[1]) / 2.6f));
+                for (int row = 0; row < 4; row++)
+                {
+                    float v0 = 0.08f + row * 0.23f;
+                    for (int i = 0; i <= perRow; i++)
+                    {
+                        float u = 0.04f + 0.92f * i / perRow;
+                        BuildingView.Edge(mb, l.At(u, v0), l.At(u, v0 + 0.1f), g + 0.03f, 0.02f, 0.1f, Pal.Mark);
+                    }
+                }
+                Fence(mb, all, g, Pal.StoneD, 0.6f, false);
+                mb.Box(l.At(0.06f, 0.05f), Across(l), 0.3f, 0.25f, g, g + 1.5f, Pal.Mustard, Pal.Ink); // pay and display
+                break;
+            }
+            case ServiceType.MultiStoreyCarPark:
+            {
+                Ground(mb, all, g, Pal.Asphalt);
+                var q = R(l, 0.05f, 0.05f, 0.95f, 0.95f);
+                var info = ServiceInfo.Get(b.Service);
+                for (int f = 0; f <= info.Floors; f++)
+                {
+                    float h = g + f * info.FloorHeight;
+                    mb.Prism(q, h, h + 0.45f, Pal.Concrete, Pal.Concrete.Darkened(0.2f), f == info.Floors ? Pal.Asphalt : Pal.Concrete);
+                }
+                for (int i = 0; i < 4; i++) for (int j = 0; j < 3; j++)
+                    mb.Box(l.At(0.07f + i * 0.286f, 0.07f + j * 0.43f), Across(l), 0.35f, 0.35f, g, g + info.Floors * info.FloorHeight, Pal.Concrete, Pal.Concrete);
+                mb.Box(l.At(0.9f, 0.5f), Back(l), 6f, 2.2f, g, g + info.Floors * info.FloorHeight + 2.5f, Pal.Teal.Darkened(0.2f), Pal.RoofFlat); // stair tower
+                Sign(mb, l, 0.15f, g, Pal.Navy);
                 break;
             }
             default:

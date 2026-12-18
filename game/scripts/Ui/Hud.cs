@@ -4,6 +4,7 @@ using Millbrook.People;
 using Millbrook.Roads;
 using Millbrook.Services;
 using MillbrookGame.Render;
+using Millbrook.Transport;
 using Millbrook.Zoning;
 using MillbrookGame.Tools;
 
@@ -16,7 +17,11 @@ public partial class Hud : Control
     Label _date, _pop, _funds, _jobs, _happy, _cursor, _toast, _hint, _legend;
     Control _demandR, _demandC, _demandI;
     VBoxContainer _options, _info, _rail, _budget, _overlayBox;
-    PanelContainer _infoPanel, _budgetPanel;
+    PanelContainer _infoPanel, _budgetPanel, _linesPanel;
+    VBoxContainer _lines;
+    int _lineSel = -1;
+    double _statsTimer, _linesTimer;
+    public bool LinesOpen => _linesPanel.Visible;
     int _newsSeen;
     HBoxContainer _speeds;
     double _toastTime, _infoTimer;
@@ -52,10 +57,12 @@ public partial class Hud : Control
         UiKit.Small(dem, "DEMAND R C I");
         var bars = new HBoxContainer { CustomMinimumSize = new Vector2(60, 22) }; dem.AddChild(bars);
         _demandR = DemandBar(bars, UiKit.Mint); _demandC = DemandBar(bars, UiKit.Blue); _demandI = DemandBar(bars, UiKit.Amber);
-        UiKit.Button(bar, "Budget (M)", ToggleBudget, false, 0);
-        UiKit.Button(bar, "Save (F5)", () => _game.SaveGame(), false, 0);
-        UiKit.Button(bar, "Load (F9)", () => _game.LoadGame(), false, 0);
-        UiKit.Button(bar, "New demo", () => _game.NewCity(true), false, 0);
+        UiKit.Button(bar, "Lines", () => { if (_linesPanel.Visible) _linesPanel.Visible = false; else OpenLines(-1); }, false, 0);
+        UiKit.Button(bar, "Budget", ToggleBudget, false, 0);
+        UiKit.Button(bar, "Save", () => _game.SaveGame(), false, 0);
+        UiKit.Button(bar, "Load", () => _game.LoadGame(), false, 0);
+        UiKit.Button(bar, "New town", () => _game.NewCity(true), false, 0);
+        UiKit.Button(bar, "New city", () => _game.NewCity(true, big: true), false, 0);
 
         // tool rail
         var railPanel = new PanelContainer { Position = new Vector2(14, 72) };
@@ -86,6 +93,15 @@ public partial class Hud : Control
         AddChild(_budgetPanel);
         _budget = new VBoxContainer { CustomMinimumSize = new Vector2(500, 0) }; _budget.AddThemeConstantOverride("separation", 6);
         _budgetPanel.AddChild(_budget);
+
+        // lines and timetables (toggled)
+        _linesPanel = new PanelContainer { Visible = false };
+        _linesPanel.AnchorLeft = 0.5f; _linesPanel.AnchorRight = 0.5f; _linesPanel.OffsetLeft = -330; _linesPanel.OffsetRight = 330; _linesPanel.OffsetTop = 72;
+        AddChild(_linesPanel);
+        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(640, 600), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        _linesPanel.AddChild(scroll);
+        _lines = new VBoxContainer { CustomMinimumSize = new Vector2(620, 0) }; _lines.AddThemeConstantOverride("separation", 6);
+        scroll.AddChild(_lines);
 
         // overlay picker, bottom right
         var ov = new PanelContainer();
@@ -163,7 +179,7 @@ public partial class Hud : Control
         Slider("Council tax", co.TaxRate, v => co.TaxRate = v, 0.5, 1.5, 0.05,
                $"Band D £{1950 * co.TaxRate:N0}/yr · higher tax brings money in but makes people less happy");
         var up = c.Services.MonthlyUpkeep();
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < Millbrook.Economy.Council.Categories; i++)
         {
             int k = i;
             int count = c.Services.BuiltIn((ServiceCategory)i).Count();
@@ -184,6 +200,9 @@ public partial class Hud : Control
         Row("Social rents", m.SocialRents, "Building", m.RoadBuilding + m.ServiceBuilding);
         Row("Government grant", m.Grants, "Council homes", m.SocialUpkeep);
         Row("Utility bills", m.UtilityBills, "Paupers' funerals", m.Funerals);
+        Row("Bus and tram fares", m.Fares, "Bus and tram running", m.FleetCosts);
+        Row("Parking charges", m.ParkingFees, "Bus passes (pensioners)", m.Concessions);
+        Row("Taxi licences", m.TaxiLicences, "", 0);
         Row("Lot sales", m.LotSales, "", 0);
         UiKit.Label(_budget, $"Balance {(m.Income - m.Spending >= 0 ? "+" : "-")}£{Math.Abs(m.Income - m.Spending):N0}   ·   funds £{co.Funds:N0}", 15,
                     m.Income >= m.Spending ? UiKit.Mint : UiKit.Red);
@@ -249,8 +268,15 @@ public partial class Hud : Control
         var c = _game.City;
         _date.Text = c.Clock.Format();
         _pop.Text = c.Pop.Count.ToString("N0");
-        int jobs = c.Zones.Buildings.Where(b => b.Alive && b.State == BuildState.Built).Sum(b => b.Jobs);
-        _jobs.Text = $"{c.Pop.Employed:N0} / {jobs:N0}";
+        _statsTimer -= delta;
+        if (_statsTimer <= 0)
+        {
+            _statsTimer = 0.5;
+            int jobs = c.Zones.Buildings.Where(b => b.Alive && b.State == BuildState.Built).Sum(b => b.Jobs);
+            _jobs.Text = $"{c.Pop.Employed:N0} / {jobs:N0}";
+        }
+        _linesTimer -= delta;
+        if (_linesPanel.Visible && _linesTimer <= 0) { _linesTimer = 2; RebuildLines(); }
         _funds.Text = $"£{c.Council.Funds:N0}";
         _funds.AddThemeColorOverride("font_color", c.Council.Funds < 0 ? UiKit.Red : UiKit.Text);
         _happy.Text = $"{c.Life.AvgHappiness:F0}%";
@@ -284,11 +310,22 @@ public partial class Hud : Control
         foreach (var ch in _info.GetChildren()) ch.QueueFree();
         var insp = _game.CurrentTool as InspectTool;
         var c = _game.City;
-        if (insp == null || (insp.Vehicle < 0 && insp.Building < 0)) { _infoPanel.Visible = false; return; }
+        if (insp == null || (insp.Vehicle < 0 && insp.Building < 0 && insp.Stop < 0 && insp.Walker < 0)) { _infoPanel.Visible = false; return; }
         _infoPanel.Visible = true;
+        if (insp.Stop >= 0) { StopCard(c.Transit.Stops[insp.Stop]); return; }
+        if (insp.Walker >= 0)
+        {
+            var w = c.Travel.Peds.All[insp.Walker];
+            if (!w.Alive) { UiKit.Small(_info, "They've arrived."); return; }
+            var p = c.Pop.Persons[w.Person];
+            PersonCard(p);
+            return;
+        }
         if (insp.Vehicle >= 0)
         {
             var v = c.Traffic.Vehicles[insp.Vehicle];
+            if (v.Alive && c.Transit.VehicleOf(v.Id) is { } tv) { TransitVehicleCard(v, tv); return; }
+            if (v.Alive && c.Taxis.CabOf(v.Id) is { } cab) { CabCard(v, cab); return; }
             if (v.Alive && v.TripId < 0 && c.Services.Trips.TryGetValue(-v.TripId, out var st)) { ServiceVehicleCard(v, st); return; }
             if (!v.Alive || !c.Pop.Trips.TryGetValue(v.TripId, out var trip)) { UiKit.Small(_info, "This car has arrived."); return; }
             var p = c.Pop.Persons[trip.Person];
@@ -345,7 +382,7 @@ public partial class Hud : Control
         UiKit.Label(_info, $"Household: {hh.Members.Count} · {(hh.HasCar ? "has a car" : "no car")}", 13);
         UiKit.Label(_info, $"Education: {edu[p.Edu]}", 13);
         if (p.Wage > 0 && p.Job >= 0) UiKit.Label(_info, $"Wage: £{p.Wage:N0}/month", 13);
-        UiKit.Label(_info, $"Doing: {p.Activity}", 13);
+        UiKit.Label(_info, $"Doing: {(p.Trip >= 0 && c.Pop.Trips.TryGetValue(p.Trip, out var tr) ? TripText(tr) : p.Activity.ToString())}", 13);
         Meter("Health", p.Health / 100f, p.Condition == Condition.None ? "" : p.Condition switch
         {
             Condition.Minor => "a cold", Condition.Serious => p.WaitingList ? "seriously ill · on a waiting list" : "seriously ill",
@@ -371,6 +408,139 @@ public partial class Hud : Control
         bar.AddThemeStyleboxOverride("background", UiKit.Box(UiKit.BgDark, UiKit.Border, 0, 1));
         row.AddChild(bar);
         if (note != "") UiKit.Small(row, note);
+    }
+
+    string TripText(Trip t)
+    {
+        var c = _game.City;
+        string to = c.Describe(c.Zones.Buildings[t.To]);
+        if (t.LegIdx >= t.Legs.Count) return $"Travelling to {to}";
+        var leg = t.Legs[t.LegIdx];
+        var tr = c.Transit;
+        return leg.Kind switch
+        {
+            LegKind.Walk => t.LegIdx + 1 < t.Legs.Count && t.Legs[t.LegIdx + 1].Kind == LegKind.Ride ? $"Walking to {tr.Stops[t.Legs[t.LegIdx + 1].BoardStop].Name}" :
+                            t.LegIdx + 1 < t.Legs.Count && t.Legs[t.LegIdx + 1].Kind == LegKind.Drive ? "Walking to the car" : $"Walking to {to}",
+            LegKind.Cycle => $"Cycling to {to}",
+            LegKind.Drive => $"Driving to {to}",
+            LegKind.Ride => tr.IsWaiting(t.Id) ? $"Waiting at {tr.Stops[leg.BoardStop].Name} for the {tr.Lines[leg.Line].Name}" : $"On the {tr.Lines[leg.Line].Name} to {tr.Stops[leg.AlightStop].Name}",
+            LegKind.Taxi => $"Taking a taxi to {to}",
+            LegKind.Delay => "Looking for a parking space",
+            _ => $"Getting a lift to {to}",
+        };
+    }
+
+    void StopCard(Stop st)
+    {
+        var c = _game.City; var tr = c.Transit;
+        UiKit.Title(_info, st.Name);
+        UiKit.Small(_info, $"{(st.Kind == StopKind.Bus ? "Bus stop" : st.Kind == StopKind.Tram ? "Tram stop" : "Taxi rank")} · {c.StreetName(st.Seg)}");
+        if (st.Kind == StopKind.TaxiRank)
+        {
+            UiKit.Label(_info, $"Cabs waiting {st.Cabs.Count} / {st.RankSpaces}", 13);
+            return;
+        }
+        var lines = tr.Lines.Where(l => l.Alive && l.Stops.Contains(st.Id)).ToList();
+        UiKit.Label(_info, lines.Count == 0 ? "No lines call here yet" : "Lines: " + string.Join(", ", lines.Select(l => l.Name)), 13, UiKit.Mint);
+        UiKit.Label(_info, $"Waiting now {st.Waiting.Count} · boarded today {st.BoardedToday} · total {st.BoardedTotal:N0}", 13);
+        double now = c.Clock.Seconds;
+        foreach (var l in lines)
+            for (int p = 0; p < l.Pattern.Length; p++)
+            {
+                int i = Array.IndexOf(l.Pattern[p], st.Id);
+                if (i < 0 || i == l.Pattern[p].Length - 1 || l.Starts.Length <= p) continue;
+                var next = l.Starts[p].Select(s => s + l.Offset[p][i]).Where(t => t >= now).Take(3).ToList();
+                var dest = tr.Stops[l.Pattern[p][^1]].Name;
+                UiKit.Small(_info, $"{l.Name} to {dest}: " + (next.Count == 0 ? "no more today" : string.Join(", ", next.Select(t => Millbrook.Core.GameClock.Epoch.AddSeconds(t).ToString("HH:mm")))));
+            }
+    }
+
+    void TransitVehicleCard(Millbrook.Traffic.Vehicle v, TransitVehicle tv)
+    {
+        var c = _game.City; var l = c.Transit.Lines[tv.Line];
+        UiKit.Title(_info, $"{(l.Mode == TransitMode.Tram ? "Tram" : "Bus")} {l.Name}");
+        if (tv.State == VehState.Service && l.Pattern.Length > tv.Pattern)
+        {
+            var pat = l.Pattern[tv.Pattern];
+            UiKit.Small(_info, $"To {c.Transit.Stops[pat[^1]].Name}");
+            double late = c.Clock.Seconds - (tv.RunStart + l.Offset[tv.Pattern][Math.Min(tv.Index, pat.Length - 1)]);
+            Box("NEXT STOP", c.Transit.Stops[pat[Math.Min(tv.Index, pat.Length - 1)]].Name,
+                $"{v.Speed * 2.237f:F0} mph · {(late > 60 ? $"{late / 60:F0} min late" : late < -60 ? $"{-late / 60:F0} min early" : "on time")}");
+        }
+        else UiKit.Small(_info, tv.State == VehState.Deadhead ? "Not in service: going to the start of the line" : "Not in service: back to the depot");
+        Meter("Passengers", tv.Riders.Count / (float)l.Capacity, $"{tv.Riders.Count}/{l.Capacity}");
+    }
+
+    void CabCard(Millbrook.Traffic.Vehicle v, Cab cab)
+    {
+        var c = _game.City;
+        UiKit.Title(_info, cab.Kind == Millbrook.Traffic.VehicleKind.BlackCab ? "Black cab" : "Minicab");
+        UiKit.Small(_info, c.Describe(c.Zones.Buildings[cab.Firm]));
+        string state = cab.State switch
+        {
+            CabState.ToPickup => "On the way to pick up a fare", CabState.Hired => "Taking a passenger", CabState.ToRank => cab.Rank >= 0 ? $"Heading for {c.Transit.Stops[cab.Rank].Name}" : "Going back to the office",
+            _ => "Waiting",
+        };
+        Box("RIGHT NOW", state, $"{v.Speed * 2.237f:F0} mph · takings £{cab.Takings:N0}");
+    }
+
+    public void CloseLines() => _linesPanel.Visible = false;
+
+    public void OpenLines(int select)
+    {
+        _lineSel = select;
+        _linesPanel.Visible = true;
+        _budgetPanel.Visible = false;
+        RebuildLines();
+    }
+
+    void RebuildLines()
+    {
+        foreach (var ch in _lines.GetChildren()) ch.QueueFree();
+        var c = _game.City; var tr = c.Transit; var co = c.Council;
+        var head = new HBoxContainer(); _lines.AddChild(head);
+        UiKit.Title(head, "Lines and timetables");
+        head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        UiKit.Button(head, "Close", () => _linesPanel.Visible = false, false, 0);
+        var t = c.Pop.Today;
+        UiKit.Small(_lines, $"Today: {tr.BoardingsToday:N0} boardings · bus {t.BusTrips:N0} and tram {t.TramTrips:N0} journeys · taxis {c.Taxis.JobsToday} fares ({c.Taxis.FreeCabs}/{c.Taxis.Licensed} free) · {c.Pop.Today.CarTrips:N0} car trips, {t.WalkTrips:N0} walks, {t.CycleTrips:N0} by bike");
+        if (!tr.Lines.Any(l => l.Alive)) UiKit.Label(_lines, "No lines yet. Use the Transport tool (T): build stops, then click them in order to make a line. A line needs a depot (Services → Transport).", 13, UiKit.Amber);
+        foreach (var l in tr.Lines.Where(l => l.Alive))
+        {
+            var row = new HBoxContainer(); _lines.AddChild(row);
+            var swatch = new ColorRect { Color = Pal.Lines[l.Color % Pal.Lines.Length], CustomMinimumSize = new Vector2(14, 14), SizeFlagsVertical = SizeFlags.ShrinkCenter };
+            row.AddChild(swatch);
+            var lid = l.Id;
+            UiKit.Button(row, $"{(l.Mode == TransitMode.Tram ? "Tram" : "Bus")} {l.Name}", () => { _lineSel = _lineSel == lid ? -1 : lid; RebuildLines(); }, _lineSel == l.Id, 90);
+            UiKit.Label(row, $"{tr.Stops[l.Stops[0]].Name} – {tr.Stops[l.Stops[^1]].Name}{(l.Circular ? " (circular)" : "")}", 13);
+            UiKit.Label(_lines, l.Ok ? $"   {l.Allocated} vehicles · every {l.Headway[0]:F0} min at peak · {l.BoardingsToday} boardings today ({l.BoardingsYesterday} yesterday) · {l.Punctuality:P0} on time · {l.AvgLoad:P0} full"
+                                     : $"   Not running: {l.Problem}", 12, l.Ok ? UiKit.Muted : UiKit.Red);
+            if (_lineSel != l.Id) continue;
+            UiKit.Small(_lines, "   Stops: " + string.Join(" → ", l.Stops.Select(i => tr.Stops[i].Name)));
+            UiKit.Small(_lines, $"   Round trip {l.CycleSeconds / 60:F0} min · {l.SuggestedVehicles} vehicles needed for the peak timetable · this month fares £{l.FaresMonth:N0}, costs £{l.CostMonth:N0}");
+            Stepper("Vehicles", l.Vehicles, v => { l.Vehicles = (int)v; tr.MarkDirty(l); }, 1, 40, 1, "");
+            string[] periods = { "Peak", "Off-peak", "Evening", "Sunday" };
+            for (int i = 0; i < 4; i++) { int k = i; Stepper($"{periods[i]} every", l.Headway[i], v => { l.Headway[k] = (float)v; tr.MarkDirty(l); }, 4, 60, 2, " min"); }
+            Stepper("Fare", l.Fare, v => { l.Fare = (float)v; tr.MarkDirty(l); }, 0, 6, 0.1, "", "£");
+            var opts = new HBoxContainer(); _lines.AddChild(opts);
+            if (l.Mode == TransitMode.Bus) UiKit.Button(opts, l.DoubleDeckers ? "Double-deckers ✓" : "Single-deckers", () => { l.DoubleDeckers = !l.DoubleDeckers; RebuildLines(); }, l.DoubleDeckers, 0);
+            UiKit.Button(opts, "Colour", () => { l.Color = (l.Color + 1) % Pal.Lines.Length; tr.MarkDirty(l); RebuildLines(); }, false, 0);
+            UiKit.Button(opts, "Delete line", () => { tr.RemoveLine(lid); _lineSel = -1; RebuildLines(); }, false, 0);
+        }
+        UiKit.Label(_lines, "TAXIS AND PARKING", 12, UiKit.Amber);
+        Stepper("Taxi licences", co.TaxiLicences, v => co.TaxiLicences = (int)v, 0, 200, 2, $" (£{co.TaxiLicenceFee:N0}/cab/month)");
+        Stepper("Taxi fare cap", co.TaxiFareCap * 100, v => co.TaxiFareCap = v / 100, 60, 160, 10, "% of the standard tariff");
+        Stepper("Car park charge", co.ParkingCharge, v => co.ParkingCharge = v, 0, 8, 0.5, " per visit", "£");
+        UiKit.Small(_lines, $"Council car parks: {c.Parking.TotalUsedInCarParks} cars now · {c.Parking.OnStreetToday:N0} drivers circled for a space today");
+    }
+
+    void Stepper(string name, double value, Action<double> set, double min, double max, double step, string unit, string prefix = "")
+    {
+        var row = new HBoxContainer(); _lines.AddChild(row);
+        UiKit.Label(row, "   " + name, 13).CustomMinimumSize = new Vector2(170, 0);
+        UiKit.Button(row, "−", () => { set(Math.Max(min, Math.Round((value - step) * 100) / 100)); RebuildLines(); }, false, 30);
+        UiKit.Label(row, $"{prefix}{(step < 1 ? value.ToString("F2") : value.ToString("F0"))}{unit}", 13, UiKit.Amber).CustomMinimumSize = new Vector2(120, 0);
+        UiKit.Button(row, "+", () => { set(Math.Min(max, Math.Round((value + step) * 100) / 100)); RebuildLines(); }, false, 30);
     }
 
     void ServiceCard(Building b)

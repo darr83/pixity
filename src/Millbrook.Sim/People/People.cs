@@ -2,7 +2,7 @@ namespace Millbrook.People;
 
 public enum Activity : byte { Home, Work, Shopping, Leisure, Travelling, School, Doctor, Hospital, Away, Funeral, CareHome }
 public enum Purpose : byte { Home, Work, Shop, Leisure, School, Doctor, Hospital, Funeral }
-public enum TravelMode : byte { Car, Walk, Lift }
+public enum TravelMode : byte { Car, Walk, Lift, Bus, Tram, Taxi, Cycle }
 
 public sealed class Person
 {
@@ -51,6 +51,11 @@ public sealed class Person
     public bool Available => Alive && Activity is not (Activity.Hospital or Activity.Away or Activity.CareHome);
     public void Log(int day, string text) { (Life ??= new List<LifeEvent>()).Add(new LifeEvent(day, text)); if (Life.Count > 40) Life.RemoveAt(0); }
 
+    /// <summary>About one in eight people (aged 11–70) will cycle when it makes sense.</summary>
+    public bool Cyclist => (Traits & 0x0F) < 2 && Age >= 11 && Age <= 70;
+    /// <summary>Personal taste, -1..1: some people put up with buses more happily than others.</summary>
+    public float TransitTaste => ((Traits >> 4) - 7.5f) / 7.5f;
+
     public bool IsAdult => Age >= 17;
     public bool IsWorkingAge => Age >= 17 && Age < 67;
     public bool Retired => Age >= 67;
@@ -67,6 +72,7 @@ public sealed class Household
     public readonly List<int> Members = new();
     public bool HasCar;
     public int CarAt = -1;      // building where the car is parked, -1 while in use
+    public bool CarCounted;     // the car is taking a space we count (car park, workplace)
     public float Savings;
     public int MovedInDay;
 }
@@ -85,6 +91,15 @@ public sealed class Trip
     public bool Escort;         // a parent drives a young child (car comes back home)
     public bool Ghost;          // the empty car driving back after a school run
     public int Household = -1;
+
+    // Phase 4: a trip is a chain of legs (walk to the car, drive, walk from the car park…)
+    public readonly List<Millbrook.Transport.Leg> Legs = new();
+    public int LegIdx;
+    public int Walker = -1;     // pedestrian id while walking
+    public double LegStart;
+    public double Fare;
+    public double Planned;      // the travel time the choice expected
+    public bool Replanned;
 }
 
 /// <summary>Fictional, UK-style names built from common first names and surnames.</summary>

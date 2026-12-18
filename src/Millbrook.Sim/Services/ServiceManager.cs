@@ -127,7 +127,7 @@ public sealed class ServiceManager
 
     public double[] MonthlyUpkeep()
     {
-        var u = new double[5];
+        var u = new double[Economy.Council.Categories];
         foreach (var b in _c.Zones.Buildings)
         {
             if (!b.Alive || !b.IsService || b.State != BuildState.Built) continue;

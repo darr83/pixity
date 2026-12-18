@@ -1,6 +1,6 @@
 namespace Millbrook.Services;
 
-public enum ServiceCategory : byte { Education, Health, Emergency, DeathCare, Utilities }
+public enum ServiceCategory : byte { Education, Health, Emergency, DeathCare, Utilities, Transport }
 
 public enum ServiceType : byte
 {
@@ -9,6 +9,7 @@ public enum ServiceType : byte
     FireStation, PoliceStation, AmbulanceStation,
     FuneralDirector, Cemetery, Crematorium,
     GasPowerStation, WindTurbine, Substation, WaterPumping, WaterTower, SewageWorks, WasteDepot,
+    BusDepot, TramDepot, TaxiOffice, CarPark, MultiStoreyCarPark,
     None = 255,
 }
 
@@ -53,6 +54,11 @@ public sealed class ServiceInfo
         new() { Type = ServiceType.WaterTower,       Name = "Water tower",        Category = ServiceCategory.Utilities, Width = 20, Depth = 20,  Floors = 1, Jobs = 0,   MinEdu = 0, Cost = 400_000,  Upkeep = 2_000,   Radius = 900, Blurb = "Supplies water pressure within 900 m." },
         new() { Type = ServiceType.SewageWorks,      Name = "Sewage works",       Category = ServiceCategory.Utilities, Width = 80, Depth = 70,  Floors = 1, Jobs = 12,  MinEdu = 1, Capacity = 9_000, Cost = 3_500_000, Upkeep = 22_000, Blurb = "Treats 9,000 m³ a day; overloads pollute the river." },
         new() { Type = ServiceType.WasteDepot,       Name = "Waste depot",        Category = ServiceCategory.Utilities, Width = 60, Depth = 50,  Floors = 1, Jobs = 24,  MinEdu = 0, Units = 4,       Cost = 1_500_000, Upkeep = 30_000, Blurb = "4 bin lorries collect each street on its bin day." },
+        new() { Type = ServiceType.BusDepot,         Name = "Bus depot",          Category = ServiceCategory.Transport, Width = 90, Depth = 70,  Floors = 1, Jobs = 90,  MinEdu = 0, Units = 40,      Cost = 4_000_000, Upkeep = 40_000, AllDay = true, Blurb = "Garage, drivers and fitters for up to 40 buses. Bus lines need one." },
+        new() { Type = ServiceType.TramDepot,        Name = "Tram depot",         Category = ServiceCategory.Transport, Width = 100, Depth = 70, Floors = 1, Jobs = 60,  MinEdu = 1, Units = 16,      Cost = 9_000_000, Upkeep = 55_000, AllDay = true, Blurb = "Sheds and crews for up to 16 trams. Tram lines need one." },
+        new() { Type = ServiceType.TaxiOffice,       Name = "Taxi firm",          Category = ServiceCategory.Transport, Width = 24, Depth = 26,  Floors = 2, Jobs = 34,  MinEdu = 0, Units = 14,      Cost = 150_000,   Upkeep = 0,      AllDay = true, Blurb = "Licenses a private firm: black cabs and minicabs, drivers on shifts. Pays the council a licence fee per cab." },
+        new() { Type = ServiceType.CarPark,          Name = "Car park",           Category = ServiceCategory.Transport, Width = 50, Depth = 46,  Floors = 1, Jobs = 0,   MinEdu = 0, Capacity = 110,  Cost = 350_000,   Upkeep = 1_500,  Blurb = "110 pay-and-display spaces for drivers visiting nearby." },
+        new() { Type = ServiceType.MultiStoreyCarPark, Name = "Multi-storey car park", Category = ServiceCategory.Transport, Width = 48, Depth = 44, Floors = 5, FloorHeight = 3.0f, Jobs = 4, MinEdu = 0, Capacity = 420, Cost = 3_600_000, Upkeep = 9_000, AllDay = true, Blurb = "420 spaces on five decks." },
     };
 
     public static ServiceInfo Get(ServiceType t) => All[(int)t];

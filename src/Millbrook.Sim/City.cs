@@ -6,6 +6,7 @@ using Millbrook.People;
 using Millbrook.Roads;
 using Millbrook.Services;
 using Millbrook.Traffic;
+using Millbrook.Transport;
 using Millbrook.World;
 using Millbrook.Zoning;
 
@@ -47,6 +48,11 @@ public sealed class City
     public DeathCare DeathCare;
     public Utilities Utilities;
     public Life Life;
+    public WalkNetwork Walk;
+    public TransitSystem Transit;
+    public TaxiSystem Taxis;
+    public Parking Parking;
+    public Travel Travel;
     public TerrainGenerator.Result Map;
     public string LastMessage;
     public readonly List<(double time, string text)> NewsLog = new();
@@ -78,7 +84,25 @@ public sealed class City
         DeathCare = new DeathCare(this);
         Utilities = new Utilities(this);
         Life = new Life(this);
-        Traffic.TripEnded += (trip, ok) => { if (trip < 0) Services.OnVehicleEnded(-trip, ok); else Pop.OnCarTripEnded(trip, ok); };
+        Walk = new WalkNetwork(this);
+        Transit = new TransitSystem(this);
+        Taxis = new TaxiSystem(this);
+        Parking = new Parking(this);
+        Travel = new Travel(this);
+        Travel.Attach();
+        Roads.SegmentSplit += Transit.OnSegmentSplit;
+        Traffic.TripEnded += (trip, ok) =>
+        {
+            if (trip >= 0) Travel.OnCarEnded(trip, ok);
+            else if (-(long)trip >= TaxiSystem.TripBase) Taxis.OnVehicleLost(-trip - TaxiSystem.TripBase);
+            else if (-(long)trip >= TransitSystem.TripBase) Transit.OnVehicleLost(-trip - TransitSystem.TripBase);
+            else Services.OnVehicleEnded(-trip, ok);
+        };
+        Traffic.Reached += v =>
+        {
+            if (-(long)v.TripId >= TaxiSystem.TripBase) Taxis.OnReached(v);
+            else if (-(long)v.TripId >= TransitSystem.TripBase) Transit.OnReached(v);
+        };
         _lastMinute = Clock.Minute; _lastHour = Clock.HourOfDay; _lastDay = Clock.Day;
         RefreshNetwork();
     }
@@ -222,6 +246,8 @@ public sealed class City
     internal void AfterLoad()
     {
         Services.AfterLoad(); Emergency.AfterLoad(); DeathCare.AfterLoad(); Utilities.AfterLoad();
+        Travel.Clear(); Parking.Clear();
+        foreach (var hh in Pop.Households) hh.CarCounted = false;
         foreach (var p in Pop.Persons)
         {
             if (!p.Alive) continue;
@@ -247,6 +273,74 @@ public sealed class City
         LastMessage = b == null ? err : $"{info.Name} built (£{info.Cost:N0}); {info.Jobs} jobs to fill";
         if (b != null && Settings.FastGrowth) Pop.MatchJobs();
         return b;
+    }
+
+    // ---------------------------------------------------------------- transport commands
+
+    public const float FootpathCostPerMetre = 60, TramTrackCostPerMetre = 1400, StopCost = 12_000, RankCost = 8_000;
+
+    public Footpath BuildFootpath(Vector2 a, Vector2? ctrl, Vector2 b)
+    {
+        var curve = ctrl.HasValue ? CubicBezier.Quadratic(a, ctrl.Value, b) : CubicBezier.Line(a, b);
+        float cost = curve.ApproxLength() * FootpathCostPerMetre;
+        if (!Settings.FreeBuilding && !Council.CanAfford(cost)) { LastMessage = "Not enough money"; return null; }
+        var f = Walk.AddPath(a, ctrl, b, out var err);
+        if (f == null) { LastMessage = err; return null; }
+        if (!Settings.FreeBuilding) Council.SpendOnRoads(cost);
+        LastMessage = $"Footpath built (£{cost:N0})";
+        return f;
+    }
+
+    /// <summary>Lays tram rails along the quickest road route between two points.</summary>
+    public int LayTramTrack(Vector2 a, Vector2 b)
+    {
+        int sa = Roads.NearestSegment(a, 25, out float s0), sb = Roads.NearestSegment(b, 25, out float s1);
+        if (sa < 0 || sb < 0) { LastMessage = "Start and end on a road"; return 0; }
+        var route = Router.Route(sa, s0, sb, s1, out _);
+        if (route == null) { LastMessage = "No road route between those points"; return 0; }
+        // and back again: one-way roads (roundabouts) need rails for the return trip too
+        var back = Router.Route(sb, s1, sa, s0, out _) ?? Array.Empty<int>();
+        var segs = route.Concat(back).Select(LaneGraph.SegOf).Distinct().Where(x => !Roads.Segments[x].Tram).ToList();
+        if (Roads.Segments[sa].Type == RoadType.RoundaboutRing || segs.Any(x => Roads.Segments[x].Type == RoadType.DualCarriageway))
+        { LastMessage = "Trams can't run on dual carriageways"; return 0; }
+        float cost = segs.Sum(x => Roads.Segments[x].Length) * TramTrackCostPerMetre;
+        if (!Settings.FreeBuilding && !Council.CanAfford(cost)) { LastMessage = $"Not enough money (£{cost:N0})"; return 0; }
+        foreach (var x in segs) Roads.Segments[x].Tram = true;
+        if (!Settings.FreeBuilding) Council.SpendOnRoads(cost);
+        Transit.Version++;
+        LastMessage = segs.Count == 0 ? "Already has rails" : $"Laid {segs.Sum(x => Roads.Segments[x].Length):N0} m of tram track (£{cost:N0})";
+        return segs.Count;
+    }
+
+    public void RemoveTramTrack(int seg)
+    {
+        if (seg < 0 || !Roads.Segments[seg].Tram) return;
+        Roads.Segments[seg].Tram = false;
+        foreach (var st in Transit.Stops.Where(x => x.Alive && x.Kind == StopKind.Tram && x.Seg == seg).ToList()) Transit.RemoveStop(st.Id);
+        Transit.Version++;
+    }
+
+    public Stop BuildStop(Vector2 p, StopKind kind)
+    {
+        float cost = kind == StopKind.TaxiRank ? RankCost : StopCost;
+        if (!Settings.FreeBuilding && !Council.CanAfford(cost)) { LastMessage = "Not enough money"; return null; }
+        var st = Transit.AddStop(p, kind, out var err);
+        if (st == null) { LastMessage = err; return null; }
+        if (!Settings.FreeBuilding) Council.SpendOnService(cost);
+        LastMessage = $"{(kind == StopKind.TaxiRank ? "Taxi rank" : kind == StopKind.Tram ? "Tram stop" : "Bus stop")} \"{st.Name}\" built";
+        return st;
+    }
+
+    public Line CreateLine(TransitMode mode, IReadOnlyList<int> stops, bool circular = false)
+    {
+        var want = mode == TransitMode.Tram ? StopKind.Tram : StopKind.Bus;
+        if (stops.Count < 2) { LastMessage = "A line needs at least two stops"; return null; }
+        if (stops.Any(s => !Transit.Stops[s].Alive || Transit.Stops[s].Kind != want)) { LastMessage = $"Use {(mode == TransitMode.Tram ? "tram" : "bus")} stops only"; return null; }
+        var l = Transit.AddLine(mode, stops, circular);
+        Transit.Tick(Clock.Seconds); // builds its timetable now
+        LastMessage = l.Ok ? $"Line {l.Name} created: {l.Stops.Count} stops, round trip {l.CycleSeconds / 60:F0} min, {l.SuggestedVehicles} vehicles suggested"
+                           : $"Line {l.Name} created but not running: {l.Problem}";
+        return l;
     }
 
     public void News(string text)
@@ -308,6 +402,8 @@ public sealed class City
         {
             Style.Shops => $"{(new[] { "FreshWay", "The Red Lion", "Patel's News", "Brookside Bakery", "Mill Café", "Valley Chippy", "Hair by Gemma", "Pennine Pharmacy", "Corner Hardware", "Bloom Florist" })[b.Seed % 10]}, {street}",
             Style.Offices => $"{street} House offices",
+            Style.OfficeTower => $"{(new[] { "Pennine", "Exchange", "Mill", "Victoria", "Canal" })[b.Seed % 5]} Tower offices, {street}",
+            Style.Tower => $"{(new[] { "Heather", "Moorside", "Clough", "Brook", "Ashworth" })[b.Seed % 5]} House (tower), {street}",
             Style.Factory or Style.Warehouse => $"Unit {b.Lot % 90 + 1}, {street}",
             Style.Flats => $"{(new[] { "Mill", "Canal", "Weaver", "Brook", "Moor" })[b.Seed % 5]} Court, {street}",
             _ => $"{no} {street}",
@@ -361,16 +457,20 @@ public sealed class City
         Clock.Seconds += Dt;
         Traffic.Step(Dt);
         Pop.ProcessEvents(Clock.Seconds);
+        Travel.Process(Clock.Seconds);
+        Transit.Tick(Clock.Seconds);
         Services.Process(Clock.Seconds);
 
         int minute = Clock.Minute;
         if (minute == _lastMinute) return;
         _lastMinute = minute;
+        Transit.Minute();
         int hour = Clock.HourOfDay;
         if (hour != _lastHour)
         {
             _lastHour = hour;
             Utilities.Hourly(hour);
+            Taxis.Refresh();
             if (hour == 2) Pop.MatchJobs();
             if (hour == 4) DailyGrowth();
         }
@@ -379,6 +479,8 @@ public sealed class City
         {
             _lastDay = day;
             Pop.NewDay(day);
+            Transit.NewDay(); Taxis.NewDay(); Travel.NewDay();
+            Parking.OnStreetToday = 0;
             Education.Returns(day);
             Life.Daily(day);
             Education.Daily(day);
@@ -389,7 +491,9 @@ public sealed class City
             Council.FundsByDay.Add((day, Council.Funds));
             if (day % 30 == 0)
             {
-                Council.CollectMonth(Zones, Roads.TotalLength(), Pop.Count, Services.MonthlyUpkeep());
+                Transit.Month();
+                Council.CollectMonth(Zones, Roads.TotalLength(), Pop.Count, Services.MonthlyUpkeep(), Taxis.Licensed);
+                Transit.MonthReset();
                 Pop.MonthlyMoveOuts();
             }
         }
@@ -405,6 +509,7 @@ public sealed class City
     /// <summary>Plans the rest of today; call once after a town is set up.</summary>
     public void StartDay()
     {
+        Taxis.Refresh();
         Utilities.Hourly(Clock.HourOfDay);
         Education.Daily(Clock.Day);
         Health.Daily(Clock.Day);

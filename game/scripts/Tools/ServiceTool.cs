@@ -18,7 +18,7 @@ public sealed class ServiceTool : Tool
     static readonly Dictionary<ServiceCategory, string> Tabs = new()
     {
         [ServiceCategory.Education] = "Education", [ServiceCategory.Health] = "Health", [ServiceCategory.Emergency] = "Emergency",
-        [ServiceCategory.DeathCare] = "Death care", [ServiceCategory.Utilities] = "Utilities",
+        [ServiceCategory.DeathCare] = "Death care", [ServiceCategory.Utilities] = "Utilities", [ServiceCategory.Transport] = "Transport",
     };
 
     IEnumerable<ServiceInfo> InCategory => ServiceInfo.All.Where(i => i.Category == Category);
@@ -32,7 +32,7 @@ public sealed class ServiceTool : Tool
 
     public override bool OnKey(Key key, bool shift)
     {
-        if (key == Key.Tab) { SetCategory((ServiceCategory)(((int)Category + (shift ? 4 : 1)) % 5)); return true; }
+        if (key == Key.Tab) { SetCategory((ServiceCategory)(((int)Category + (shift ? 5 : 1)) % 6)); return true; }
         if (key >= Key.Key1 && key <= Key.Key9)
         {
             var list = InCategory.ToList();

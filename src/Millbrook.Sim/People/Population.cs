@@ -6,8 +6,7 @@ namespace Millbrook.People;
 
 /// <summary>
 /// Everyone in the city: households moving in, job matching, daily plans and real trips.
-/// A car trip becomes a vehicle in the traffic sim; walking and lifts take a timed abstract trip
-/// until the walking network and public transport arrive in Phase 4.
+/// How each trip is made (walk, cycle, car, bus, tram, taxi, lift) is chosen and run by Transport.Travel.
 /// </summary>
 public sealed class Population
 {
@@ -29,6 +28,7 @@ public sealed class Population
         public int Day;
         public int WorkExpected, WorkArrived, WorkLate;
         public int CarTrips, WalkTrips, LiftTrips, CarFailed, Departures;
+        public int BusTrips, TramTrips, TaxiTrips, CycleTrips, TransitGaveUp;
         public double CommuteSeconds;
         public int SchoolExpected, SchoolArrived, SchoolRuns, DoctorVisits, Births, Deaths;
     }
@@ -55,7 +55,7 @@ public sealed class Population
         var hh = new Household { Id = Households.Count, Home = home.Id, MovedInDay = _city.Clock.Day };
         Households.Add(hh);
         bool social = home.Tenure == Tenure.Social;
-        bool flat = home.Style is Style.Flats or Style.Shops;
+        bool flat = home.Style is Style.Flats or Style.Shops or Style.Tower;
         int kind = Rng.Next(100);
         // household shapes: single, couple, family, older couple/single
         int adults, kids; bool older = false;
@@ -259,7 +259,7 @@ public sealed class Population
         int start; int len = 480; byte off = (1 << (int)DayOfWeek.Saturday) | (1 << (int)DayOfWeek.Sunday);
         switch (b.Style)
         {
-            case Style.Offices: start = 8 * 60 + 15 * Rng.Next(7); len = 510; break;
+            case Style.Offices or Style.OfficeTower: start = 8 * 60 + 15 * Rng.Next(7); len = 510; break;
             case Style.Shops:
                 start = Rng.Pick(new[] { 7 * 60, 8 * 60, 9 * 60, 10 * 60, 12 * 60 }); len = 450;
                 int d1 = Rng.Next(7), d2 = (d1 + 1 + Rng.Next(5)) % 7; off = (byte)((1 << d1) | (1 << d2)); break;
@@ -381,7 +381,6 @@ public sealed class Population
             {
                 case EvDepart: Depart(ev.Person, ev.Target, (Purpose)ev.Purpose, now); break;
                 case EvArrive: Arrive(ev.Trip, true); break;
-                case EvRetrySpawn: TrySpawnCar(ev.Trip, now); break;
             }
         }
     }
@@ -413,66 +412,19 @@ public sealed class Population
 
         if (purpose == Purpose.School) trip.Due = now - (now % 86400) + 8.75 * 3600;
         trip.Household = hh.Id;
-        // most people with a car drive anything but a short hop (as in most UK towns);
-        // young children are driven to school by a parent, who then drives home again
-        bool carHere = hh.HasCar && hh.CarAt == from.Id;
-        bool drive = p.IsAdult && carHere && dist > 300 && Rng.Chance(Math.Clamp(0.6f + (dist - 300) / 2000f, 0.6f, 0.95f));
-        bool escort = !p.IsAdult && p.Age < 11 && purpose == Purpose.School && carHere && dist > 500 && Rng.Chance(0.6);
-        if (drive || escort)
-        {
-            trip.Escort = escort;
-            if (escort) Today.SchoolRuns++;
-            trip.Mode = TravelMode.Car;
-            hh.CarAt = -1;
-            TrySpawnCar(trip.Id, now);
-            return;
-        }
-        StartAbstract(trip, dist, now);
+        _city.Travel.Begin(trip, p, hh, from, to, now);
     }
 
-    void StartAbstract(Trip trip, float dist, double now)
+    /// <summary>A ghost trip: the empty car driven back home after the school run.</summary>
+    public Trip NewGhostTrip(Household hh, int from, int to, int person)
     {
-        double dur;
-        if (dist < 1600) { trip.Mode = TravelMode.Walk; dur = dist * 1.3 / 1.35; Today.WalkTrips++; }
-        else { trip.Mode = TravelMode.Lift; dur = dist * 1.3 / 8.0 + 480; Today.LiftTrips++; }
-        Schedule(now + dur, trip.Person, EvArrive, -1, trip.Purpose, trip.Id);
+        var t = new Trip { Id = _nextTrip++, Person = -1, From = from, To = to, Purpose = Purpose.Home, Start = _city.Clock.Seconds, Ghost = true, Household = hh.Id, Mode = TravelMode.Car };
+        Trips[t.Id] = t;
+        return t;
     }
 
-    void TrySpawnCar(int tripId, double now)
-    {
-        if (!Trips.TryGetValue(tripId, out var trip)) return;
-        var zm = _city.Zones;
-        var from = zm.Buildings[trip.From]; var to = zm.Buildings[trip.To];
-        var route = _city.Router.Route(from.Seg, from.CentreS, to.Seg, to.CentreS, out _);
-        var hh = Households[trip.Household >= 0 ? trip.Household : Persons[trip.Person].Household];
-        if (route == null)
-        {
-            if (trip.Ghost) { Trips.Remove(trip.Id); hh.CarAt = trip.To; return; }
-            hh.CarAt = trip.From; // leave the car where it is
-            StartAbstract(trip, Vector2.Distance(from.Centre, to.Centre), now);
-            return;
-        }
-        int vid = _city.Traffic.Spawn(route, from.CentreS, to.Seg, to.CentreS, trip.Id, (int)(Rng.Hash(hh.Id) % 8));
-        if (vid < 0)
-        {
-            if (++trip.SpawnTries > 12)
-            {
-                if (trip.Ghost) { Trips.Remove(trip.Id); hh.CarAt = trip.To; return; }
-                hh.CarAt = trip.From; StartAbstract(trip, Vector2.Distance(from.Centre, to.Centre), now);
-            }
-            else Schedule(now + 8 + Rng.Range(0, 8), trip.Person, EvRetrySpawn, -1, trip.Purpose, trip.Id);
-            return;
-        }
-        trip.Vehicle = vid;
-        if (!trip.Ghost) Today.CarTrips++;
-    }
-
-    /// <summary>Called by traffic when a car arrives (or gives up and is removed).</summary>
-    public void OnCarTripEnded(int tripId, bool success)
-    {
-        if (!success) Today.CarFailed++;
-        Arrive(tripId, success);
-    }
+    /// <summary>Called by Travel when the last leg of a trip is done.</summary>
+    public void CompleteTrip(int tripId) => Arrive(tripId, true);
 
     void Arrive(int tripId, bool success)
     {
@@ -484,19 +436,6 @@ public sealed class Population
             return;
         }
         var p = Persons[trip.Person];
-        var hh = Households[trip.Household >= 0 ? trip.Household : p.Household];
-        if (trip.Mode == TravelMode.Car)
-        {
-            hh.CarAt = trip.To;
-            if (trip.Escort)
-            {
-                // the parent drives the car back home
-                var ghost = new Trip { Id = _nextTrip++, Person = trip.Person, From = trip.To, To = hh.Home, Purpose = Purpose.Home, Start = now, Ghost = true, Household = hh.Id, Mode = TravelMode.Car };
-                Trips[ghost.Id] = ghost;
-                hh.CarAt = -1;
-                TrySpawnCar(ghost.Id, now);
-            }
-        }
         if (!p.Alive) return;
         p.Location = trip.To; p.Trip = -1;
         p.Activity = trip.Purpose switch

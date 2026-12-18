@@ -197,6 +197,69 @@ public sealed class Router
         return Search(starts, goals, -1, segD, 0, sDest, (-1, -1), out time);
     }
 
+    /// <summary>
+    /// Route for a vehicle already on startSegDir at centre distance sNow, to (segD, sDest).
+    /// If the destination is further along the same road it stays on it; otherwise it leaves at the
+    /// end of this road (so a stop just behind means going round the block). An optional segment
+    /// mask limits the route to some roads (trams on tracked streets). Not cached.
+    /// </summary>
+    public int[] RouteOnward(int startSegDir, float sNow, int segD, float sDest, bool[] mask, out double time)
+    {
+        time = 0;
+        if (Version != _net.Version || !_valid[startSegDir]) return null;
+        int seg = LaneGraph.SegOf(startSegDir), dir = LaneGraph.DirOf(startSegDir);
+        if (seg == segD && ((dir > 0 && sDest > sNow + 1) || (dir < 0 && sDest < sNow - 1))) return new[] { startSegDir };
+        var sdSeg = _net.Segments[segD];
+        var goals = new List<(int sd, float c)>();
+        foreach (int d in new[] { 1, -1 })
+        {
+            int sd = LaneGraph.SegDir(segD, d);
+            if (!_valid[sd] || (mask != null && !mask[segD])) continue;
+            float part = d > 0 ? sDest : sdSeg.Length - sDest;
+            goals.Add((sd, part / sdSeg.RT.Speed * Congestion[sd]));
+        }
+        if (goals.Count == 0) return null;
+        // search from the roads we can turn into at the end of this one
+        var g = new Dictionary<int, float>();
+        var parent = new Dictionary<int, int>();
+        var pq = new PriorityQueue<int, float>();
+        var goalCost = goals.ToDictionary(x => x.sd, x => x.c);
+        float bestGoal = float.PositiveInfinity; int bestGoalSd = -1, bestParent = -1;
+        foreach (var e in _out[startSegDir])
+        {
+            if (mask != null && !mask[LaneGraph.SegOf(e.To)]) continue;
+            if (goalCost.TryGetValue(e.To, out float part0) && e.Turn + part0 < bestGoal) { bestGoal = e.Turn + part0; bestGoalSd = e.To; bestParent = -1; }
+            float c0 = e.Turn + _free[e.To] * Congestion[e.To];
+            if (c0 < g.GetValueOrDefault(e.To, float.PositiveInfinity)) { g[e.To] = c0; parent[e.To] = -1; pq.Enqueue(e.To, c0 + Heuristic(e.To, goals)); }
+        }
+        while (pq.TryDequeue(out int u, out float f))
+        {
+            if (f >= bestGoal) break;
+            float gu = g[u];
+            Expanded++;
+            foreach (var e in _out[u])
+            {
+                int v = e.To;
+                if (mask != null && !mask[LaneGraph.SegOf(v)]) continue;
+                if (goalCost.TryGetValue(v, out float part))
+                {
+                    float total = gu + e.Turn + part;
+                    if (total < bestGoal) { bestGoal = total; bestGoalSd = v; bestParent = u; }
+                }
+                float nv = gu + e.Turn + _free[v] * Congestion[v];
+                if (nv < g.GetValueOrDefault(v, float.PositiveInfinity)) { g[v] = nv; parent[v] = u; pq.Enqueue(v, nv + Heuristic(v, goals)); }
+            }
+        }
+        if (bestGoalSd < 0) return null;
+        var list = new List<int> { bestGoalSd };
+        int cur = bestParent;
+        while (cur >= 0) { list.Add(cur); cur = parent[cur]; }
+        list.Add(startSegDir);
+        list.Reverse();
+        time = bestGoal;
+        return list.ToArray();
+    }
+
     int[] Search(List<(int sd, float c)> starts, List<(int sd, float c)> goals, int segO, int segD, float sOrigin, float sDest, (int, int) key, out double time)
     {
         time = 0;

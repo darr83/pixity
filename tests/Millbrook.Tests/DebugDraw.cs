@@ -26,7 +26,19 @@ public static class DebugDraw
             int n = (int)(Vector2.Distance(a, b) * scale) + 1;
             for (int i = 0; i <= n; i++) Put(Vector2.Lerp(a, b, i / (float)n), r, g, bl);
         }
-        for (int i = 0; i < img.Length; i += 3) { img[i] = 40; img[i + 1] = 70; img[i + 2] = 45; }
+        for (int yy = 0; yy < h; yy++)
+            for (int xx = 0; xx < w; xx++)
+            {
+                var wp = new Vector2(min.X + xx / scale, min.Y + yy / scale);
+                int i = (yy * w + xx) * 3;
+                if (c.Terrain.IsWater(wp)) { img[i] = 40; img[i + 1] = 80; img[i + 2] = 160; continue; }
+                float ht = c.Terrain.HeightAt(wp), sl = c.Terrain.Slope(wp);
+                byte g = (byte)Math.Clamp(60 + ht * 2, 40, 200);
+                img[i] = (byte)(sl > 0.25f ? 110 : 40); img[i + 1] = g; img[i + 2] = 45;
+            }
+        // grid every 100 m
+        for (float gx = MathF.Ceiling(min.X / 100) * 100; gx < max.X; gx += 100) Line(new(gx, min.Y), new(gx, max.Y), 70, 70, gx % 500 == 0 ? (byte)255 : (byte)120);
+        for (float gy = MathF.Ceiling(min.Y / 100) * 100; gy < max.Y; gy += 100) Line(new(min.X, gy), new(max.X, gy), 70, 70, gy % 500 == 0 ? (byte)255 : (byte)120);
         foreach (var lot in c.Zones.Lots.Where(l => l.Alive))
             for (int k = 0; k < 4; k++) Line(lot.Corners[k], lot.Corners[(k + 1) % 4], 90, 110, 90);
         foreach (var l in c.Lanes.Lanes)

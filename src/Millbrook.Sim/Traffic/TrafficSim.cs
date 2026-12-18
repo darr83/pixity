@@ -22,11 +22,25 @@ public sealed class Vehicle
     public float Wait;      // seconds stopped at the front of a queue without permission
     public float Age;
     public int TripId;
-    public byte Kind;      // 0 car, 1 fire engine, 2 police, 3 ambulance, 4 hearse, 5 bin lorry
+    public byte Kind;      // see VehicleKind
+    public bool Persistent; // buses, trams, taxis: stay on the road at their destination and get a new one
+    public float Dwell;     // seconds left standing at a stop
+    public bool AtDest;     // persistent vehicle waiting at its destination for new orders
+    public bool[] Mask;     // roads this vehicle may use (trams); null = any
     public bool Blue;      // blue lights: may pass red lights and needn't give way
     public int Color;
     public float Stuck;    // seconds not moving at all
     public byte Deny;      // why the last junction request was refused (debug)
+}
+
+public static class VehicleKind
+{
+    public const byte Car = 0, FireEngine = 1, Police = 2, Ambulance = 3, Hearse = 4, BinLorry = 5,
+                      Bus = 6, DoubleDecker = 7, Tram = 8, BlackCab = 9, Minicab = 10;
+    public static float LengthOf(byte k) => k switch
+    {
+        FireEngine or BinLorry => 8.5f, Hearse => 5.4f, Ambulance => 6f, Bus or DoubleDecker => 11.5f, Tram => 30f, BlackCab => 4.6f, _ => 4.4f,
+    };
 }
 
 /// <summary>
@@ -62,6 +76,8 @@ public sealed class TrafficSim
     public float AvgSpeed;
 
     public event Action<int, bool> TripEnded; // tripId, success
+    /// <summary>A persistent vehicle (bus, tram, taxi) has reached its destination and is waiting for orders.</summary>
+    public event Action<Vehicle> Reached;
 
     const float IdmA = 1.4f, IdmB = 2.2f, IdmT = 1.2f, IdmS0 = 2.0f;
     public const float StuckLimit = 300f;
@@ -109,7 +125,7 @@ public sealed class TrafficSim
         foreach (var o in _occ[laneId])
         {
             var w = Vehicles[o];
-            if (w.Pos > pos - 15 && w.Pos - w.Length < pos + 12) return -1;
+            if (w.Pos > pos - 15 && w.Pos - w.Length < pos + 12 + VehicleKind.LengthOf(kind)) return -1;
             used += w.Length + 2.5f;
         }
         if (used > lane.Length * 0.6f) return -1; // don't feed a queue
@@ -122,11 +138,48 @@ public sealed class TrafficSim
         v.Granted = -1; v.DesiredLane = -1; v.Wait = 0; v.Age = 0; v.Stuck = 0;
         v.TripId = tripId; v.Color = color; v.SpeedFactor = 0.9f + (Rng.Hash(id, tripId) % 1000) / 4000f;
         v.Kind = kind; v.Blue = blue;
-        v.Length = kind is 1 or 5 ? 8.5f : kind == 4 ? 5.4f : kind == 3 ? 6f : 4.4f;
+        v.Persistent = false; v.Dwell = 0; v.AtDest = false; v.Mask = null;
+        v.Length = VehicleKind.LengthOf(kind);
         if (blue) v.SpeedFactor = 1.3f;
         InsertSorted(laneId, id);
         Spawned++; Active++;
         return id;
+    }
+
+    /// <summary>Gives a persistent vehicle (standing at its destination) somewhere new to go.</summary>
+    public bool Redirect(int vid, int[] route, int destSeg, float destCentreS, float dwell)
+    {
+        var v = Vehicles[vid];
+        if (!v.Alive || route == null || route.Length == 0) return false;
+        var lane = _lg.Lanes[v.Lane];
+        if (lane.IsConnector || LaneGraph.SegDir(lane.Seg, lane.Dir) != route[0]) return false;
+        v.Route = route; v.RouteIdx = 0; v.DestSeg = destSeg; v.DestCentreS = destCentreS;
+        v.AtDest = false; v.Dwell = dwell; v.Wait = 0; v.Stuck = 0; v.DesiredLane = -1;
+        if (v.Granted >= 0) { _res[v.Granted].Remove(v.Id); v.Granted = -1; }
+        return true;
+    }
+
+    /// <summary>Takes a vehicle off the road without reporting a trip result (bus back in the depot, cab parked).</summary>
+    public void Park(int vid)
+    {
+        var v = Vehicles[vid];
+        if (!v.Alive) return;
+        _occ[v.Lane].Remove(v.Id);
+        if (v.Granted >= 0) _res[v.Granted].Remove(v.Id);
+        if (_lg.Lanes[v.Lane].IsConnector) _res[v.Lane].Remove(v.Id);
+        v.Alive = false;
+        _free.Push(v.Id);
+        Active--;
+    }
+
+    /// <summary>The road direction a vehicle is on now (-1 inside a junction) and how far along the road centre it is.</summary>
+    public int SegDirOf(Vehicle v, out float centreS)
+    {
+        var lane = _lg.Lanes[v.Lane];
+        centreS = 0;
+        if (lane.IsConnector) return -1;
+        centreS = lane.LaneToCentre(v.Pos);
+        return LaneGraph.SegDir(lane.Seg, lane.Dir);
     }
 
     void InsertSorted(int laneId, int vid)
@@ -187,7 +240,9 @@ public sealed class TrafficSim
                 v.Speed = MathF.Max(0, v.Speed + a * dt);
                 v.Pos += dx;
                 v.Age += dt;
-                v.Stuck = v.Speed < 0.3f ? v.Stuck + dt : 0;
+                if (v.Dwell > 0) { v.Dwell -= dt; v.Stuck = 0; }
+                else if (v.AtDest) v.Stuck = 0;
+                else v.Stuck = v.Speed < 0.3f ? v.Stuck + dt : 0;
             }
         }
         // transitions and arrivals (front-first per lane)
@@ -229,7 +284,12 @@ public sealed class TrafficSim
             if (!lane.IsConnector && v.RouteIdx == v.Route.Length - 1)
             {
                 float dest = lane.CentreToLane(v.DestCentreS);
-                if (v.Pos >= dest - 2f || v.Pos >= lane.Length - 0.05f) { Remove(v, true); return; }
+                if (v.Pos >= dest - 2f || v.Pos >= lane.Length - 0.05f)
+                {
+                    if (!v.Persistent) { Remove(v, true); return; }
+                    if (!v.AtDest) { v.AtDest = true; v.Speed = 0; Reached?.Invoke(v); }
+                    return;
+                }
                 return;
             }
             if (v.Pos < lane.Length) return;
@@ -300,6 +360,7 @@ public sealed class TrafficSim
             v0 = MathF.Min(v0, to.Speed * v.SpeedFactor + 2);
         }
 
+        if (v.Dwell > 0 || v.AtDest) { v.Accel = -9f; return; }
         float vv = v.Speed;
         float free = 1 - MathF.Pow(vv / MathF.Max(0.1f, v0), 4);
         float acc;
@@ -434,6 +495,7 @@ public sealed class TrafficSim
 
     void TryDetour(Vehicle v, Lane lane, int blocked)
     {
+        if (v.Mask != null || v.Persistent) return; // trams keep to their rails; buses keep to their route
         foreach (int alt in lane.Next)
         {
             if (alt == blocked) continue;
@@ -457,21 +519,24 @@ public sealed class TrafficSim
     bool CanEnter(Vehicle v, Lane c, float remaining)
     {
         var node = _net.Nodes[c.Node];
+        // trams have their own signals: priority at roundabouts and give-way junctions
+        bool priority = v.Blue || v.Kind == VehicleKind.Tram;
         // keep roundabouts from filling up: entries wait while the ring is busy
-        if (!v.Blue && node.RoundaboutId >= 0 && _laneRb[c.From] < 0 && node.RoundaboutId < _rbOcc.Length &&
+        if (!priority && node.RoundaboutId >= 0 && _laneRb[c.From] < 0 && node.RoundaboutId < _rbOcc.Length &&
             _rbOcc[node.RoundaboutId] + 1 > _rbCap[node.RoundaboutId] * 0.5f) { v.Deny = 5; return false; }
         // room on the far side (no blocking the box)
         var toOcc = _occ[c.To];
         float space = toOcc.Count > 0 ? Vehicles[toOcc[^1]].Pos - Vehicles[toOcc[^1]].Length : _lg.Lanes[c.To].Length;
         foreach (var f in _feeders[c.To])
             foreach (var rid in _res[f]) space -= Vehicles[rid].Length + 2.5f;
-        if (space < v.Length + 2.5f) { v.Deny = 1; return false; }
+        // long vehicles (trams, buses) may use a short road if it is clear, or they could never get through
+        if (space < MathF.Min(v.Length + 2.5f, _lg.Lanes[c.To].Length * 0.9f)) { v.Deny = 1; return false; }
         // crossing paths already reserved
         foreach (var cc in c.Conflicts) if (_res[cc].Count > 0) { v.Deny = 2; return false; }
         // lights
         if (!v.Blue && node.Control == JunctionControl.Lights && !IsGreen(node, c.FromSegDir)) { v.Deny = 3; return false; }
         // give way
-        if (!v.Blue && v.Wait < 20f && node.Control != JunctionControl.None)
+        if (!priority && v.Wait < 20f && node.Control != JunctionControl.None)
         {
             foreach (var otherId in _lg.ConnectorsByNode[node.Id])
             {
@@ -572,6 +637,16 @@ public sealed class TrafficSim
     // ---------------------------------------------------------------- queries
 
     /// <summary>Plan position, height and heading of a vehicle for drawing.</summary>
+    /// <summary>Where a point 'back' metres behind the front of a vehicle is (for drawing long trams).</summary>
+    public void PoseBack(Vehicle v, float back, out Vector2 p, out float h, out Vector2 dir)
+    {
+        var lane = _lg.Lanes[v.Lane];
+        float pos = Math.Max(0, v.Pos - back);
+        p = lane.Path.PointAt(pos);
+        dir = lane.Path.DirAt(pos);
+        h = lane.IsConnector ? _net.Nodes[lane.Node].Height : _net.Segments[lane.Seg].HeightAtS(lane.LaneToCentre(pos));
+    }
+
     public void Pose(Vehicle v, out Vector2 p, out float h, out Vector2 dir)
     {
         var lane = _lg.Lanes[v.Lane];
@@ -628,6 +703,13 @@ public sealed class TrafficSim
         foreach (var p in list)
         {
             var v = Vehicles[p.VehId];
+            if (v.Persistent)
+            {
+                // buses, trams and cabs are put back by their owners (who know where they were heading)
+                v.Alive = false; _free.Push(v.Id); Active--;
+                TripEnded?.Invoke(v.TripId, false);
+                continue;
+            }
             int segId = _net.NearestSegment(p.World, 10, out float centreS);
             var destSeg = v.DestSeg < _net.Segments.Count ? _net.Segments[v.DestSeg] : null;
             int[] route = null;

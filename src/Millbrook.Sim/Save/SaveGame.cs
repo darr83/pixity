@@ -15,7 +15,7 @@ namespace Millbrook.Save;
 public static class SaveGame
 {
     const int Magic = 0x4D424B31; // "MBK1"
-    public const int Version = 2;
+    public const int Version = 3;
 
     public static void Save(City city, string path)
     {
@@ -137,6 +137,35 @@ public static class SaveGame
         foreach (var v in city.Emergency.ResponseTotals) w.Write(v);
         w.Write(city.DeathCare.Records.Count(r => r.Stage != Services.DeathStage.Done));
         foreach (var r in city.DeathCare.Records.Where(r => r.Stage != Services.DeathStage.Done)) w.Write(r.Person);
+
+        // ---- version 3: getting around
+        w.Write(c.TaxiLicenceFee); w.Write(c.TaxiLicences); w.Write(c.TaxiFareCap); w.Write(c.ParkingCharge); w.Write(c.ConcessionRate);
+        foreach (var m in c.History.Append(c.Current))
+        {
+            w.Write(m.Grants); w.Write(m.UtilityBills); w.Write(m.ServiceBuilding); w.Write(m.Funerals);
+            w.Write(m.Fares); w.Write(m.ParkingFees); w.Write(m.TaxiLicences); w.Write(m.Concessions); w.Write(m.FleetCosts);
+            w.Write(m.ServiceUpkeep.Length); foreach (var u in m.ServiceUpkeep) w.Write(u);
+        }
+        var tram = net.Segments.Where(x => x.Alive && x.Tram).Select(x => x.Id).ToList();
+        WList(w, tram);
+        var walk = city.Walk;
+        w.Write(walk.Paths.Count);
+        foreach (var f in walk.Paths) { w.Write(f.Alive); W(w, f.Curve.P0); W(w, f.Curve.P1); W(w, f.Curve.P2); W(w, f.Curve.P3); }
+        var tr = city.Transit;
+        w.Write(tr.Stops.Count);
+        foreach (var st in tr.Stops)
+        {
+            w.Write(st.Alive); w.Write((byte)st.Kind); w.Write(st.Seg); w.Write(st.S); W(w, st.Pos); w.Write(st.Name); w.Write(st.BoardedTotal); w.Write(st.RankSpaces);
+        }
+        w.Write(tr.Lines.Count);
+        foreach (var l in tr.Lines)
+        {
+            w.Write(l.Alive); w.Write(l.Name); w.Write((byte)l.Mode); w.Write(l.Color); WList(w, l.Stops); w.Write(l.Circular);
+            foreach (var h in l.Headway) w.Write(h);
+            w.Write(l.Vehicles); w.Write(l.Fare); w.Write(l.DoubleDeckers);
+            w.Write(l.LegTime.Length);
+            foreach (var arr in l.LegTime) { w.Write(arr.Length); foreach (var x in arr) w.Write(x); }
+        }
     }
 
     public static City Load(string path)
@@ -264,7 +293,8 @@ public static class SaveGame
         if (ver >= 2)
         {
             c.TaxRate = r.ReadDouble();
-            for (int i = 0; i < c.Budget.Length; i++) c.Budget[i] = r.ReadDouble();
+            int nb = ver >= 3 ? c.Budget.Length : 5;
+            for (int i = 0; i < nb; i++) c.Budget[i] = r.ReadDouble();
             foreach (var b in zm.Buildings) { b.Service = (Services.ServiceType)r.ReadByte(); b.Waste = r.ReadSingle(); b.Damage = r.ReadSingle(); }
             foreach (var p in pop.Persons)
             {
@@ -290,11 +320,54 @@ public static class SaveGame
             int waiting = r.ReadInt32();
             for (int i = 0; i < waiting; i++) pendingFunerals.Add(r.ReadInt32());
         }
+        if (ver >= 3)
+        {
+            c.TaxiLicenceFee = r.ReadDouble(); c.TaxiLicences = r.ReadInt32(); c.TaxiFareCap = r.ReadDouble(); c.ParkingCharge = r.ReadDouble(); c.ConcessionRate = r.ReadDouble();
+            foreach (var m in c.History.Append(c.Current))
+            {
+                m.Grants = r.ReadDouble(); m.UtilityBills = r.ReadDouble(); m.ServiceBuilding = r.ReadDouble(); m.Funerals = r.ReadDouble();
+                m.Fares = r.ReadDouble(); m.ParkingFees = r.ReadDouble(); m.TaxiLicences = r.ReadDouble(); m.Concessions = r.ReadDouble(); m.FleetCosts = r.ReadDouble();
+                int nu = r.ReadInt32();
+                for (int i = 0; i < nu; i++) { double u = r.ReadDouble(); if (i < m.ServiceUpkeep.Length) m.ServiceUpkeep[i] = u; }
+            }
+            foreach (var id in RList(r)) net.Segments[id].Tram = true;
+            int fp = r.ReadInt32();
+            for (int i = 0; i < fp; i++)
+            {
+                bool alive = r.ReadBoolean();
+                var curve = new CubicBezier(RV(r), RV(r), RV(r), RV(r));
+                city.Walk.Paths.Add(new Transport.Footpath { Id = i, Alive = alive, Curve = curve, Line = Polyline.FromCurve(curve, 2f) });
+            }
+            city.Walk.Version++;
+            var tr = city.Transit;
+            int nst = r.ReadInt32();
+            for (int i = 0; i < nst; i++)
+            {
+                var st = new Transport.Stop { Id = i, Alive = r.ReadBoolean(), Kind = (Transport.StopKind)r.ReadByte(), Seg = r.ReadInt32(), S = r.ReadSingle(), Pos = RV(r), Name = r.ReadString(), BoardedTotal = r.ReadInt32(), RankSpaces = r.ReadInt32() };
+                tr.Stops.Add(st);
+            }
+            int nl = r.ReadInt32();
+            for (int i = 0; i < nl; i++)
+            {
+                var l = new Transport.Line { Id = i, Alive = r.ReadBoolean(), Name = r.ReadString(), Mode = (Transport.TransitMode)r.ReadByte(), Color = r.ReadInt32() };
+                l.Stops.AddRange(RList(r));
+                l.Circular = r.ReadBoolean();
+                for (int k = 0; k < 4; k++) l.Headway[k] = r.ReadSingle();
+                l.Vehicles = r.ReadInt32(); l.Fare = r.ReadSingle(); l.DoubleDeckers = r.ReadBoolean();
+                int np = r.ReadInt32();
+                l.LegTime = new float[np][];
+                for (int k = 0; k < np; k++) { l.LegTime[k] = new float[r.ReadInt32()]; for (int q = 0; q < l.LegTime[k].Length; q++) l.LegTime[k][q] = r.ReadSingle(); }
+                tr.Lines.Add(l);
+            }
+            tr.Version++;
+        }
 
         city.RefreshNetwork();
         city.SyncClockMarkers();
         city.AfterLoad();
         pop.AfterLoad();
+        city.Transit.AfterLoad();
+        city.Taxis.AfterLoad();
         // people who died but weren't yet laid to rest: the funeral director starts again from collection
         foreach (var pid in pendingFunerals) city.DeathCare.Restart(pop.Persons[pid]);
         return city;

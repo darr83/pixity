@@ -6,7 +6,7 @@ using SV2 = System.Numerics.Vector2;
 
 namespace MillbrookGame.Render;
 
-public enum OverlayMode { None, Power, Water, Bins, Health, Schools, Happiness, Crime, FireCover }
+public enum OverlayMode { None, Power, Water, Bins, Health, Schools, Happiness, Crime, FireCover, Transit, Parking }
 
 /// <summary>Colours every lot by one measure (green good, amber so-so, red bad), refreshed every couple of seconds.</summary>
 public partial class DataOverlay : MeshInstance3D
@@ -27,6 +27,8 @@ public partial class DataOverlay : MeshInstance3D
         (OverlayMode.Happiness, "Happiness", "How happy residents are: health, work, services, safety and loss"),
         (OverlayMode.Crime, "Police", "Police cover: distance to a staffed police station"),
         (OverlayMode.FireCover, "Fire cover", "Expected time for a fire engine to arrive"),
+        (OverlayMode.Transit, "Bus & tram", "Homes within 400 m of a stop with a running line (green), 800 m (amber), none (red)"),
+        (OverlayMode.Parking, "Parking", "How full each workplace's car park is: red means drivers circle or use a car park"),
     };
 
     public void Setup(City city)
@@ -41,12 +43,19 @@ public partial class DataOverlay : MeshInstance3D
         _drawn = (OverlayMode)255;
     }
 
+    List<SV2> _served = new();
+
     public void Refresh(double delta)
     {
         _timer -= delta;
         if (Mode == _drawn && _timer > 0) return;
         _timer = 2;
         _drawn = Mode;
+        if (Mode == OverlayMode.Transit)
+        {
+            var tr = _city.Transit;
+            _served = tr.Stops.Where(s => s.Alive && s.Kind != Millbrook.Transport.StopKind.TaxiRank && tr.Lines.Any(l => l.Alive && l.Ok && l.Stops.Contains(s.Id))).Select(s => s.Pos).ToList();
+        }
         var mb = new MeshBuilder();
         if (Mode != OverlayMode.None)
         {
@@ -104,6 +113,20 @@ public partial class DataOverlay : MeshInstance3D
                 return n == 0 ? null : (Mode == OverlayMode.Health ? (sum / n - 0.4f) / 0.5f : sum / n);
             }
             case OverlayMode.Crime: return c.Emergency.PoliceCover(b.Centre);
+            case OverlayMode.Transit:
+            {
+                if (b.Homes == 0) return null;
+                float best = float.MaxValue;
+                foreach (var sp in _served) best = Math.Min(best, SV2.DistanceSquared(sp, b.Centre));
+                best = MathF.Sqrt(best);
+                return best <= 400 ? 1 : best <= 800 ? 0.5f : 0;
+            }
+            case OverlayMode.Parking:
+            {
+                if (b.Homes > 0 || b.Jobs == 0 && !Millbrook.Transport.Parking.IsCarPark(b)) return null;
+                int spaces = c.Parking.Spaces(b);
+                return spaces <= 0 ? null : 1 - c.Parking.Used(b) / (float)spaces;
+            }
             case OverlayMode.FireCover:
             {
                 float best = 99;

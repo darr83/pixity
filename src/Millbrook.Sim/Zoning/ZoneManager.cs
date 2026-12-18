@@ -232,7 +232,7 @@ public sealed class ZoneManager
 
     public static int HomesPerLot(StyleInfo i) => i.Style switch
     {
-        Style.Flats => (int)(i.LotWidth * i.HouseDepth * i.Floors / 75f),
+        Style.Flats or Style.Tower => (int)(i.LotWidth * i.HouseDepth * i.Floors / 75f),
         Style.Shops => 1,
         _ when i.Zone == ZoneType.Residential => 1,
         _ => 0,
@@ -241,7 +241,7 @@ public sealed class ZoneManager
     public static int JobsPerLot(StyleInfo i) => i.Style switch
     {
         Style.Shops => 6,
-        Style.Offices => (int)(i.LotWidth * i.HouseDepth * i.Floors / 16f),
+        Style.Offices or Style.OfficeTower => (int)(i.LotWidth * i.HouseDepth * i.Floors / 16f),
         Style.Factory => (int)(i.LotWidth * i.HouseDepth / 14f),
         Style.Warehouse => (int)(i.LotWidth * i.HouseDepth / 24f),
         _ => 0,
@@ -285,7 +285,7 @@ public sealed class ZoneManager
         {
             case Style.Semi: if (index % 2 == 0) { u0 = 0.3f; u1 = 1f; } else { u0 = 0f; u1 = 0.7f; } break;
             case Style.Detached: u0 = 0.08f; u1 = 0.66f; break;
-            case Style.Flats or Style.Offices: u0 = 0.1f; u1 = 0.9f; break;
+            case Style.Flats or Style.Offices or Style.Tower or Style.OfficeTower: u0 = 0.1f; u1 = 0.9f; break;
             case Style.Factory or Style.Warehouse: u0 = 0.08f; u1 = 0.92f; break;
         }
         float d = lot.Depth;

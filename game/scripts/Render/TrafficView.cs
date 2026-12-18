@@ -1,6 +1,7 @@
 using Godot;
 using Millbrook;
 using Millbrook.Roads;
+using Millbrook.Traffic;
 using Millbrook.Zoning;
 using SV2 = System.Numerics.Vector2;
 
@@ -11,8 +12,8 @@ public partial class TrafficView : Node3D
 {
     City _city;
     MultiMeshInstance3D _moving, _parked, _lights, _beacons;
-    readonly MultiMeshInstance3D[] _special = new MultiMeshInstance3D[6];
-    static readonly float[] RoofH = { 1.5f, 3.3f, 1.6f, 3.0f, 1.5f, 3.4f };
+    readonly MultiMeshInstance3D[] _special = new MultiMeshInstance3D[11];
+    static readonly float[] RoofH = { 1.5f, 3.3f, 1.6f, 3.0f, 1.5f, 3.4f, 3.2f, 4.4f, 3.6f, 1.7f, 1.6f };
     double _t;
     double _parkTimer;
     public ShaderMaterial Mat;
@@ -25,7 +26,7 @@ public partial class TrafficView : Node3D
         _moving = Make(CarMesh());
         _parked = Make(CarMesh());
         _lights = Make(LightMesh());
-        for (int k = 1; k <= 5; k++) _special[k] = Make(SpecialMesh(k));
+        for (int k = 1; k <= 10; k++) _special[k] = Make(k >= 6 ? TransportMesh(k) : SpecialMesh(k));
         _beacons = Make(BeaconMesh());
     }
 
@@ -48,7 +49,7 @@ public partial class TrafficView : Node3D
         int n = 0;
         foreach (var v in tr.Vehicles) if (v.Alive) n++;
         if (mm.InstanceCount < n || mm.InstanceCount > n * 2 + 64) mm.InstanceCount = Mathf.Max(64, n + n / 2);
-        var counts = new int[6]; int beacons = 0;
+        var counts = new int[11]; int beacons = 0;
         var bm = _beacons.Multimesh;
         int i = 0;
         bool flash = (int)(_t * 5) % 2 == 0;
@@ -64,12 +65,27 @@ public partial class TrafficView : Node3D
                 i++;
                 continue;
             }
-            int k = Math.Min((int)v.Kind, 5);
+            int k = Math.Min((int)v.Kind, 10);
             var sm = _special[k].Multimesh;
-            if (sm.InstanceCount <= counts[k]) sm.InstanceCount = counts[k] + 16;
+            if (sm.InstanceCount <= counts[k] + 1) sm.InstanceCount = counts[k] + 16;
+            var col = k switch
+            {
+                >= 6 and <= 8 => Pal.Lines[v.Color % Pal.Lines.Length],
+                9 => new Color(0.12f, 0.12f, 0.14f),
+                10 => Pal.Cars[v.Color % Pal.Cars.Length],
+                _ => Colors.White,
+            };
             sm.SetInstanceTransform(counts[k], xf);
-            sm.SetInstanceCustomData(counts[k], Colors.White);
+            sm.SetInstanceCustomData(counts[k], col);
             counts[k]++;
+            if (k == VehicleKind.Tram)
+            {
+                // the second car follows the first round bends
+                tr.PoseBack(v, 15.2f, out var p2, out float h2, out var d2);
+                sm.SetInstanceTransform(counts[k], Xf(p2, h2 + 0.17f, d2));
+                sm.SetInstanceCustomData(counts[k], col);
+                counts[k]++;
+            }
             // blue lights flash on emergency runs; bin lorries show an amber beacon
             if (v.Blue || k == 5)
             {
@@ -82,7 +98,7 @@ public partial class TrafficView : Node3D
             }
         }
         mm.VisibleInstanceCount = i;
-        for (int k = 1; k <= 5; k++) _special[k].Multimesh.VisibleInstanceCount = counts[k];
+        for (int k = 1; k <= 10; k++) _special[k].Multimesh.VisibleInstanceCount = counts[k];
         bm.VisibleInstanceCount = beacons;
 
         _parkTimer -= delta;
@@ -126,6 +142,17 @@ public partial class TrafficView : Node3D
                     p = lot.At(0.5f, 0) - d * 3.3f; d = Millbrook.Core.Geo.Norm(lot.Corners[1] - lot.Corners[0]);
                     if (k > 0) continue;
                     break;
+                case Style.Service when Millbrook.Transport.Parking.IsCarPark(b):
+                {
+                    // bays across the car park (the top deck of a multi-storey)
+                    int perRow = Mathf.Max(1, (int)(SV2.Distance(lot.Corners[0], lot.Corners[1]) * 0.92f / 2.6f));
+                    int row = k / perRow, col = k % perRow;
+                    if (row > 3) continue;
+                    p = lot.At(0.04f + 0.92f * (col + 0.5f) / perRow, 0.13f + row * 0.23f);
+                    var info = Millbrook.Services.ServiceInfo.Get(b.Service);
+                    xs.Add((Xf(p, b.Ground + 0.1f + (b.Service == Millbrook.Services.ServiceType.MultiStoreyCarPark ? info.Floors * info.FloorHeight + 0.45f : 0), d), Pal.Cars[hh.Id % Pal.Cars.Length]));
+                    continue;
+                }
                 default:
                 {
                     // car park rows at the back of flats, offices and works
@@ -221,6 +248,56 @@ public partial class TrafficView : Node3D
         }
         mb.Box(new SV2(1.5f, 0), x, 0.25f, 1.0f, 0.0f, 0.4f, dark, dark);
         mb.Box(new SV2(-1.5f, 0), x, 0.25f, 1.0f, 0.0f, 0.4f, dark, dark);
+        return mb.Commit();
+    }
+
+    /// <summary>Buses, trams and taxis. Their front is at x = 0 and they extend backwards.
+    /// Parts with vertex alpha 1 take the line colour (or the cab colour).</summary>
+    static Mesh TransportMesh(int kind)
+    {
+        var mb = new MeshBuilder();
+        Color F(Color c) => new(c.R, c.G, c.B, 0.9f);
+        var tint = new Color(1, 1, 1, 1);
+        var glass = new Color(0.55f, 0.75f, 0.85f, 0.9f);
+        var dark = new Color(0.15f, 0.15f, 0.2f, 0.9f);
+        var x = new SV2(1, 0);
+        switch (kind)
+        {
+            case VehicleKind.Bus:
+                mb.Box(new SV2(-5.75f, 0), x, 5.75f, 1.25f, 0.35f, 3.0f, tint, F(Pal.White));
+                mb.Box(new SV2(-5.75f, 0), x, 5.77f, 1.27f, 1.35f, 2.35f, glass, F(Pal.White));
+                mb.Box(new SV2(-0.15f, 0), x, 0.2f, 1.2f, 0.6f, 2.6f, glass, glass);          // windscreen
+                mb.Box(new SV2(-0.5f, 0), x, 0.4f, 1.0f, 2.55f, 2.9f, F(Pal.Lit), F(Pal.Lit));  // destination blind
+                foreach (var w in new[] { -1.8f, -9.3f }) mb.Box(new SV2(w, 0), x, 0.5f, 1.3f, 0.0f, 0.5f, dark, dark);
+                break;
+            case VehicleKind.DoubleDecker:
+                mb.Box(new SV2(-5.6f, 0), x, 5.6f, 1.25f, 0.35f, 4.3f, tint, F(Pal.White));
+                mb.Box(new SV2(-5.6f, 0), x, 5.62f, 1.27f, 1.3f, 2.1f, glass, glass);
+                mb.Box(new SV2(-5.6f, 0), x, 5.62f, 1.27f, 2.9f, 3.8f, glass, glass);
+                mb.Box(new SV2(-0.5f, 0), x, 0.4f, 1.0f, 2.2f, 2.6f, F(Pal.Lit), F(Pal.Lit));
+                foreach (var w in new[] { -1.8f, -9.2f }) mb.Box(new SV2(w, 0), x, 0.5f, 1.3f, 0.0f, 0.5f, dark, dark);
+                break;
+            case VehicleKind.Tram:
+                // one car of a two-car tram: coloured skirt, white sides, long windows, pantograph
+                mb.Box(new SV2(-7.2f, 0), x, 7.0f, 1.3f, 0.3f, 1.1f, tint, tint);
+                mb.Box(new SV2(-7.2f, 0), x, 7.0f, 1.3f, 1.1f, 3.3f, F(Pal.White), F(Pal.White));
+                mb.Box(new SV2(-7.2f, 0), x, 7.02f, 1.32f, 1.5f, 2.7f, glass, glass);
+                mb.Box(new SV2(-7.2f, 0), x, 7.0f, 1.3f, 3.3f, 3.45f, tint, tint);
+                mb.Box(new SV2(-7.2f, 0), x, 1.2f, 0.15f, 3.45f, 4.6f, dark, dark);
+                break;
+            case VehicleKind.BlackCab:
+                mb.Box(new SV2(-2.3f, 0), x, 2.3f, 0.9f, 0.25f, 1.05f, tint, tint);
+                mb.Box(new SV2(-2.6f, 0), x, 1.4f, 0.82f, 1.05f, 1.75f, glass, tint);
+                mb.Box(new SV2(-2.2f, 0), x, 0.2f, 0.25f, 1.75f, 1.95f, F(Pal.Lit), F(Pal.Lit)); // TAXI light
+                foreach (var w in new[] { -0.8f, -3.8f }) mb.Box(new SV2(w, 0), x, 0.25f, 0.92f, 0.0f, 0.35f, dark, dark);
+                break;
+            default: // minicab: an ordinary car with a roof sign
+                mb.Box(new SV2(-2.2f, 0), x, 2.15f, 0.85f, 0.25f, 0.95f, tint, tint);
+                mb.Box(new SV2(-2.45f, 0), x, 1.2f, 0.75f, 0.95f, 1.45f, glass, tint);
+                mb.Box(new SV2(-2.3f, 0), x, 0.3f, 0.2f, 1.45f, 1.65f, F(Pal.Mustard), F(Pal.Mustard));
+                foreach (var w in new[] { -0.7f, -3.7f }) mb.Box(new SV2(w, 0), x, 0.25f, 0.86f, 0.0f, 0.35f, dark, dark);
+                break;
+        }
         return mb.Commit();
     }
 

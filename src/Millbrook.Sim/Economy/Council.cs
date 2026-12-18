@@ -14,8 +14,15 @@ public sealed class Council
     public double GrantPerResident = 30;     // central government grant per resident per month
     public double UtilityBillHome = 55, UtilityBillPerJob = 6;
     /// <summary>Budget multiplier per service category (Education, Health, Emergency, Death care, Utilities).</summary>
-    public readonly double[] Budget = { 1, 1, 1, 1, 1 };
-    public static readonly string[] CategoryNames = { "Education", "Health", "Emergency", "Death care", "Utilities" };
+    public readonly double[] Budget = { 1, 1, 1, 1, 1, 1 };
+    public static readonly string[] CategoryNames = { "Education", "Health", "Emergency", "Death care", "Utilities", "Transport" };
+    public const int Categories = 6;
+    // transport policy
+    public double TaxiLicenceFee = 120;      // per licensed cab per month
+    public int TaxiLicences = 30;            // most cabs the council will license
+    public double TaxiFareCap = 1.0;         // multiplier on the standard tariff
+    public double ParkingCharge = 2.0;       // £ per visit in council car parks
+    public double ConcessionRate = 1.2;      // paid to the operator per free pensioner journey
 
     public sealed class Month
     {
@@ -23,9 +30,10 @@ public sealed class Council
         public double CouncilTax, SocialRents, BusinessRates, LotSales, RoadBuilding;
         public double SocialUpkeep, RoadUpkeep;
         public double Grants, UtilityBills, ServiceBuilding, Funerals;
-        public double[] ServiceUpkeep = new double[5];
-        public double Income => CouncilTax + SocialRents + BusinessRates + LotSales + Grants + UtilityBills;
-        public double Spending => RoadBuilding + SocialUpkeep + RoadUpkeep + ServiceBuilding + ServiceUpkeep.Sum() + Funerals;
+        public double Fares, ParkingFees, TaxiLicences, Concessions, FleetCosts;
+        public double[] ServiceUpkeep = new double[Categories];
+        public double Income => CouncilTax + SocialRents + BusinessRates + LotSales + Grants + UtilityBills + Fares + ParkingFees + TaxiLicences;
+        public double Spending => RoadBuilding + SocialUpkeep + RoadUpkeep + ServiceBuilding + ServiceUpkeep.Sum() + Funerals + Concessions + FleetCosts;
     }
     public Month Current = new();
     public readonly List<Month> History = new();
@@ -39,8 +47,13 @@ public sealed class Council
 
     public void SpendOnService(double cost) { Funds -= cost; Current.ServiceBuilding += cost; }
 
+    public void TakeFare(double fare) { Funds += fare; Current.Fares += fare; }
+    public void PayConcession(double v) { Funds -= v; Current.Concessions += v; }
+    public void TakeParking(double fee) { Funds += fee; Current.ParkingFees += fee; }
+    public void PayFleet(double v) { Funds -= v; Current.FleetCosts += v; }
+
     /// <summary>Monthly collection: council tax on private homes, rent on social homes, business rates.</summary>
-    public void CollectMonth(ZoneManager zm, double roadMetres, int residents, double[] serviceUpkeep)
+    public void CollectMonth(ZoneManager zm, double roadMetres, int residents, double[] serviceUpkeep, int licensedCabs = 0)
     {
         var m = Current;
         foreach (var b in zm.Buildings)
@@ -63,8 +76,10 @@ public sealed class Council
         }
         m.RoadUpkeep += roadMetres * RoadUpkeepPerMetre;
         m.Grants += residents * GrantPerResident;
-        for (int i = 0; i < 5; i++) m.ServiceUpkeep[i] += serviceUpkeep[i];
-        Funds += m.CouncilTax + m.SocialRents + m.BusinessRates + m.Grants + m.UtilityBills
+        for (int i = 0; i < serviceUpkeep.Length && i < Categories; i++) m.ServiceUpkeep[i] += serviceUpkeep[i];
+        m.TaxiLicences += licensedCabs * TaxiLicenceFee;
+        // fares, parking, concessions and fleet costs are paid as they happen
+        Funds += m.CouncilTax + m.SocialRents + m.BusinessRates + m.Grants + m.UtilityBills + m.TaxiLicences
                - m.SocialUpkeep - m.RoadUpkeep - m.ServiceUpkeep.Sum();
         History.Add(m);
         Current = new Month { Index = m.Index + 1 };
