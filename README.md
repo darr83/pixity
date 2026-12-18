@@ -6,10 +6,10 @@ This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people),
 ## Opening it
 
 1. Install the **.NET 10 SDK** (Godot 4.8 .NET requires it).
-2. Open **Godot 4.8 .NET**, choose *Import*, and pick `game/project.godot`.
+2. Clone this repository (or download it as a zip), open **Godot 4.8 .NET**, choose *Import*, and pick `project.godot` in the top folder.
 3. Press **Build** (the hammer), then **Run**. The demo town loads with about 10,000 people starting their Monday. **New city** in the top bar builds the 54,000-person city used for the Phase 4 and 5 gates.
 
-Keep the whole folder together: the game project references the simulation library in `src/`.
+Keep the whole folder together: the game project references the simulation library in `src/`. The game's `Millbrook.csproj` leaves `src/` and `tests/` out of the game assembly, and `.gdignore` files keep them out of the Godot editor.
 
 ## Controls
 
@@ -108,7 +108,7 @@ Results from this build:
 **Frame rate.** The 60 fps half of the gate needs a real graphics card, so there is a benchmark that builds the 50k city, runs it to the rush hour and measures every frame at ×10 and ×60:
 
 ```
-godot --path game -- --benchmark=benchmark.txt --quit
+godot --path . -- --benchmark=benchmark.txt --quit
 ```
 
 In this cloud workspace (software rendering, no GPU) it runs at 7.5 fps, but the CPU side of each frame is only about 2 ms of simulation plus 1.6 ms of scene updates at ×60, so the rest is drawing. Run it on your PC to check the 60 fps target.
@@ -116,7 +116,7 @@ In this cloud workspace (software rendering, no GPU) it runs at 7.5 fps, but the
 There is also an in-game end-to-end check that builds the town, drives every tool, saves, loads and takes screenshots:
 
 ```
-godot --path game -- --autotest=/path/for/screenshots
+godot --path . -- --autotest=/path/for/screenshots
 ```
 
 ## Layout
@@ -124,7 +124,7 @@ godot --path game -- --autotest=/path/for/screenshots
 ```
 src/Millbrook.Sim/    simulation (no Godot): Core, World, Roads, Nav, Traffic, Zoning, People, Services, Transport, Economy, Save, DemoTown
 tests/Millbrook.Tests tiny test runner, unit tests and phase gates
-game/                 Godot project: scripts/Render, scripts/Tools, scripts/Ui, scripts/Testing, shaders
+project.godot         Godot project (top folder): Millbrook.csproj, scenes, scripts/Render, scripts/Tools, scripts/Ui, scripts/Testing, shaders
 ```
 
 ## Known limits (planned for later phases)

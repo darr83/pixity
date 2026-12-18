@@ -17,6 +17,6 @@ jobs:
       - name: Build the simulation
         run: dotnet build -c Release src/Millbrook.Sim/Millbrook.Sim.csproj
       - name: Build the Godot game scripts
-        run: dotnet build -c Debug "$(git ls-files '*Millbrook.csproj' | head -1)"
+        run: dotnet build -c Debug Millbrook.csproj
       - name: Fast tests
         run: dotnet run -c Release --project tests/Millbrook.Tests
