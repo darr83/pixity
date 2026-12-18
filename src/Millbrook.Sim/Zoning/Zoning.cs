@@ -1,0 +1,107 @@
+using System.Numerics;
+using Millbrook.Core;
+using Millbrook.Roads;
+
+namespace Millbrook.Zoning;
+
+public enum ZoneType : byte { Residential, Commercial, Industrial }
+public enum Tenure : byte { Private, Social }
+public enum Style : byte { Terrace, Semi, Detached, Flats, Shops, Offices, Factory, Warehouse }
+public enum BuildState : byte { Planned, Building, Built }
+
+public sealed class StyleInfo
+{
+    public Style Style;
+    public string Name;
+    public ZoneType Zone;
+    public float LotWidth, LotDepth;
+    public float Setback, HouseDepth;
+    public int Floors;
+    public float FloorHeight;
+    public bool Gable;
+    public float SalePrice;     // one-off, private lots
+    public float CouncilTax;    // monthly per occupied home
+    public int MinEdu;          // for jobs
+
+    public static readonly StyleInfo[] All =
+    {
+        new() { Style = Style.Terrace,   Name = "Victorian terraces", Zone = ZoneType.Residential, LotWidth = 4.6f, LotDepth = 17, Setback = 2.0f, HouseDepth = 8,  Floors = 2, FloorHeight = 2.8f, Gable = true,  SalePrice = 6000,   CouncilTax = 115 },
+        new() { Style = Style.Semi,      Name = "Semis",              Zone = ZoneType.Residential, LotWidth = 8.5f, LotDepth = 21, Setback = 4.5f, HouseDepth = 8,  Floors = 2, FloorHeight = 2.8f, Gable = true,  SalePrice = 11000,  CouncilTax = 145 },
+        new() { Style = Style.Detached,  Name = "Detached",           Zone = ZoneType.Residential, LotWidth = 12f,  LotDepth = 25, Setback = 6f,   HouseDepth = 9,  Floors = 2, FloorHeight = 2.9f, Gable = true,  SalePrice = 16000,  CouncilTax = 190 },
+        new() { Style = Style.Flats,     Name = "Flats",              Zone = ZoneType.Residential, LotWidth = 24f,  LotDepth = 26, Setback = 4f,   HouseDepth = 14, Floors = 5, FloorHeight = 3.0f, Gable = false, SalePrice = 45000,  CouncilTax = 100 },
+        new() { Style = Style.Shops,     Name = "High street shops",  Zone = ZoneType.Commercial,  LotWidth = 7.5f, LotDepth = 18, Setback = 0.3f, HouseDepth = 12, Floors = 2, FloorHeight = 3.2f, Gable = true,  SalePrice = 12000,  MinEdu = 0 },
+        new() { Style = Style.Offices,   Name = "Offices",            Zone = ZoneType.Commercial,  LotWidth = 24f,  LotDepth = 28, Setback = 4f,   HouseDepth = 16, Floors = 5, FloorHeight = 3.4f, Gable = false, SalePrice = 50000,  MinEdu = 2 },
+        new() { Style = Style.Factory,   Name = "Factories",          Zone = ZoneType.Industrial,  LotWidth = 32f,  LotDepth = 40, Setback = 8f,   HouseDepth = 24, Floors = 1, FloorHeight = 8f,   Gable = true,  SalePrice = 30000,  MinEdu = 0 },
+        new() { Style = Style.Warehouse, Name = "Warehouses",         Zone = ZoneType.Industrial,  LotWidth = 40f,  LotDepth = 46, Setback = 10f,  HouseDepth = 28, Floors = 1, FloorHeight = 9f,   Gable = false, SalePrice = 35000,  MinEdu = 0 },
+    };
+
+    public static StyleInfo Get(Style s) => All[(int)s];
+    public static IEnumerable<StyleInfo> For(ZoneType z) => All.Where(a => a.Zone == z);
+}
+
+public sealed class Zone
+{
+    public int Id;
+    public bool Alive = true;
+    public ZoneType Type;
+    public Tenure Tenure;
+    public Style Style;
+    public Vector2[] Polygon;
+    public readonly List<int> Lots = new();
+    public float SaleIncome;
+    public int CreatedDay;
+}
+
+public sealed class Lot
+{
+    public int Id;
+    public bool Alive = true;
+    public int Zone;
+    public Vector2[] Corners;   // front-left, front-right, back-right, back-left
+    public int Seg;             // road it faces
+    public float CentreS;       // where its driveway meets the road (from node A)
+    public int Building = -1;
+    public float Ground;        // flattened ground height
+    public int Index;           // position in its row (semi pairing)
+
+    public Vector2 Centre => (Corners[0] + Corners[1] + Corners[2] + Corners[3]) * 0.25f;
+    public Vector2 FrontMid => (Corners[0] + Corners[1]) * 0.5f;
+
+    /// <summary>Point inside the lot: u across the frontage (0..1), v from front to back (0..1).</summary>
+    public Vector2 At(float u, float v)
+    {
+        var f = Vector2.Lerp(Corners[0], Corners[1], u);
+        var b = Vector2.Lerp(Corners[3], Corners[2], u);
+        return Vector2.Lerp(f, b, v);
+    }
+    public float Depth => Vector2.Distance(FrontMid, (Corners[2] + Corners[3]) * 0.5f);
+}
+
+public sealed class Building
+{
+    public int Id;
+    public bool Alive = true;
+    public int Lot;
+    public int Zone;
+    public Style Style;
+    public Tenure Tenure;
+    public BuildState State;
+    public float Progress;      // 0..1 while building
+    public Vector2[] Footprint; // 4 corners
+    public float Ground;
+    public int Floors;
+    public int Homes;
+    public int Jobs;
+    public int MinEdu;
+    public readonly List<int> Households = new();
+    public readonly List<int> Workers = new();
+    public uint Seed;
+    public int Seg;             // access road
+    public float CentreS;
+
+    public Vector2 Centre => (Footprint[0] + Footprint[1] + Footprint[2] + Footprint[3]) * 0.25f;
+    public bool IsHome => Homes > 0;
+    public bool IsWorkplace => Jobs > 0;
+    public int VacantHomes => State == BuildState.Built ? Homes - Households.Count : 0;
+    public int VacantJobs => State == BuildState.Built ? Jobs - Workers.Count : 0;
+}

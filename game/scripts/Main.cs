@@ -1,0 +1,311 @@
+using Godot;
+using Millbrook;
+using Millbrook.Save;
+using MillbrookGame.Render;
+using MillbrookGame.Tools;
+using MillbrookGame.Ui;
+using SV2 = System.Numerics.Vector2;
+
+namespace MillbrookGame;
+
+/// <summary>
+/// Boots the game: low-resolution 3D view scaled up with the pixel post shader, the HUD on top,
+/// and the simulation stepped every frame within a time budget.
+/// </summary>
+public partial class Main : Node
+{
+    public City City;
+    public IsoCamera Cam;
+    public Hud Hud;
+    public Tool CurrentTool;
+    public readonly List<Tool> ToolList = new();
+    public int Speed = 1;                 // 0 pause, 1..3
+    public static readonly double[] SpeedFactor = { 0, 10, 60, 240 }; // game seconds per real second
+    public int PixelScale = 2;
+    public bool MouseHover = true;
+
+    SubViewportContainer _container;
+    SubViewport _vp;
+    Node3D _world;
+    TerrainView _terrain;
+    RoadView _roads;
+    BuildingView _buildings;
+    TreeView _trees;
+    TrafficView _traffic;
+    Overlay _overlay;
+    ShaderMaterial _toon, _post;
+    Godot.Environment _env;
+    double _simDebt;
+    public double LastSimMs;
+    public string SavePath => ProjectSettings.GlobalizePath("user://millbrook.sav");
+    Vector2 _dragFrom; bool _dragging;
+    double _lastClickTime; SV2 _lastClickPos;
+
+    public override void _Ready()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        GetWindow().Title = "Millbrook";
+
+        _container = new SubViewportContainer { Stretch = true, StretchShrink = PixelScale, TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
+        _container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        _container.MouseFilter = Control.MouseFilterEnum.Ignore;
+        AddChild(_container);
+        _vp = new SubViewport { Msaa3D = Viewport.Msaa.Disabled, HandleInputLocally = false };
+        _container.AddChild(_vp);
+        _post = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/pixel_post.gdshader") };
+        var pal = Pal.PostPalette();
+        _post.SetShaderParameter("palette", pal);
+        _post.SetShaderParameter("palette_size", pal.Length);
+        _container.Material = _post;
+
+        _world = new Node3D { Name = "World" };
+        _vp.AddChild(_world);
+        _env = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("8fb8d8"), TonemapMode = Godot.Environment.ToneMapper.Linear };
+        _world.AddChild(new WorldEnvironment { Environment = _env });
+        Cam = new IsoCamera { Name = "Camera" };
+        _world.AddChild(Cam);
+
+        _toon = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/toon.gdshader") };
+        _terrain = new TerrainView(); _world.AddChild(_terrain);
+        _roads = new RoadView(); _world.AddChild(_roads);
+        _buildings = new BuildingView(); _world.AddChild(_buildings);
+        _trees = new TreeView(); _world.AddChild(_trees);
+        _traffic = new TrafficView(); _world.AddChild(_traffic);
+        _overlay = new Overlay(); _world.AddChild(_overlay);
+
+        ToolList.Add(new InspectTool { Game = this });
+        ToolList.Add(new RoadTool { Game = this });
+        ToolList.Add(new RoundaboutTool { Game = this });
+        ToolList.Add(new ZoneTool { Game = this });
+        ToolList.Add(new BulldozeTool { Game = this });
+        CurrentTool = ToolList[0];
+
+        var ui = new CanvasLayer();
+        AddChild(ui);
+        Hud = new Hud();
+        ui.AddChild(Hud);
+
+        bool empty = args.Contains("--empty");
+        NewCity(!empty, setupHud: false);
+        Hud.Setup(this);
+
+        if (args.Any(a => a.StartsWith("--autotest")))
+        {
+            var dir = args.First(a => a.StartsWith("--autotest")).Split('=').ElementAtOrDefault(1) ?? "user://autotest";
+            AddChild(new Testing.AutoTest { Game = this, OutDir = dir });
+        }
+    }
+
+    // ---------------------------------------------------------------- city lifecycle
+
+    public void NewCity(bool demo, bool setupHud = true)
+    {
+        var settings = new CitySettings();
+        var city = new City(settings);
+        if (demo)
+        {
+            settings.FastGrowth = true;
+            DemoTown.Build(city);
+            settings.FastGrowth = false;
+            city.StartDay();
+        }
+        else
+        {
+            // a single A-road in from the edge of the map so there is something to build from
+            settings.FreeBuilding = true;
+            city.BuildRoad(new SV2(40, 1300), new SV2(700, 1280), new SV2(1300, 1300), Millbrook.Roads.RoadType.ARoad);
+            settings.FreeBuilding = false;
+        }
+        AttachCity(city);
+        Cam.Target = new Vector3(1250, 8, 1300);
+        if (setupHud) Hud.Toast(demo ? "Demo town ready: 10,000 people are starting their Monday." : "Empty valley: start with a road.");
+    }
+
+    void AttachCity(City city)
+    {
+        City = city;
+        _terrain.Setup(city, _toon);
+        _roads.Setup(city, _toon);
+        _buildings.Setup(city, _toon);
+        _trees.Setup(city, _toon, _buildings);
+        _traffic.Setup(city);
+        _overlay.Setup(city);
+        foreach (var t in ToolList) t.Cancel();
+        _roads.Refresh();
+        _buildings.RefreshAll();
+        _trees.Refresh();
+    }
+
+    public void SaveGame()
+    {
+        SaveGame_(SavePath);
+    }
+
+    void SaveGame_(string path)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Millbrook.Save.SaveGame.Save(City, path);
+        Hud.Toast($"Saved to {path} ({new System.IO.FileInfo(path).Length / 1024} KB, {sw.ElapsedMilliseconds} ms)");
+    }
+
+    public void LoadGame()
+    {
+        if (!System.IO.File.Exists(SavePath)) { Hud.Toast("No save yet — press F5 to save."); return; }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var city = Millbrook.Save.SaveGame.Load(SavePath);
+        AttachCity(city);
+        Hud.Toast($"Loaded ({sw.ElapsedMilliseconds} ms). Anyone mid-journey has arrived.");
+    }
+
+    public void SetTool(Tool t)
+    {
+        CurrentTool?.Cancel();
+        CurrentTool = t;
+        Hud.RefreshOptions();
+    }
+
+    // ---------------------------------------------------------------- frame
+
+    public override void _Process(double delta)
+    {
+        // simulation, within a time budget so the frame rate holds
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        _simDebt += SpeedFactor[Speed] * Math.Min(delta, 0.1);
+        int ticks = 0;
+        while (_simDebt >= City.Dt && sw.Elapsed.TotalMilliseconds < 12)
+        {
+            City.Tick();
+            _simDebt -= City.Dt;
+            ticks++;
+        }
+        if (_simDebt > 5) _simDebt = 5; // can't keep up: run slower instead of piling up
+        LastSimMs = sw.Elapsed.TotalMilliseconds;
+
+        Cam.LowResHeight = (int)(_vp.Size.Y);
+        KeyboardPan(delta);
+        _terrain.UpdateDirty();
+        _roads.Refresh();
+        _buildings.Refresh();
+        _trees.Refresh();
+        _traffic.Refresh(delta);
+        DayNight();
+
+        // tool hover + preview
+        var mouse = GetViewport().GetMousePosition();
+        if (MouseHover && ScreenToGround(mouse, out var g)) CurrentTool.OnHover(g);
+        _overlay.Begin();
+        CurrentTool.Draw(_overlay);
+        _overlay.End();
+        Hud.UpdateHud(delta);
+    }
+
+    void KeyboardPan(double delta)
+    {
+        var v = Vector2.Zero;
+        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) v.Y += 1;
+        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) v.Y -= 1;
+        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) v.X += 1;
+        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) v.X -= 1;
+        if (v != Vector2.Zero) Cam.Pan(v * (float)delta * 400);
+    }
+
+    void DayNight()
+    {
+        double h = City.Clock.TimeOfDay / 3600.0;
+        // sunrise ~6:30, sunset ~19:30 in spring
+        float day = Mathf.Clamp((float)Math.Min((h - 5.5) / 2, (20.5 - h) / 2), 0, 1);
+        var tint = new Vector3(0.32f, 0.36f, 0.62f).Lerp(new Vector3(1, 1, 1), day);
+        var dusk = 1 - Mathf.Abs(day - 0.5f) * 2;
+        tint += new Vector3(0.12f, 0.03f, -0.05f) * dusk * 0.6f;
+        _toon.SetShaderParameter("tint", tint);
+        _toon.SetShaderParameter("night", 1 - day);
+        _traffic.Mat.SetShaderParameter("tint", tint);
+        _terrain.WaterMat?.SetShaderParameter("tint", tint);
+        _env.BackgroundColor = new Color(0.56f * tint.X, 0.72f * tint.Y, 0.85f * tint.Z);
+    }
+
+    // ---------------------------------------------------------------- input
+
+    /// <summary>Window position to a point on the ground, by marching the camera ray over the terrain.</summary>
+    public bool ScreenToGround(Vector2 screen, out SV2 ground)
+    {
+        ground = default;
+        var vpPos = screen / PixelScale;
+        var o = Cam.Cam.ProjectRayOrigin(vpPos);
+        var d = Cam.Cam.ProjectRayNormal(vpPos);
+        var t = City.Terrain;
+        float step = 4f, s = 0;
+        var prev = o;
+        for (int i = 0; i < 2000; i++)
+        {
+            var p = o + d * s;
+            float hgt = Mathf.Max(t.HeightAt(p.X, p.Z), t.WaterLevel);
+            if (p.Y <= hgt)
+            {
+                // refine between prev and p
+                var a = prev; var b = p;
+                for (int k = 0; k < 12; k++)
+                {
+                    var m = (a + b) * 0.5f;
+                    if (m.Y <= Mathf.Max(t.HeightAt(m.X, m.Z), t.WaterLevel)) b = m; else a = m;
+                }
+                ground = new SV2(b.X, b.Z);
+                return t.InBounds(ground);
+            }
+            prev = p; s += step;
+        }
+        return false;
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is InputEventMouseButton mb)
+        {
+            if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed) { if (mb.CtrlPressed) CurrentTool.OnWheel(1); else Cam.Zoom(-1); return; }
+            if (mb.ButtonIndex == MouseButton.WheelDown && mb.Pressed) { if (mb.CtrlPressed) CurrentTool.OnWheel(-1); else Cam.Zoom(1); return; }
+            if (mb.ButtonIndex == MouseButton.Middle) { _dragging = mb.Pressed; _dragFrom = mb.Position; return; }
+            if (mb.Pressed && (mb.ButtonIndex == MouseButton.Left || mb.ButtonIndex == MouseButton.Right))
+            {
+                if (!ScreenToGround(mb.Position, out var g)) return;
+                bool dbl = mb.DoubleClick || (Time.GetTicksMsec() / 1000.0 - _lastClickTime < 0.35 && SV2.Distance(g, _lastClickPos) < 4);
+                _lastClickTime = Time.GetTicksMsec() / 1000.0; _lastClickPos = g;
+                CurrentTool.OnClick(g, mb.ButtonIndex, dbl);
+            }
+        }
+        else if (e is InputEventMouseMotion mm && _dragging)
+        {
+            Cam.Pan((mm.Position - _dragFrom) / PixelScale);
+            _dragFrom = mm.Position;
+        }
+        else if (e is InputEventKey k && k.Pressed && !k.Echo)
+        {
+            if (CurrentTool.OnKey(k.Keycode, k.ShiftPressed)) return;
+            switch (k.Keycode)
+            {
+                case Key.Q: Cam.Rotate(-1); break;
+                case Key.E: Cam.Rotate(1); break;
+                case Key.Equal or Key.KpAdd: Cam.Zoom(-1); break;
+                case Key.Minus or Key.KpSubtract: Cam.Zoom(1); break;
+                case Key.Space: Speed = Speed == 0 ? 1 : 0; Hud.RebuildSpeeds(); break;
+                case Key.Key1 when CurrentTool is not RoadTool: Speed = 1; Hud.RebuildSpeeds(); break;
+                case Key.Key2 when CurrentTool is not RoadTool: Speed = 2; Hud.RebuildSpeeds(); break;
+                case Key.Key3 when CurrentTool is not RoadTool: Speed = 3; Hud.RebuildSpeeds(); break;
+                case Key.Escape: CurrentTool.Cancel(); SetTool(ToolList[0]); break;
+                case Key.R: SetTool(ToolList[1]); break;
+                case Key.O: SetTool(ToolList[2]); break;
+                case Key.Z: SetTool(ToolList[3]); break;
+                case Key.B: SetTool(ToolList[4]); break;
+                case Key.I: SetTool(ToolList[0]); break;
+                case Key.F5: SaveGame(); break;
+                case Key.F9: LoadGame(); break;
+                case Key.P: TogglePalette(); break;
+                case Key.F2: SetPixelScale(PixelScale == 2 ? 3 : PixelScale == 3 ? 4 : 2); break;
+            }
+        }
+    }
+
+    bool _palette = true;
+    void TogglePalette() { _palette = !_palette; _post.SetShaderParameter("use_palette", _palette); Hud.Toast(_palette ? "Palette on" : "Palette off"); }
+
+    public void SetPixelScale(int s) { PixelScale = s; _container.StretchShrink = s; Hud.Toast($"Pixel size {s}x"); }
+}

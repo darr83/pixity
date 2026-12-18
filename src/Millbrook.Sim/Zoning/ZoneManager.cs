@@ -1,0 +1,384 @@
+using System.Numerics;
+using Millbrook.Core;
+using Millbrook.Roads;
+using Millbrook.World;
+
+namespace Millbrook.Zoning;
+
+/// <summary>Result of planning a zone: what roads and lots it would create. Used for previews and for real.</summary>
+public sealed class ZonePlan
+{
+    public string Error;
+    public readonly List<(Vector2 a, Vector2? ctrl, Vector2 b)> NewRoads = new();
+    public readonly List<Vector2[]> Lots = new();
+    public float RoadCost;
+    public float SaleIncome;
+    public int Homes, Jobs;
+}
+
+/// <summary>
+/// Zones are polygons drawn point to point. The generator adds access roads if the shape is deep,
+/// splits every road frontage inside the shape into lots facing the kerb, and fits a building to each.
+/// </summary>
+public sealed class ZoneManager
+{
+    public readonly List<Zone> Zones = new();
+    public readonly List<Lot> Lots = new();
+    public readonly List<Building> Buildings = new();
+    public int Version;
+
+    readonly RoadNetwork _net;
+    readonly Terrain _terrain;
+    const float Cell = 32f;
+    readonly Dictionary<long, List<int>> _lotGrid = new();
+
+    public ZoneManager(RoadNetwork net, Terrain terrain)
+    {
+        _net = net; _terrain = terrain;
+        _net.SegmentSplit += OnSegmentSplit;
+    }
+
+    // ---------------------------------------------------------------- planning
+
+    public ZonePlan Plan(IReadOnlyList<Vector2> poly, ZoneType type, Style style, Tenure tenure)
+    {
+        var plan = new ZonePlan();
+        var info = StyleInfo.Get(style);
+        if (info.Zone != type) { plan.Error = "That style doesn't fit this zone type"; return plan; }
+        if (poly.Count < 3) { plan.Error = "Add at least 3 points"; return plan; }
+        if (Geo.PolygonSelfIntersects(poly)) { plan.Error = "The outline crosses itself"; return plan; }
+        float area = MathF.Abs(Geo.SignedArea(poly));
+        if (area < 300) { plan.Error = "Zone is too small"; return plan; }
+        if (area > 400_000) { plan.Error = "Zone is too big (max 40 ha)"; return plan; }
+
+        // existing roads touching the zone
+        var frontage = FrontageSegments(poly);
+        if (frontage.Count == 0) { plan.Error = "Zone must touch a road"; return plan; }
+
+        // access roads if the shape is deep
+        PlanInternalRoads(poly, info, type, plan, frontage);
+
+        // lots along existing roads, then along planned ones
+        var taken = new List<Vector2[]>();
+        foreach (var segId in frontage)
+        {
+            var s = _net.Segments[segId];
+            PlaceAlong(s.Center, s.RT.HalfWidthWithPavement, poly, info, taken, s.TrimA + 4, s.Length - s.TrimB - 4, null);
+        }
+        int roadType = type == ZoneType.Industrial ? RoadType.Street : RoadType.Close;
+        foreach (var (a, c, b) in plan.NewRoads)
+        {
+            var curve = c.HasValue ? CubicBezier.Quadratic(a, c.Value, b) : CubicBezier.Line(a, b);
+            var pl = curve.Flatten(2f);
+            PlaceAlong(pl, RoadType.Get(roadType).HalfWidthWithPavement, poly, info, taken, 14, pl.Length - 6, plan.NewRoads);
+            plan.RoadCost += pl.Length * RoadType.Get(roadType).CostPerMetre;
+        }
+        plan.Lots.AddRange(taken);
+        int homesPer = HomesPerLot(info), jobsPer = JobsPerLot(info);
+        plan.Homes = taken.Count * homesPer;
+        plan.Jobs = taken.Count * jobsPer;
+        plan.SaleIncome = tenure == Tenure.Private || type != ZoneType.Residential ? taken.Count * info.SalePrice : 0;
+        if (taken.Count == 0 && plan.Error == null) plan.Error = "No room for any lots here";
+        return plan;
+    }
+
+    List<int> FrontageSegments(IReadOnlyList<Vector2> poly)
+    {
+        var result = new List<int>();
+        var bbMin = new Vector2(poly.Min(p => p.X), poly.Min(p => p.Y)) - new Vector2(20);
+        var bbMax = new Vector2(poly.Max(p => p.X), poly.Max(p => p.Y)) + new Vector2(20);
+        var centre = (bbMin + bbMax) * 0.5f;
+        float r = Vector2.Distance(bbMin, bbMax) * 0.5f;
+        foreach (var id in _net.QueryPoint(centre, r))
+        {
+            var s = _net.Segments[id];
+            if (s.Type == RoadType.RoundaboutRing) continue;
+            bool touches = false;
+            foreach (var p in s.Center.P)
+                if (Geo.PointInPolygon(p, poly) || Geo.DistToPolygonEdge(p, poly) < s.RT.HalfWidthWithPavement + 6) { touches = true; break; }
+            if (touches) result.Add(id);
+        }
+        return result;
+    }
+
+    void PlanInternalRoads(IReadOnlyList<Vector2> poly, StyleInfo info, ZoneType type, ZonePlan plan, List<int> frontage)
+    {
+        float reach = info.LotDepth * 2 + 14;
+        // sample the interior: how far is the farthest spot from a road?
+        var c = Geo.Centroid(poly);
+        float far = 0;
+        var bbMin = new Vector2(poly.Min(p => p.X), poly.Min(p => p.Y));
+        var bbMax = new Vector2(poly.Max(p => p.X), poly.Max(p => p.Y));
+        for (float y = bbMin.Y; y <= bbMax.Y; y += 8)
+        for (float x = bbMin.X; x <= bbMax.X; x += 8)
+        {
+            var p = new Vector2(x, y);
+            if (!Geo.PointInPolygon(p, poly)) continue;
+            float d = DistToRoads(p, frontage);
+            far = MathF.Max(far, d);
+        }
+        if (far <= reach) return;
+
+        // spine: from the nearest road point toward the centre, across the zone
+        int bestSeg = -1; float bestD = float.MaxValue; Vector2 start = default;
+        foreach (var id in frontage)
+        {
+            var s = _net.Segments[id];
+            float d = s.Center.Closest(c, out float sAlong);
+            float lo = s.TrimA + 12, hi = s.Length - s.TrimB - 12;
+            if (hi <= lo) continue;
+            sAlong = Math.Clamp(sAlong, lo, hi);
+            if (d < bestD) { bestD = d; bestSeg = id; start = s.Center.PointAt(sAlong); }
+        }
+        if (bestSeg < 0) return;
+        var dir = Geo.Norm(c - start);
+        float exit = RayExit(start + dir * 2, dir, poly);
+        if (float.IsInfinity(exit)) return;
+        float len = exit - info.LotDepth - 4;
+        if (len < 30) return;
+        var end = start + dir * (2 + len);
+        plan.NewRoads.Add((start, null, end));
+
+        // branches if the zone is wide across the spine
+        var side = Geo.Left(dir);
+        float spineLen = len;
+        int branches = spineLen > reach * 1.6f ? 2 : 1;
+        for (int k = 1; k <= branches; k++)
+        {
+            var at = start + dir * (2 + spineLen * k / (branches + 1));
+            foreach (var sgn in new[] { 1f, -1f })
+            {
+                var bd = side * sgn;
+                float ex = RayExit(at + bd * 2, bd, poly);
+                if (float.IsInfinity(ex)) continue;
+                float bl = ex - info.LotDepth - 4;
+                if (bl < reach * 0.8f) continue;
+                plan.NewRoads.Add((at, null, at + bd * (2 + bl)));
+            }
+        }
+    }
+
+    float DistToRoads(Vector2 p, List<int> segs)
+    {
+        float best = float.MaxValue;
+        foreach (var id in segs) best = MathF.Min(best, _net.Segments[id].Center.Closest(p, out _));
+        return best;
+    }
+
+    /// <summary>Distance along a ray to where it finally leaves the polygon (the far side).</summary>
+    static float RayExit(Vector2 o, Vector2 d, IReadOnlyList<Vector2> poly)
+    {
+        float best = float.NegativeInfinity;
+        var far = o + d * 5000;
+        for (int i = 0; i < poly.Count; i++)
+            if (Geo.SegmentIntersect(o, far, poly[i], poly[(i + 1) % poly.Count], out float t, out _))
+                best = MathF.Max(best, t * 5000);
+        return float.IsNegativeInfinity(best) ? float.PositiveInfinity : best;
+    }
+
+    void PlaceAlong(Polyline road, float halfWidth, IReadOnlyList<Vector2> poly, StyleInfo info, List<Vector2[]> taken,
+                    float sStart, float sEnd, List<(Vector2, Vector2?, Vector2)> plannedRoads)
+    {
+        float w = info.LotWidth, depth = info.LotDepth;
+        foreach (int side in new[] { 1, -1 })
+        {
+            float s = MathF.Max(sStart, 2);
+            while (s + w <= sEnd)
+            {
+                var a0 = road.PointAt(s); var a1 = road.PointAt(s + w);
+                var n0 = Geo.Left(road.DirAt(s)) * side;
+                var n1 = Geo.Left(road.DirAt(s + w)) * side;
+                float off = halfWidth + 0.4f;
+                Vector2 fl = a0 + n0 * off, fr = a1 + n1 * off, br = fr + n1 * depth, bl = fl + n0 * depth;
+                // keep corners in consistent order: front-left, front-right as seen from the road
+                var quad = side > 0 ? new[] { fr, fl, bl, br } : new[] { fl, fr, br, bl };
+                if (LotFits(quad, poly, taken, plannedRoads, road))
+                {
+                    taken.Add(quad);
+                    s += w;
+                }
+                else s += 1.5f;
+            }
+        }
+    }
+
+    bool LotFits(Vector2[] q, IReadOnlyList<Vector2> poly, List<Vector2[]> taken, List<(Vector2, Vector2?, Vector2)> plannedRoads, Polyline ownRoad)
+    {
+        var centre = (q[0] + q[1] + q[2] + q[3]) * 0.25f;
+        foreach (var p in q) if (!Geo.PointInPolygon(p, poly) || !_terrain.InBounds(p, 2)) return false;
+        if (!Geo.PointInPolygon(centre, poly)) return false;
+        var backMid = (q[2] + q[3]) * 0.5f;
+        foreach (var p in new[] { centre, backMid, q[2], q[3] })
+        {
+            if (_terrain.IsWater(p)) return false;
+            if (_net.NearRoad(p, 0.3f)) return false;
+        }
+        if (_terrain.Slope(centre) > 0.2f) return false;
+        if (plannedRoads != null)
+            foreach (var (a, c, b) in plannedRoads)
+            {
+                var pl = (c.HasValue ? CubicBezier.Quadratic(a, c.Value, b) : CubicBezier.Line(a, b)).Flatten(3f);
+                if (ReferenceEquals(pl, ownRoad)) continue;
+                foreach (var p in new[] { centre, backMid, q[2], q[3] })
+                    if (pl.Closest(p, out _) < RoadType.Get(RoadType.Close).HalfWidthWithPavement + 0.5f) return false;
+            }
+        foreach (var t in taken) if (Geo.PolygonsOverlap(q, t)) return false;
+        foreach (var id in LotsNear(centre, 40))
+            if (Geo.PolygonsOverlap(q, Lots[id].Corners)) return false;
+        return true;
+    }
+
+    // ---------------------------------------------------------------- creating
+
+    public static int HomesPerLot(StyleInfo i) => i.Style switch
+    {
+        Style.Flats => (int)(i.LotWidth * i.HouseDepth * i.Floors / 75f),
+        Style.Shops => 1,
+        _ when i.Zone == ZoneType.Residential => 1,
+        _ => 0,
+    };
+
+    public static int JobsPerLot(StyleInfo i) => i.Style switch
+    {
+        Style.Shops => 6,
+        Style.Offices => (int)(i.LotWidth * i.HouseDepth * i.Floors / 16f),
+        Style.Factory => (int)(i.LotWidth * i.HouseDepth / 14f),
+        Style.Warehouse => (int)(i.LotWidth * i.HouseDepth / 24f),
+        _ => 0,
+    };
+
+    /// <summary>Creates lots and planned buildings along the given (already built) roads.</summary>
+    public Zone Create(IReadOnlyList<Vector2> poly, ZoneType type, Style style, Tenure tenure, int day)
+    {
+        var info = StyleInfo.Get(style);
+        var zone = new Zone { Id = Zones.Count, Type = type, Style = style, Tenure = type == ZoneType.Residential ? tenure : Tenure.Private, Polygon = poly.ToArray(), CreatedDay = day };
+        Zones.Add(zone);
+        var frontage = FrontageSegments(poly);
+        var taken = new List<Vector2[]>();
+        foreach (var segId in frontage)
+        {
+            var s = _net.Segments[segId];
+            int before = taken.Count;
+            PlaceAlong(s.Center, s.RT.HalfWidthWithPavement, poly, info, taken, s.TrimA + 4, s.Length - s.TrimB - 4, null);
+            for (int i = before; i < taken.Count; i++) AddLot(zone, taken[i], segId, i - before, info);
+        }
+        zone.SaleIncome = zone.Tenure == Tenure.Private ? zone.Lots.Count * info.SalePrice : 0;
+        Version++;
+        return zone;
+    }
+
+    void AddLot(Zone zone, Vector2[] q, int segId, int index, StyleInfo info)
+    {
+        var s = _net.Segments[segId];
+        var front = (q[0] + q[1]) * 0.5f;
+        s.Center.Closest(front, out float cs);
+        float ground = s.HeightAtS(cs) + 0.05f;
+        var lot = new Lot { Id = Lots.Count, Zone = zone.Id, Corners = q, Seg = segId, CentreS = cs, Ground = ground, Index = index };
+        Lots.Add(lot);
+        zone.Lots.Add(lot.Id);
+        IndexLot(lot);
+        _terrain.FlattenPolygon(q, ground - 0.05f, 3f);
+
+        // fit the building
+        float u0 = 0, u1 = 1;
+        switch (info.Style)
+        {
+            case Style.Semi: if (index % 2 == 0) { u0 = 0.3f; u1 = 1f; } else { u0 = 0f; u1 = 0.7f; } break;
+            case Style.Detached: u0 = 0.08f; u1 = 0.66f; break;
+            case Style.Flats or Style.Offices: u0 = 0.1f; u1 = 0.9f; break;
+            case Style.Factory or Style.Warehouse: u0 = 0.08f; u1 = 0.92f; break;
+        }
+        float d = lot.Depth;
+        float v0 = info.Setback / d, v1 = MathF.Min(0.95f, (info.Setback + info.HouseDepth) / d);
+        var fp = new[] { lot.At(u0, v0), lot.At(u1, v0), lot.At(u1, v1), lot.At(u0, v1) };
+        var b = new Building
+        {
+            Id = Buildings.Count, Lot = lot.Id, Zone = zone.Id, Style = info.Style, Tenure = zone.Tenure,
+            State = BuildState.Planned, Footprint = fp, Ground = ground, Floors = info.Floors,
+            Homes = HomesPerLot(info), Jobs = JobsPerLot(info), MinEdu = info.MinEdu,
+            Seed = Rng.Hash(lot.Id, 77), Seg = segId, CentreS = cs,
+        };
+        Buildings.Add(b);
+        lot.Building = b.Id;
+    }
+
+    // ---------------------------------------------------------------- spatial index for lots
+
+    static long Key(int x, int y) => ((long)x << 32) ^ (uint)y;
+
+    void IndexLot(Lot lot)
+    {
+        var c = lot.Centre;
+        long k = Key((int)MathF.Floor(c.X / Cell), (int)MathF.Floor(c.Y / Cell));
+        if (!_lotGrid.TryGetValue(k, out var l)) _lotGrid[k] = l = new List<int>();
+        l.Add(lot.Id);
+    }
+
+    public IEnumerable<int> LotsNear(Vector2 p, float r)
+    {
+        int x0 = (int)MathF.Floor((p.X - r) / Cell), x1 = (int)MathF.Floor((p.X + r) / Cell);
+        int y0 = (int)MathF.Floor((p.Y - r) / Cell), y1 = (int)MathF.Floor((p.Y + r) / Cell);
+        for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++)
+            if (_lotGrid.TryGetValue(Key(x, y), out var l))
+                foreach (var id in l) if (Lots[id].Alive) yield return id;
+    }
+
+    public int BuildingAt(Vector2 p)
+    {
+        foreach (var id in LotsNear(p, 50))
+        {
+            var lot = Lots[id];
+            if (lot.Building >= 0 && Geo.PointInPolygon(p, lot.Corners)) return lot.Building;
+        }
+        return -1;
+    }
+
+    public void RebuildIndex()
+    {
+        _lotGrid.Clear();
+        foreach (var l in Lots) if (l.Alive) IndexLot(l);
+    }
+
+    // ---------------------------------------------------------------- keeping lots attached to roads
+
+    void OnSegmentSplit(int oldSeg, int s1, int s2, float tSplit)
+    {
+        var old = _net.Segments[oldSeg];
+        var a = _net.Segments[s1]; var b = _net.Segments[s2];
+        foreach (var lot in Lots)
+        {
+            if (!lot.Alive || lot.Seg != oldSeg) continue;
+            float t = old.Center.TAt(lot.CentreS);
+            if (t <= tSplit) { lot.Seg = s1; lot.CentreS = a.Center.SAtT(t / tSplit); }
+            else { lot.Seg = s2; lot.CentreS = b.Center.SAtT((t - tSplit) / (1 - tSplit)); }
+            if (lot.Building >= 0) { Buildings[lot.Building].Seg = lot.Seg; Buildings[lot.Building].CentreS = lot.CentreS; }
+        }
+    }
+
+    /// <summary>Lots that a new road runs through, or whose road was removed.</summary>
+    public List<int> LotsInConflict()
+    {
+        var bad = new List<int>();
+        foreach (var lot in Lots)
+        {
+            if (!lot.Alive) continue;
+            if (!_net.Segments[lot.Seg].Alive) { bad.Add(lot.Id); continue; }
+            var c = lot.Centre;
+            if (_net.NearRoad(c, 0) || _net.NearRoad((lot.Corners[2] + lot.Corners[3]) * 0.5f, -0.5f)) bad.Add(lot.Id);
+        }
+        return bad;
+    }
+
+    public void KillLot(int lotId)
+    {
+        var lot = Lots[lotId];
+        if (!lot.Alive) return;
+        lot.Alive = false;
+        if (lot.Building >= 0) Buildings[lot.Building].Alive = false;
+        Zones[lot.Zone].Lots.Remove(lotId);
+        if (Zones[lot.Zone].Lots.Count == 0) Zones[lot.Zone].Alive = false;
+        RebuildIndex();
+        Version++;
+    }
+}

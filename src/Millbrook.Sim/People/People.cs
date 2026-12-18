@@ -1,0 +1,70 @@
+namespace Millbrook.People;
+
+public enum Activity : byte { Home, Work, Shopping, Leisure, Travelling }
+public enum Purpose : byte { Home, Work, Shop, Leisure }
+public enum TravelMode : byte { Car, Walk, Lift }
+
+public sealed class Person
+{
+    public int Id;
+    public bool Alive = true;
+    public ushort First, Last;
+    public byte Age;
+    public bool Female;
+    public int Household = -1;
+    public byte Edu;            // 0 none, 1 GCSEs, 2 A-levels, 3 apprenticeship, 4 degree
+    public int Job = -1;        // workplace building
+    public short ShiftStart;    // minutes after midnight
+    public short ShiftLen;      // minutes
+    public byte DaysOff;        // bitmask by DayOfWeek
+    public float Wage;          // monthly
+    public int Location = -1;   // building, or -1 while travelling
+    public Activity Activity;
+    public int Trip = -1;
+    public float CommuteEst = 900; // seconds, learned from real trips
+    public int DaysUnemployed;
+    public byte Traits;
+
+    public bool IsAdult => Age >= 17;
+    public bool IsWorkingAge => Age >= 17 && Age < 67;
+    public bool Retired => Age >= 67;
+    public string Name => Names.First(First, Female) + " " + Names.Last(Last);
+}
+
+public sealed class Household
+{
+    public int Id;
+    public bool Alive = true;
+    public int Home = -1;
+    public readonly List<int> Members = new();
+    public bool HasCar;
+    public int CarAt = -1;      // building where the car is parked, -1 while in use
+    public float Savings;
+    public int MovedInDay;
+}
+
+public sealed class Trip
+{
+    public int Id;
+    public int Person;
+    public int From, To;
+    public Purpose Purpose;
+    public TravelMode Mode;
+    public double Start;
+    public double Due;          // expected arrival (shift start for work)
+    public int Vehicle = -1;
+    public int SpawnTries;
+}
+
+/// <summary>Fictional, UK-style names built from common first names and surnames.</summary>
+public static class Names
+{
+    static readonly string[] Male = { "Oliver", "Jack", "Harry", "George", "Noah", "Charlie", "Jacob", "Thomas", "Oscar", "William", "James", "Leo", "Alfie", "Joshua", "Freddie", "Archie", "Ethan", "Isaac", "Alexander", "Joseph", "Edward", "Samuel", "Max", "Daniel", "Arthur", "Lucas", "Mohammed", "Logan", "Theo", "Harrison", "Benjamin", "Mason", "Sebastian", "Finley", "Adam", "Dylan", "Zachary", "Riley", "Teddy", "Ravi", "Dan", "Gary", "Paul", "Mark", "Stephen", "Ian", "Kevin", "Darren", "Lee", "Craig", "Neil", "Stuart", "Keith", "Colin", "Graham", "Barry", "Derek", "Trevor", "Ken", "Ali", "Kofi", "Tomasz", "Liam", "Callum", "Rhys", "Owen", "Ewan", "Jamie", "Ryan", "Connor" };
+    static readonly string[] Female = { "Olivia", "Amelia", "Isla", "Ava", "Emily", "Isabella", "Mia", "Poppy", "Ella", "Lily", "Grace", "Sophie", "Evie", "Ruby", "Freya", "Chloe", "Daisy", "Phoebe", "Florence", "Alice", "Sienna", "Matilda", "Evelyn", "Harper", "Jessica", "Priya", "Aisha", "Zara", "Amira", "Hannah", "Lucy", "Charlotte", "Holly", "Megan", "Rachel", "Sarah", "Claire", "Emma", "Nicola", "Joanne", "Lisa", "Michelle", "Karen", "Julie", "Tracy", "Dawn", "Susan", "Linda", "Janet", "Margaret", "Pauline", "Brenda", "Sandra", "Gemma", "Kirsty", "Leanne", "Agnieszka", "Fatima", "Niamh", "Siobhan", "Ffion", "Eilidh", "Caitlin", "Bethany", "Jade", "Nadia", "Maeve", "Ruth" };
+    static readonly string[] Surnames = { "Smith", "Jones", "Taylor", "Brown", "Williams", "Wilson", "Johnson", "Davies", "Robinson", "Wright", "Thompson", "Evans", "Walker", "White", "Roberts", "Green", "Hall", "Wood", "Jackson", "Clarke", "Patel", "Khan", "Lewis", "James", "Phillips", "Mason", "Mitchell", "Rose", "Davis", "Rodriguez", "Cox", "Alexander", "Morgan", "Moore", "Mills", "King", "Kaur", "Singh", "Shah", "Ahmed", "Hughes", "Edwards", "Turner", "Cooper", "Hill", "Ward", "Morris", "Harrison", "Clark", "Baker", "Carter", "Lee", "Martin", "Allen", "Young", "Scott", "Adams", "Parker", "Bennett", "Bailey", "Kelly", "Price", "Murphy", "Griffiths", "Marshall", "Owen", "Holmes", "Lloyd", "Fletcher", "Barker", "Shaw", "Ali", "Nowak", "Okafor", "Mensah", "O'Brien", "Byrne", "Fraser", "Campbell", "Stewart", "Reid", "Ashworth", "Butterworth", "Pickering", "Sutcliffe", "Haworth", "Entwistle" };
+
+    public static int FirstCount(bool female) => female ? Female.Length : Male.Length;
+    public static int LastCount => Surnames.Length;
+    public static string First(int i, bool female) => female ? Female[i % Female.Length] : Male[i % Male.Length];
+    public static string Last(int i) => Surnames[i % Surnames.Length];
+}

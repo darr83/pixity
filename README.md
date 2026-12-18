@@ -1,0 +1,82 @@
+# Millbrook – Phases 1 and 2
+
+A free-form pixel city builder for **Godot 4.8 .NET** (C#, .NET 10).
+This build covers the plan's Phase 1 (foundations) and Phase 2 (zoning and people).
+
+## Opening it
+
+1. Install the **.NET 10 SDK** (Godot 4.8 .NET requires it).
+2. Open **Godot 4.8 .NET**, choose *Import*, and pick `game/project.godot`.
+3. Press **Build** (the hammer), then **Run**. The demo town loads with about 10,000 people starting their Monday.
+
+Keep the whole folder together: the game project references the simulation library in `src/`.
+
+## Controls
+
+| Action | Keys / mouse |
+| --- | --- |
+| Pan | WASD / arrows, or drag with the middle mouse button |
+| Zoom | Mouse wheel, `+` / `-` |
+| Rotate 90° | `Q` / `E` |
+| Speed | `Space` pause, `1` `2` `3` (10×, 60×, 240× time-lapse) |
+| Tools | `I` inspect, `R` roads, `O` roundabout, `Z` zoning, `B` bulldoze, `Esc` back to inspect |
+| Roads | `1`–`5` road type, `C` straight/curved, `Shift` snaps to 15°, right-click stops |
+| Roundabout | `[` `]` or Ctrl+wheel to resize |
+| Zoning | Click points, double-click or `Enter` to confirm, `Backspace` undo point |
+| Inspect | Click a car or building; double-click or `F` follows a car |
+| Save / load | `F5` / `F9` (saved to Godot's user folder) |
+| Look | `P` toggles the palette snap, `F2` changes pixel size (2×, 3×, 4×) |
+
+## What's in it
+
+**Phase 1 – foundations**
+- Generated valley: hills, hedged patchwork fields, woodland, a river and a lake.
+- Pixel renderer: the 3D scene renders at low resolution, is scaled up with nearest-neighbour, gets a 1-pixel outline and is snapped to a fixed modern palette. The camera is orthographic isometric, rotates in 90° steps and snaps to whole pixels.
+- Free-draw roads: straight or curved (Bézier), 5 road types plus roundabouts. Crossing roads split into junctions automatically. Bridges form over water; the ground is shaped under roads.
+- Lanes on the left (UK). Roundabouts flow clockwise. Junctions are give-way, traffic lights (major/major) or roundabout, each set automatically.
+- Traffic: Intelligent Driver Model car following, lane changes, reserved junction paths (no blocking the box), lights, give-way rules, roundabout capacity control, and detours when the road ahead is full.
+- Routing: A* with landmarks (ALT) over road directions, with live congestion feeding back into route costs.
+
+**Phase 2 – zoning and people**
+- Zones drawn point to point. The generator adds closes into deep land, splits the road frontage into lots facing the kerb and fits buildings: terraces, semis, detached, flats, shops, offices, factories and warehouses, with gardens, hedges, driveways and parked cars.
+- **Social / Private switch** for residential zones: private lots are sold once; social homes stay with the council for monthly rent and house lower-income households.
+- Every sim is a person with a household, age, education, job, shift, wage and car. Households move in, people are matched to jobs, plan their day and make real trips. Car trips are real cars on the road. Walking and lifts are timed trips until Phase 4 adds walking paths and buses.
+- Demand-driven construction (pegged plots, then scaffolding, then houses), monthly council finances, binary saves.
+
+## Tests
+
+Run from the repo root (no NuGet packages needed):
+
+```
+dotnet run -c Release --project tests/Millbrook.Tests            # fast tests
+dotnet run -c Release --project tests/Millbrook.Tests -- --slow  # plus the phase gates
+```
+
+Results from this build:
+
+| Gate | Result |
+| --- | --- |
+| Phase 1: 2,000 cars flow without gridlock | 2,000 cars at once for a game hour, 8,692 trips done, 0.13% gave up |
+| Phase 2: 10,000 sims commute and the town grows | 10,389 people; on day 2, 7,252 of 7,252 workers reached work, none late, 0.3% of car trips failed |
+
+There is also an in-game end-to-end check that builds the town, drives every tool, saves, loads and takes screenshots:
+
+```
+godot --path game -- --autotest=/path/for/screenshots
+```
+
+## Layout
+
+```
+src/Millbrook.Sim/    simulation (no Godot): Core, World, Roads, Nav, Traffic, Zoning, People, Economy, Save, DemoTown
+tests/Millbrook.Tests tiny test runner, unit tests and phase gates
+game/                 Godot project: scripts/Render, scripts/Tools, scripts/Ui, scripts/Testing, shaders
+```
+
+## Known limits (planned for later phases)
+
+- No schools, health care or other services yet (Phase 3), so children stay home.
+- No buses, trams, railway or walking paths yet (Phase 4). Non-car trips are timed.
+- Cars on the road when you save arrive instantly on load.
+- Sims are stored as classes for now; moving them to struct arrays is an optimisation for later if needed.
+- Speeds are time-lapse: cars drive at real speeds and the clock runs at real time, so ×60 makes them move very fast on screen.
