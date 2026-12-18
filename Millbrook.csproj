@@ -8,6 +8,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../src/Millbrook.Sim/Millbrook.Sim.csproj" />
+    <!-- The simulation and the tests are their own projects: keep their files out of the game assembly. -->
+    <Compile Remove="src/**;tests/**" />
+    <None Remove="src/**;tests/**" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="src/Millbrook.Sim/Millbrook.Sim.csproj" />
   </ItemGroup>
 </Project>

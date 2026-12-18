@@ -35,7 +35,6 @@ public sealed class TaxiSystem
     public readonly List<Cab> Cabs = new();
     readonly Dictionary<int, int> _byTraffic = new();
     public const int TripBase = 1_500_000_000;    // traffic trip ids: -(TripBase + cab)
-    double _nextCheck;
 
     public event Action<int> PickedUp;               // trip id
     public event Action<int, double> Dropped;        // trip id, fare
