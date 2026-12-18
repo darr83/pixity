@@ -1,8 +1,11 @@
 namespace Millbrook.People;
 
-public enum Activity : byte { Home, Work, Shopping, Leisure, Travelling, School, Doctor, Hospital, Away, Funeral, CareHome }
+public enum Activity : byte { Home, Work, Shopping, Leisure, Travelling, School, Doctor, Hospital, Away, Funeral, CareHome, Prison, Street }
 public enum Purpose : byte { Home, Work, Shop, Leisure, School, Doctor, Hospital, Funeral }
 public enum TravelMode : byte { Car, Walk, Lift, Bus, Tram, Taxi, Cycle }
+public enum HouseTenure : byte { Owner, Mortgage, PrivateRent, SocialRent, Temporary, Homeless }
+/// <summary>Why someone is out of work (shown on their card and in the unemployment breakdown).</summary>
+public enum JobLoss : byte { None, LeftEducation, Closure, Redundancy, Dismissed, ContractEnded, Arrived, Prison, Health, Retired }
 
 public sealed class Person
 {
@@ -47,9 +50,28 @@ public sealed class Person
     public int CrimeVictimDays;
     public List<LifeEvent> Life;
 
+    // Phase 5: work, money and the law
+    public float Experience;     // years in work
+    public byte Grade;           // promotions, 0..3
+    public JobLoss LostJob;      // why they're out of work
+    public bool Registered;      // signed on at the Job Centre
+    public bool WorksOutside;    // commutes to a job beyond the map edge
+    public int RetrainUntil = -1;
+    public byte Record;          // convictions
+    public int PrisonUntil = -1;
+    public int ProbationUntil = -1;
+    public int CommunityHours;
+    public int GoneDay = int.MinValue; // day they died or left the city (slots are reused after a while)
+    public float SinceOffence = 999; // days since last offence
+
     public bool IsChild => Age < 17;
-    public bool Available => Alive && Activity is not (Activity.Hospital or Activity.Away or Activity.CareHome);
-    public void Log(int day, string text) { (Life ??= new List<LifeEvent>()).Add(new LifeEvent(day, text)); if (Life.Count > 40) Life.RemoveAt(0); }
+    public bool Available => Alive && Activity is not (Activity.Hospital or Activity.Away or Activity.CareHome or Activity.Prison);
+    /// <summary>Adds a line to their life story (the first line, how they came to Millbrook, is always kept).</summary>
+    public void Log(int day, string text)
+    {
+        (Life ??= new List<LifeEvent>(8)).Add(new LifeEvent(day, LifeText.Intern(text)));
+        if (Life.Count > 30) Life.RemoveAt(1);
+    }
 
     /// <summary>About one in eight people (aged 11–70) will cycle when it makes sense.</summary>
     public bool Cyclist => (Traits & 0x0F) < 2 && Age >= 11 && Age <= 70;
@@ -57,12 +79,30 @@ public sealed class Person
     public float TransitTaste => ((Traits >> 4) - 7.5f) / 7.5f;
 
     public bool IsAdult => Age >= 17;
+    public bool Employed => Job >= 0 || WorksOutside;
+    public bool InPrison => Activity == Activity.Prison || PrisonUntil >= 0;
     public bool IsWorkingAge => Age >= 17 && Age < 67;
     public bool Retired => Age >= 67;
     public string Name => Names.First(First, Female) + " " + Names.Last(Last);
 }
 
 public readonly record struct LifeEvent(int Day, string Text);
+
+/// <summary>Life-story lines repeat a lot ("Promoted at work", "Started work at Valley Pies"):
+/// keeping one copy of each saves a great deal of memory in a city that runs for decades.</summary>
+public static class LifeText
+{
+    static readonly Dictionary<string, string> _pool = new();
+    public static string Intern(string s)
+    {
+        lock (_pool)
+        {
+            if (_pool.TryGetValue(s, out var t)) return t;
+            if (_pool.Count < 30_000) _pool[s] = s; // the common lines arrive early; one-off lines aren't kept
+            return s;
+        }
+    }
+}
 
 public sealed class Household
 {
@@ -75,6 +115,19 @@ public sealed class Household
     public bool CarCounted;     // the car is taking a space we count (car park, workplace)
     public float Savings;
     public int MovedInDay;
+
+    // Phase 5: housing and money
+    public HouseTenure Tenure;
+    public float HousingCost;    // rent or mortgage per month
+    public float Price;          // what they paid (owners)
+    public float Debt;
+    public byte Arrears;         // months behind
+    public float Income, Benefits, Costs; // last month
+    public float Fares;          // this month's fares, parking and taxis
+    public int WaitingSince = -1;// on the social housing waiting list
+    public int HomelessSince = -1;
+    public int LastMoveCheck;
+    public bool Homeless => Tenure is HouseTenure.Homeless or HouseTenure.Temporary;
 }
 
 public sealed class Trip

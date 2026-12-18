@@ -166,7 +166,7 @@ public sealed class ServiceManager
     void Launch(ServiceTrip t, Building from)
     {
         var to = _c.Zones.Buildings[t.To];
-        var route = _c.Router.Route(from.Seg, from.CentreS, to.Seg, to.CentreS, out double est);
+        var route = _c.Settings.FastForward ? null : _c.Router.Route(from.Seg, from.CentreS, to.Seg, to.CentreS, out double est);
         if (route != null)
         {
             int vid = _c.Traffic.Spawn(route, from.CentreS, to.Seg, to.CentreS, -t.Id, (int)t.Kind, t.Kind, t.Blue);

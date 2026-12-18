@@ -8,4 +8,7 @@
     <Optimize>true</Optimize>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Millbrook.Tests" />
+  </ItemGroup>
 </Project>

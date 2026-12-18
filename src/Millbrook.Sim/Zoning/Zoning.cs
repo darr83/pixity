@@ -35,7 +35,7 @@ public sealed class StyleInfo
         new() { Style = Style.Factory,   Name = "Factories",          Zone = ZoneType.Industrial,  LotWidth = 32f,  LotDepth = 40, Setback = 8f,   HouseDepth = 24, Floors = 1, FloorHeight = 8f,   Gable = true,  SalePrice = 30000,  MinEdu = 0 },
         new() { Style = Style.Service,   Name = "Public service",     Zone = ZoneType.Commercial,  LotWidth = 30f,  LotDepth = 30, Setback = 2f,   HouseDepth = 20, Floors = 1, FloorHeight = 3.4f, Gable = false, SalePrice = 0, Hidden = true },
         new() { Style = Style.Tower,     Name = "Tower blocks",       Zone = ZoneType.Residential, LotWidth = 34f,  LotDepth = 31, Setback = 5f,   HouseDepth = 18, Floors = 15, FloorHeight = 2.9f, Gable = false, SalePrice = 120000, CouncilTax = 100 },
-        new() { Style = Style.OfficeTower, Name = "Office towers",    Zone = ZoneType.Commercial,  LotWidth = 34f,  LotDepth = 31, Setback = 5f,   HouseDepth = 20, Floors = 12, FloorHeight = 3.6f, Gable = false, SalePrice = 140000, MinEdu = 2 },
+        new() { Style = Style.OfficeTower, Name = "Office towers",    Zone = ZoneType.Commercial,  LotWidth = 34f,  LotDepth = 31, Setback = 5f,   HouseDepth = 20, Floors = 12, FloorHeight = 3.6f, Gable = false, SalePrice = 140000, MinEdu = 1 },
         new() { Style = Style.Warehouse, Name = "Warehouses",         Zone = ZoneType.Industrial,  LotWidth = 40f,  LotDepth = 46, Setback = 10f,  HouseDepth = 28, Floors = 1, FloorHeight = 9f,   Gable = false, SalePrice = 35000,  MinEdu = 0 },
     };
 
@@ -111,11 +111,17 @@ public sealed class Building
     public float Waste;         // uncollected rubbish (bags)
     public float Damage;        // 0..1 fire damage
     public bool Powered = true, Watered = true;
+    // Phase 5
+    public float LandValue = 1;  // 1 = city average
+    public int Business = -1;    // the firm or shop that trades here
+    public int Posts = -1;       // jobs the employer wants filled (-1 = all of them)
+    public int Outside;          // posts filled by commuters from outside the city
+    public int JobTarget => Posts < 0 ? Jobs : Posts;
     public bool IsService => Service != Services.ServiceType.None;
 
     public Vector2 Centre => (Footprint[0] + Footprint[1] + Footprint[2] + Footprint[3]) * 0.25f;
     public bool IsHome => Homes > 0;
     public bool IsWorkplace => Jobs > 0;
-    public int VacantHomes => State == BuildState.Built ? Homes - Households.Count : 0;
-    public int VacantJobs => State == BuildState.Built ? Jobs - Workers.Count : 0;
+    public int VacantHomes => State == BuildState.Built && !IsService ? Math.Max(0, Homes - Households.Count) : 0;
+    public int VacantJobs => State == BuildState.Built ? Math.Max(0, JobTarget - Workers.Count - Outside) : 0;
 }

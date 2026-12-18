@@ -61,6 +61,7 @@ public sealed class Travel
     public void Begin(Trip trip, Person p, Household hh, Building from, Building to, double now)
     {
         Choices++;
+        if (_c.Settings.FastForward) { Abstract(trip, p, hh, from, to, now); return; }
         var walk = _c.Walk;
         var fromDoor = walk.Door(from); var toDoor = walk.Door(to);
         float d = Vector2.Distance(from.Centre, to.Centre);
@@ -161,6 +162,31 @@ public sealed class Travel
             default: BuildTransit(trip, o.Journey, fromDoor, toDoor); break;
         }
         Go(trip, o.Mode, now, o.Seconds);
+    }
+
+    /// <summary>Fast-forward: pick a sensible way to go and time the journey, without vehicles or walkers.</summary>
+    void Abstract(Trip trip, Person p, Household hh, Building from, Building to, double now)
+    {
+        float d = Vector2.Distance(from.Centre, to.Centre);
+        var rng = _c.Rng;
+        TravelMode mode; double secs;
+        bool car = hh.HasCar && p.IsAdult && (hh.CarAt == from.Id || hh.CarAt < 0 || hh.CarAt == hh.Home);
+        if (!p.IsAdult && p.Age < 11 && hh.HasCar && d > 500 && trip.Purpose == Purpose.School && rng.Chance(0.6)) { mode = TravelMode.Lift; secs = d * 1.35 / 8.5 + 90; }
+        else if (d < 900) { mode = TravelMode.Walk; secs = d * 1.3 / WalkNetwork.Speed; }
+        else if (p.Cyclist && d < 5000 && rng.Chance(0.45)) { mode = TravelMode.Cycle; secs = d * 1.25 / CycleSpeed + 60; }
+        else if (car && rng.Chance(0.85)) { mode = TravelMode.Car; secs = d * 1.35 / 8.5 + 90; _c.Pop.Today.CarTrips++; }
+        else if (d > 800 && _c.Transit.Planner.HasService && _c.Transit.Covered(from.Centre) && _c.Transit.Covered(to.Centre))
+        {
+            mode = TravelMode.Bus; secs = d * 1.3 / 5.5 + 420;
+            var line = _c.Transit.Lines.FirstOrDefault(l => l.Alive && l.Ok);
+            double fare = FareFor(line?.Fare ?? 2.0, p);
+            trip.Fare += fare;
+            if (fare > 0) _c.Council.TakeFare(fare); else _c.Council.PayConcession(_c.Council.ConcessionRate);
+        }
+        else if (d > 2500) { mode = TravelMode.Lift; secs = d * 1.35 / 8.5 + 300; }
+        else { mode = TravelMode.Walk; secs = d * 1.3 / WalkNetwork.Speed; }
+        trip.Legs.Add(new Leg { Kind = LegKind.Lift, Seconds = secs });
+        Go(trip, mode, now, secs);
     }
 
     static double FareFor(double fare, Person p) => p.Age >= 66 ? 0 : p.Age < 16 ? fare * 0.5 : fare;
@@ -301,7 +327,7 @@ public sealed class Travel
             hh.CarAt = leg.ToBuilding;
             hh.CarCounted = !leg.OnStreet && _c.Zones.Buildings[leg.ToBuilding].Homes == 0;
             if (!hh.CarCounted && !leg.OnStreet) _c.Parking.Release(leg.ToBuilding);
-            if (leg.Fee > 0) _c.Council.TakeParking(leg.Fee);
+            if (leg.Fee > 0) { _c.Council.TakeParking(leg.Fee); trip.Fare += leg.Fee; }
         }
         LegDone(tripId);
     }
@@ -330,6 +356,7 @@ public sealed class Travel
             ghost.LegIdx = 0;
             StartLeg(ghost, _c.Clock.Seconds);
         }
+        if (trip.Fare > 0) hh.Fares += (float)trip.Fare;
         _c.Pop.CompleteTrip(trip.Id);
     }
 

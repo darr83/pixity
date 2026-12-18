@@ -43,6 +43,10 @@ public sealed class Utilities
     }
 
     /// <summary>Hourly: supply against demand and who is connected.</summary>
+    int _covKey = -1;
+    bool[] _onGrid = Array.Empty<bool>(), _wet = Array.Empty<bool>();
+    int[] _people = Array.Empty<int>();
+
     public void Hourly(int hour)
     {
         var sv = _c.Services;
@@ -59,15 +63,25 @@ public sealed class Utilities
 
         PowerDemandKw = 0; WaterDemand = 0;
         var connected = new List<Building>();
+        // which buildings each substation and water tower reaches only changes when something is built
+        int key = zm.Version * 31 + feeders.Count * 7 + water.Count;
+        bool fresh = key != _covKey || _onGrid.Length < zm.Buildings.Count || hour == 0;
+        if (fresh) { _covKey = key; _onGrid = new bool[zm.Buildings.Count]; _wet = new bool[zm.Buildings.Count]; _people = new int[zm.Buildings.Count]; }
         foreach (var b in zm.Buildings)
         {
             if (!b.Alive || b.State != BuildState.Built) continue;
-            bool onGrid = feeders.Any(f => Vector2.Distance(f.Centre, b.Centre) <= f.Radius);
-            b.Watered = water.Any(f => Vector2.Distance(f.Centre, b.Centre) <= f.Radius);
+            if (fresh)
+            {
+                _onGrid[b.Id] = feeders.Any(f => Vector2.Distance(f.Centre, b.Centre) <= f.Radius);
+                _wet[b.Id] = water.Any(f => Vector2.Distance(f.Centre, b.Centre) <= f.Radius);
+                int n = 0; foreach (var h in b.Households) n += _c.Pop.Households[h].Members.Count;
+                _people[b.Id] = n;
+            }
+            bool onGrid = _onGrid[b.Id];
+            b.Watered = _wet[b.Id];
             if (onGrid) { connected.Add(b); PowerDemandKw += DemandKw(b); }
             else b.Powered = false;
-            int people = b.Households.Sum(h => _c.Pop.Households[h].Members.Count);
-            WaterDemand += people * 0.15 + b.Jobs * 0.05;
+            WaterDemand += _people[b.Id] * 0.15 + b.Jobs * 0.05;
         }
         // rolling power cuts when demand beats supply
         double cut = PowerDemandKw > 0 ? Math.Clamp(1 - PowerSupplyKw / PowerDemandKw, 0, 1) : 0;

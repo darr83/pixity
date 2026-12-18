@@ -36,10 +36,10 @@ public sealed class Vehicle
 public static class VehicleKind
 {
     public const byte Car = 0, FireEngine = 1, Police = 2, Ambulance = 3, Hearse = 4, BinLorry = 5,
-                      Bus = 6, DoubleDecker = 7, Tram = 8, BlackCab = 9, Minicab = 10;
+                      Bus = 6, DoubleDecker = 7, Tram = 8, BlackCab = 9, Minicab = 10, Van = 11, Lorry = 12;
     public static float LengthOf(byte k) => k switch
     {
-        FireEngine or BinLorry => 8.5f, Hearse => 5.4f, Ambulance => 6f, Bus or DoubleDecker => 11.5f, Tram => 30f, BlackCab => 4.6f, _ => 4.4f,
+        FireEngine or BinLorry => 8.5f, Hearse => 5.4f, Ambulance => 6f, Bus or DoubleDecker => 11.5f, Tram => 30f, BlackCab => 4.6f, Van => 6.2f, Lorry => 13.5f, _ => 4.4f,
     };
 }
 

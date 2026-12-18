@@ -1,3 +1,4 @@
+using Millbrook.Economy;
 using Godot;
 using Millbrook;
 using Millbrook.Services;
@@ -74,128 +75,84 @@ public partial class AutoTest : Node
             case 1:
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                c.RunFor(Millbrook.Core.GameClock.At(0, 8.05) - c.Clock.Seconds);
-                var t = c.Pop.Today;
-                Log($"ran to the rush hour in {sw.ElapsedMilliseconds} ms: {c.Traffic.Active} vehicles, {c.Travel.Peds.Active} walking; car {t.CarTrips} walk {t.WalkTrips} cycle {t.CycleTrips} bus {t.BusTrips} tram {t.TramTrips} taxi {t.TaxiTrips}; boardings {c.Transit.BoardingsToday}");
-                View(1300, 1470, 3, 0); _wait = 40; break;
+                // a month on: the first month-end accounts are done (wages, rents, benefits, council)
+                c.RunFor(Millbrook.Core.GameClock.At(31, 9.6) - c.Clock.Seconds);
+                var j = c.Justice;
+                Log($"ran a month in {sw.Elapsed.TotalSeconds:F0} s: {c.Traffic.Active} vehicles; {c.Freight.DeliveriesToday} deliveries this morning ({c.Freight.OnRoad} on the road); {j.Recorded} crimes, {j.Solved} solved, {j.Convicted} convicted; businesses open {c.Market.Totals().open}; unemployment {c.UnemploymentRate:P1}; funds £{c.Council.Funds:N0}");
+                var lorry = c.Traffic.Vehicles.Where(v => v.Alive && v.Kind is VehicleKind.Lorry or VehicleKind.Van)
+                                              .OrderByDescending(v => c.Roads.NearestSegment(Pos(v), 6, out _) is int sg && sg >= 0 && c.Roads.Segments[sg].Type >= 2 ? 1 : 0).FirstOrDefault();
+                if (lorry != null) { View(Pos(lorry), 1, 0); Inspect(vehicle: lorry.Id); }
+                _wait = 40; break;
             }
             case 2:
             {
-                Shot("01_high_street_tram");
-                var tram = c.Traffic.Vehicles.Where(v => v.Alive && v.Kind == VehicleKind.Tram).OrderByDescending(v => c.Transit.VehicleOf(v.Id)?.Riders.Count ?? 0).FirstOrDefault();
-                if (tram != null) { View(Pos(tram), 1, 0); Inspect(vehicle: tram.Id); }
+                Shot("01_lorry");
+                var shop = c.Market.All.Where(x => x.Open && x.Sector is Sector.Shop or Sector.Hospitality).OrderByDescending(x => x.Customers).First();
+                var b = c.Zones.Buildings[shop.Building];
+                View(b.Centre, 1, 1); Inspect(building: b.Id);
+                Log($"busiest shop: {shop.Name}, {shop.Customers} customers today, stock {shop.Stock:F1}");
                 _wait = 25; break;
             }
-            case 3:
-            {
-                Shot("02_tram_close_up");
-                // a bus out on a main road, where houses don't hide it
-                var bus = c.Traffic.Vehicles.Where(v => v.Alive && v.Kind is VehicleKind.Bus or VehicleKind.DoubleDecker)
-                                            .OrderByDescending(v => c.Roads.NearestSegment(Pos(v), 6, out _) is int sg && sg >= 0 && c.Roads.Segments[sg].Type >= 2 ? 1 : 0)
-                                            .ThenByDescending(v => c.Transit.VehicleOf(v.Id)?.Riders.Count ?? 0).FirstOrDefault();
-                if (bus != null) { View(Pos(bus), 2, 2); Inspect(vehicle: bus.Id); }
-                _wait = 25; break;
-            }
-            case 4:
-            {
-                Shot("03_bus");
-                var st = c.Transit.Stops.Where(s => s.Alive && s.Kind != StopKind.TaxiRank && c.Roads.Segments[s.Seg].Type >= 2).OrderByDescending(s => s.Waiting.Count).First();
-                View(st.Pos, 1, 0); Inspect(stop: st.Id);
-                _wait = 25; break;
-            }
-            case 5:
-            {
-                Shot("04_bus_stop");
-                // the busiest pavement: centre on a group of walkers
-                var w = c.Travel.Peds.All.Where(x => x.Alive && x.Look != 255).OrderBy(x => x.Id).Skip(40).FirstOrDefault();
-                if (w != null) { View(c.Travel.Peds.Where(w, c.Clock.Seconds, out _), 1, 2); Inspect(walker: w.Id); }
-                _wait = 25; break;
-            }
-            case 6:
-            {
-                Shot("05_walkers");
-                c.RunFor(1500);
-                var cab = c.Traffic.Vehicles.FirstOrDefault(v => v.Alive && v.Kind is VehicleKind.BlackCab or VehicleKind.Minicab);
-                Log($"taxis: {c.Taxis.JobsToday} jobs, {c.Taxis.FreeCabs}/{c.Taxis.Licensed} free; cab on the road: {cab != null}");
-                if (cab != null) { View(Pos(cab), 1, 0); Inspect(vehicle: cab.Id); }
-                else { var rank = c.Transit.Stops.First(s => s.Kind == StopKind.TaxiRank); View(rank.Pos, 1, 0); Inspect(stop: rank.Id); }
-                _wait = 25; break;
-            }
-            case 7:
-            {
-                Shot("06_taxi");
-                var tt = (TransportTool)Game.ToolList[6];
-                Game.SetTool(tt);
-                tt.SetMode(TransportTool.Mode.BusLine);
-                View(1300, 1300, 5, 0); _wait = 35; break;
-            }
-            case 8:
-            {
-                Shot("07_transport_tool_routes");
-                Game.SetTool(Insp); Inspect();
-                Game.Hud.OpenLines(c.Transit.Lines.First(l => l.Mode == TransitMode.Tram).Id);
-                _wait = 25; break;
-            }
+            case 3: Shot("02_shop_card"); Inspect(); Game.Hud.OpenCouncil(0); _wait = 25; break;
+            case 4: Shot("03_council_budget"); Game.Hud.OpenCouncil(1); _wait = 25; break;
+            case 5: Shot("04_council_economy"); Game.Hud.OpenCouncil(2); _wait = 25; break;
+            case 6: Shot("05_council_housing"); Game.Hud.OpenCouncil(3); _wait = 25; break;
+            case 7: Shot("06_council_welfare"); Game.Hud.OpenCouncil(4); _wait = 25; break;
+            case 8: Shot("07_council_justice"); Game.Hud.OpenCouncil(5); _wait = 25; break;
             case 9:
             {
-                Shot("08_lines_panel");
-                Game.Hud.CloseLines();
-                Game.Data.Mode = OverlayMode.Transit; Game.Hud.RebuildOverlays();
+                Shot("08_council_policies");
+                Game.Hud.ToggleBudget();
+                Game.Data.Mode = OverlayMode.LandValue; Game.Hud.RebuildOverlays();
                 View(1300, 1350, 5, 0); _wait = 35; break;
             }
-            case 10:
-            {
-                Shot("09_overlay_transit_coverage");
-                Game.Data.Mode = OverlayMode.None; Game.Hud.RebuildOverlays();
-                var depot = c.Services.Built(ServiceType.BusDepot).First();
-                View(depot.Centre + new SV2(-40, 20), 2, 0); _wait = 25; break;
-            }
-            case 11:
-            {
-                Shot("10_depots_and_car_park");
-                // build a new bus line with the tool, like a player would
-                var tt = (TransportTool)Game.ToolList[6];
-                Game.SetTool(tt);
-                tt.SetMode(TransportTool.Mode.BusStop);
-                int before = c.Transit.Stops.Count;
-                foreach (var p in new[] { new SV2(760, 1450), new SV2(1000, 1452), new SV2(1200, 1455), new SV2(1500, 1435) }) tt.OnClick(p, MouseButton.Left, false);
-                var made = c.Transit.Stops.Skip(before).Where(s => s.Alive).ToList();
-                tt.SetMode(TransportTool.Mode.BusLine);
-                foreach (var s in made) tt.OnClick(s.Pos, MouseButton.Left, false);
-                tt.OnKey(Key.Enter, false);
-                Game.Hud.CloseLines();
-                var nl = c.Transit.Lines[^1];
-                Log($"tool: built {made.Count} stops and line {nl.Name}: {(nl.Ok ? "running" : nl.Problem)}, round trip {nl.CycleSeconds / 60:F0} min");
-                tt.SetMode(TransportTool.Mode.Footpath);
-                tt.OnClick(new SV2(1150, 1770), MouseButton.Left, false);
-                tt.OnHover(new SV2(1150, 1700));
-                View(1000, 1480, 4, 0); _wait = 30; break;
-            }
+            case 10: Shot("09_overlay_land_value"); Game.Data.Mode = OverlayMode.CrimeRate; Game.Hud.RebuildOverlays(); _wait = 35; break;
+            case 11: Shot("10_overlay_crime"); Game.Data.Mode = OverlayMode.Wealth; Game.Hud.RebuildOverlays(); _wait = 35; break;
             case 12:
             {
-                Shot("11_new_line_and_footpath_tool");
-                Game.SetTool(Insp); Inspect();
-                c.RunFor(Millbrook.Core.GameClock.At(0, 21.2) - c.Clock.Seconds);
-                View(1300, 1450, 3, 1); _wait = 35; break;
+                Shot("11_overlay_money");
+                Game.Data.Mode = OverlayMode.None; Game.Hud.RebuildOverlays();
+                var court = c.Services.Built(ServiceType.MagistratesCourt).First();
+                View(court.Centre, 1, 0); Inspect(building: court.Id); _wait = 25; break;
             }
             case 13:
             {
-                Shot("12_night_high_street");
-                Game.SaveGame();
-                Game.LoadGame();
-                var d = Game.City;
-                Log($"after load: {d.Pop.Count} people, {d.Transit.Lines.Count(l => l.Alive)} lines, {d.Transit.Stops.Count(s => s.Alive)} stops, {d.Walk.Paths.Count} footpaths, {d.Roads.Segments.Count(s => s.Alive && s.Tram)} tram roads");
-                d.RunFor(Millbrook.Core.GameClock.At(1, 7.9) - d.Clock.Seconds);
-                Log($"next morning: {d.Transit.Vehicles.Count(v => v.Traffic >= 0)} buses/trams out, boardings {d.Transit.BoardingsToday}");
-                View(1300, 1470, 2, 0); _wait = 35; break;
+                Shot("12_court");
+                var jc = c.Services.Built(ServiceType.JobCentre).First();
+                View(jc.Centre + new SV2(0, 30), 1, 0); Inspect(building: jc.Id); _wait = 25; break;
             }
             case 14:
             {
-                Shot("13_next_morning_after_load");
+                Shot("13_job_centre");
+                // someone whose life has had ups and downs: in debt, with a record, or out of work
+                var p = c.Pop.Persons.Where(x => x.Alive && x.Available && x.Location >= 0 && x.Life != null && x.IsAdult)
+                                     .OrderByDescending(x => (x.Record > 0 ? 3 : 0) + (c.Pop.Households[x.Household].Debt > 0 ? 2 : 0) + (x.Employed ? 0 : 1) + x.Life.Count / 10).First();
+                var home = c.Zones.Buildings[c.Pop.Households[p.Household].Home];
+                // show their home, with them first in the card
+                var hh = c.Pop.Households[p.Household];
+                hh.Members.Remove(p.Id); hh.Members.Insert(0, p.Id);
+                home.Households.Remove(hh.Id); home.Households.Insert(0, hh.Id);
+                View(home.Centre, 1, 2); Inspect(building: home.Id); _wait = 25; break;
+            }
+            case 15:
+            {
+                Shot("14_life_with_money_and_record");
+                Game.SaveGame();
+                int biz = c.Market.All.Count, cases = c.Justice.Cases.Count;
+                Game.LoadGame();
+                var d = Game.City;
+                Log($"after load: {d.Pop.Count} people, {d.Market.All.Count}/{biz} businesses, {d.Justice.Cases.Count}/{cases} cases, policies on: {string.Join(", ", PolicyInfo.All.Where(x => d.Policies.On(x.Id)).Select(x => x.Name))}");
+                d.RunFor(Millbrook.Core.GameClock.At(d.Clock.Day + 1, 10.5) - d.Clock.Seconds);
+                Log($"next morning: {d.Freight.DeliveriesToday} deliveries, {d.Traffic.Active} vehicles");
+                View(1300, 1470, 3, 0); _wait = 35; break;
+            }
+            case 16:
+            {
+                Shot("15_high_street_after_load");
                 Game.Speed = 2;
                 _wait = 90; break;
             }
-            case 15:
+            case 17:
             {
                 Log($"live at ×60: sim {Game.LastSimMs:F1} ms, scene updates {Game.LastViewMs:F1} ms per frame, fps {Engine.GetFramesPerSecond()}");
                 System.IO.File.WriteAllLines(System.IO.Path.Combine(OutDir, "autotest.log"), _log);

@@ -1,6 +1,6 @@
 namespace Millbrook.Services;
 
-public enum ServiceCategory : byte { Education, Health, Emergency, DeathCare, Utilities, Transport }
+public enum ServiceCategory : byte { Education, Health, Emergency, DeathCare, Utilities, Transport, Welfare, Justice }
 
 public enum ServiceType : byte
 {
@@ -10,6 +10,7 @@ public enum ServiceType : byte
     FuneralDirector, Cemetery, Crematorium,
     GasPowerStation, WindTurbine, Substation, WaterPumping, WaterTower, SewageWorks, WasteDepot,
     BusDepot, TramDepot, TaxiOffice, CarPark, MultiStoreyCarPark,
+    JobCentre, Hostel, FoodBank, MagistratesCourt, CrownCourt, Prison, ProbationOffice, CctvCamera,
     None = 255,
 }
 
@@ -59,6 +60,14 @@ public sealed class ServiceInfo
         new() { Type = ServiceType.TaxiOffice,       Name = "Taxi firm",          Category = ServiceCategory.Transport, Width = 24, Depth = 26,  Floors = 2, Jobs = 34,  MinEdu = 0, Units = 14,      Cost = 150_000,   Upkeep = 0,      AllDay = true, Blurb = "Licenses a private firm: black cabs and minicabs, drivers on shifts. Pays the council a licence fee per cab." },
         new() { Type = ServiceType.CarPark,          Name = "Car park",           Category = ServiceCategory.Transport, Width = 50, Depth = 46,  Floors = 1, Jobs = 0,   MinEdu = 0, Capacity = 110,  Cost = 350_000,   Upkeep = 1_500,  Blurb = "110 pay-and-display spaces for drivers visiting nearby." },
         new() { Type = ServiceType.MultiStoreyCarPark, Name = "Multi-storey car park", Category = ServiceCategory.Transport, Width = 48, Depth = 44, Floors = 5, FloorHeight = 3.0f, Jobs = 4, MinEdu = 0, Capacity = 420, Cost = 3_600_000, Upkeep = 9_000, AllDay = true, Blurb = "420 spaces on five decks." },
+        new() { Type = ServiceType.JobCentre,        Name = "Job Centre",         Category = ServiceCategory.Welfare,   Width = 34, Depth = 28,  Floors = 2, Jobs = 40,  MinEdu = 2, Capacity = 1500, Cost = 1_200_000, Upkeep = 32_000, Blurb = "Caseload of 1,500. Job seekers are matched faster, claim their benefits and can be sent on retraining." },
+        new() { Type = ServiceType.Hostel,           Name = "Hostel",             Category = ServiceCategory.Welfare,   Width = 30, Depth = 26,  Floors = 3, Jobs = 12,  MinEdu = 1, Capacity = 40,   Cost = 1_400_000, Upkeep = 26_000, AllDay = true, Blurb = "Emergency housing for 40 homeless households while they wait for a home." },
+        new() { Type = ServiceType.FoodBank,         Name = "Food bank",          Category = ServiceCategory.Welfare,   Width = 20, Depth = 22,  Floors = 1, Jobs = 4,   MinEdu = 0, Capacity = 300,  Cost = 120_000,   Upkeep = 0,      Radius = 2000, Blurb = "Run by a charity. Opens only while the council pays food bank grants (a policy). Helps 300 households in debt." },
+        new() { Type = ServiceType.MagistratesCourt, Name = "Magistrates' court", Category = ServiceCategory.Justice,   Width = 40, Depth = 32,  Floors = 2, Jobs = 40,  MinEdu = 3, Capacity = 10,   Cost = 3_500_000, Upkeep = 40_000, Blurb = "Hears 10 minor cases a day: theft, vandalism, minor assaults." },
+        new() { Type = ServiceType.CrownCourt,       Name = "Crown court",        Category = ServiceCategory.Justice,   Width = 60, Depth = 46,  Floors = 3, Jobs = 80,  MinEdu = 4, Capacity = 3,    Cost = 9_000_000, Upkeep = 80_000, Blurb = "Hears 3 serious cases a day: burglary and serious assault." },
+        new() { Type = ServiceType.Prison,           Name = "Prison",             Category = ServiceCategory.Justice,   Width = 150, Depth = 120, Floors = 3, Jobs = 220, MinEdu = 1, Capacity = 400, Cost = 30_000_000, Upkeep = 260_000, AllDay = true, Blurb = "400 places. Without one, sentences are served out of town." },
+        new() { Type = ServiceType.ProbationOffice,  Name = "Probation office",   Category = ServiceCategory.Justice,   Width = 26, Depth = 24,  Floors = 2, Jobs = 24,  MinEdu = 3, Capacity = 300,  Cost = 800_000,   Upkeep = 22_000, Blurb = "Supervises 300 offenders on probation or after release; cuts reoffending." },
+        new() { Type = ServiceType.CctvCamera,       Name = "CCTV camera",        Category = ServiceCategory.Justice,   Width = 6,  Depth = 6,   Floors = 1, Jobs = 0,   MinEdu = 0, Cost = 25_000,    Upkeep = 300,    Radius = 160, Blurb = "Covers 160 m. Deters crime and helps detectives solve cases." },
     };
 
     public static ServiceInfo Get(ServiceType t) => All[(int)t];

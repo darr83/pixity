@@ -1,4 +1,4 @@
 bin/
 obj/
-.godot/
+game/.godot/
 *.user

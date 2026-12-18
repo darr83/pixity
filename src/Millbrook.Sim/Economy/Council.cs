@@ -7,22 +7,35 @@ public sealed class Council
 {
     public double Funds = 1_500_000;
     public double SocialRent = 420;          // per occupied social home per month
-    public double SocialUpkeep = 45;         // per social home per month
+    public double SocialUpkeep = 290;        // repairs, management and the loans that built them, per social home per month
     public double BusinessRatePerJob = 9;    // per filled job per month
     public double RoadUpkeepPerMetre = 0.12; // per month
     public double TaxRate = 1.0;             // council tax multiplier (0.5–1.5)
-    public double GrantPerResident = 30;     // central government grant per resident per month
+    public double GrantPerResident = 18;     // central government grant per resident per month
     public double UtilityBillHome = 55, UtilityBillPerJob = 6;
     /// <summary>Budget multiplier per service category (Education, Health, Emergency, Death care, Utilities).</summary>
-    public readonly double[] Budget = { 1, 1, 1, 1, 1, 1 };
-    public static readonly string[] CategoryNames = { "Education", "Health", "Emergency", "Death care", "Utilities", "Transport" };
-    public const int Categories = 6;
+    public readonly double[] Budget = { 1, 1, 1, 1, 1, 1, 1, 1 };
+    public static readonly string[] CategoryNames = { "Education", "Health", "Emergency", "Death care", "Utilities", "Transport", "Welfare", "Justice" };
+    public const int Categories = 8;
     // transport policy
     public double TaxiLicenceFee = 120;      // per licensed cab per month
     public int TaxiLicences = 30;            // most cabs the council will license
     public double TaxiFareCap = 1.0;         // multiplier on the standard tariff
     public double ParkingCharge = 2.0;       // £ per visit in council car parks
     public double ConcessionRate = 1.2;      // paid to the operator per free pensioner journey
+
+    /// <summary>What the economy, housing and welfare systems worked out this month.</summary>
+    public sealed class Inputs
+    {
+        public double CouncilTax, CtReduction, BusinessRates, Benefits, WelfareGrant, PolicyCosts, PolicyIncome;
+    }
+
+    public sealed class Loan { public double Principal, Payment; public int MonthsLeft; }
+    public readonly List<Loan> Loans = new();
+    public const double LoanRate = 0.045;
+    public double Approval = 60;
+    public int LastElectionDay = -1;
+    public string LastElection = "";
 
     public sealed class Month
     {
@@ -31,9 +44,10 @@ public sealed class Council
         public double SocialUpkeep, RoadUpkeep;
         public double Grants, UtilityBills, ServiceBuilding, Funerals;
         public double Fares, ParkingFees, TaxiLicences, Concessions, FleetCosts;
+        public double Benefits, WelfareGrant, PolicyCosts, PolicyIncome, LoanIn, LoanRepayments, CtReduction;
         public double[] ServiceUpkeep = new double[Categories];
-        public double Income => CouncilTax + SocialRents + BusinessRates + LotSales + Grants + UtilityBills + Fares + ParkingFees + TaxiLicences;
-        public double Spending => RoadBuilding + SocialUpkeep + RoadUpkeep + ServiceBuilding + ServiceUpkeep.Sum() + Funerals + Concessions + FleetCosts;
+        public double Income => CouncilTax + SocialRents + BusinessRates + LotSales + Grants + UtilityBills + Fares + ParkingFees + TaxiLicences + WelfareGrant + PolicyIncome + LoanIn;
+        public double Spending => RoadBuilding + SocialUpkeep + RoadUpkeep + ServiceBuilding + ServiceUpkeep.Sum() + Funerals + Concessions + FleetCosts + Benefits + PolicyCosts + LoanRepayments;
     }
     public Month Current = new();
     public readonly List<Month> History = new();
@@ -51,9 +65,21 @@ public sealed class Council
     public void PayConcession(double v) { Funds -= v; Current.Concessions += v; }
     public void TakeParking(double fee) { Funds += fee; Current.ParkingFees += fee; }
     public void PayFleet(double v) { Funds -= v; Current.FleetCosts += v; }
+    public void SpendOnPolicy(double v) { Funds -= v; Current.PolicyCosts += v; }
+
+    /// <summary>Borrows money over ten years at a fixed rate.</summary>
+    public Loan TakeLoan(double amount)
+    {
+        double r = LoanRate / 12; int n = 120;
+        var l = new Loan { Principal = amount, Payment = amount * r / (1 - Math.Pow(1 + r, -n)), MonthsLeft = n };
+        Loans.Add(l);
+        Funds += amount; Current.LoanIn += amount;
+        return l;
+    }
+    public double LoanBalance => Loans.Sum(l => l.Payment * l.MonthsLeft);
 
     /// <summary>Monthly collection: council tax on private homes, rent on social homes, business rates.</summary>
-    public void CollectMonth(ZoneManager zm, double roadMetres, int residents, double[] serviceUpkeep, int licensedCabs = 0)
+    public void CollectMonth(ZoneManager zm, double roadMetres, int residents, double[] serviceUpkeep, int licensedCabs = 0, Inputs e = null)
     {
         var m = Current;
         foreach (var b in zm.Buildings)
@@ -69,17 +95,29 @@ public sealed class Council
                     m.SocialRents += occupied * SocialRent;
                     m.SocialUpkeep += b.Homes * SocialUpkeep;
                 }
-                else m.CouncilTax += occupied * (info.CouncilTax > 0 ? info.CouncilTax : 110) * TaxRate;
+                else if (e == null) m.CouncilTax += occupied * (info.CouncilTax > 0 ? info.CouncilTax : 110) * TaxRate;
                 m.UtilityBills += occupied * UtilityBillHome;
             }
-            if (b.Jobs > 0) { m.BusinessRates += b.Workers.Count * BusinessRatePerJob; m.UtilityBills += b.Workers.Count * UtilityBillPerJob; }
+            if (b.Jobs > 0) { if (e == null) m.BusinessRates += b.Workers.Count * BusinessRatePerJob; m.UtilityBills += b.Workers.Count * UtilityBillPerJob; }
         }
         m.RoadUpkeep += roadMetres * RoadUpkeepPerMetre;
         m.Grants += residents * GrantPerResident;
         for (int i = 0; i < serviceUpkeep.Length && i < Categories; i++) m.ServiceUpkeep[i] += serviceUpkeep[i];
         m.TaxiLicences += licensedCabs * TaxiLicenceFee;
-        // fares, parking, concessions and fleet costs are paid as they happen
-        Funds += m.CouncilTax + m.SocialRents + m.BusinessRates + m.Grants + m.UtilityBills + m.TaxiLicences
+        double extra = 0;
+        if (e != null)
+        {
+            m.CouncilTax += e.CouncilTax; m.CtReduction += e.CtReduction; m.BusinessRates += e.BusinessRates;
+            m.Benefits += e.Benefits; m.WelfareGrant += e.WelfareGrant;
+            m.PolicyCosts += e.PolicyCosts; m.PolicyIncome += e.PolicyIncome;
+            extra = e.WelfareGrant + e.PolicyIncome - e.Benefits - e.PolicyCosts;
+        }
+        double repay = 0;
+        foreach (var l in Loans) if (l.MonthsLeft > 0) { repay += l.Payment; l.MonthsLeft--; }
+        Loans.RemoveAll(l => l.MonthsLeft <= 0);
+        m.LoanRepayments += repay;
+        // fares, parking, concessions, fleet costs and retraining are paid as they happen
+        Funds += m.CouncilTax + m.SocialRents + m.BusinessRates + m.Grants + m.UtilityBills + m.TaxiLicences + extra - repay
                - m.SocialUpkeep - m.RoadUpkeep - m.ServiceUpkeep.Sum();
         History.Add(m);
         Current = new Month { Index = m.Index + 1 };

@@ -36,6 +36,7 @@ public sealed class Population
     public readonly List<DayStats> History = new();
 
     public Population(City city) { _city = city; }
+    internal bool _settling;   // building a town at the start: households have lived here for years
 
     /// <summary>Raised when someone arrives somewhere (services use it for appointments and admissions).</summary>
     public event Action<Person, Trip> Arrived;
@@ -43,8 +44,8 @@ public sealed class Population
 
     public int Count => _alive;
     int _alive;
-    public int Employed => Persons.Count(p => p.Alive && p.Job >= 0);
-    public int Unemployed => Persons.Count(p => p.Available && p.Job < 0 && p.IsWorkingAge && !IsStudent(p));
+    public int Employed => Persons.Count(p => p.Alive && p.Employed);
+    public int Unemployed => Persons.Count(p => p.Available && !p.Employed && p.IsWorkingAge && !IsStudent(p) && p.RetrainUntil < 0 && !(p.Age < 18 && p.Attainment >= 30));
     static bool IsStudent(Person p) => p.School >= 0 || p.AwayUntil >= 0;
 
     // ---------------------------------------------------------------- moving in
@@ -52,8 +53,7 @@ public sealed class Population
     /// <summary>Creates a household and moves it into a building with a free home.</summary>
     public Household MoveIn(Building home)
     {
-        var hh = new Household { Id = Households.Count, Home = home.Id, MovedInDay = _city.Clock.Day };
-        Households.Add(hh);
+        var hh = NewHousehold(home.Id);
         bool social = home.Tenure == Tenure.Social;
         bool flat = home.Style is Style.Flats or Style.Shops or Style.Tower;
         int kind = Rng.Next(100);
@@ -85,6 +85,8 @@ public sealed class Population
         hh.CarAt = home.Id;
         hh.Savings = social ? Rng.Range(200, 3000) : Rng.Range(2000, 30000);
         home.Households.Add(hh.Id);
+        foreach (var m in hh.Members) { var q = Persons[m]; if (q.IsWorkingAge) q.LostJob = JobLoss.Arrived; }
+        _city.Housing.SetUpTenure(hh, home, _city.Clock.Day < 2 || _settling);
         return hh;
     }
 
@@ -99,13 +101,13 @@ public sealed class Population
     {
         var p = new Person
         {
-            Id = Persons.Count, Age = age, Female = female, Household = hh.Id, Edu = edu,
+            Id = NewPersonId(), Age = age, Female = female, Household = hh.Id, Edu = edu,
             First = (ushort)Rng.Next(Names.FirstCount(female)), Last = surname,
             Location = home, Activity = Activity.Home, Traits = (byte)Rng.Next(256),
             BirthDay = _city.Clock.Day - age * 365 - Rng.Next(365), ArrivedDay = _city.Clock.Day,
         };
         p.Health = Math.Clamp(92 - Math.Max(0, age - 35) * 0.5f + Rng.Range(-8, 6), 20, 100);
-        Persons.Add(p);
+        Place(p);
         hh.Members.Add(p.Id);
         _alive++;
         p.Log(_city.Clock.Day, $"Moved to Millbrook aged {age}");
@@ -117,12 +119,12 @@ public sealed class Population
     {
         var p = new Person
         {
-            Id = Persons.Count, Age = 0, Female = Rng.Chance(0.49), Household = hh.Id,
+            Id = NewPersonId(), Age = 0, Female = Rng.Chance(0.49), Household = hh.Id,
             Last = mother.Last, Location = place, Activity = Activity.Home, Traits = (byte)Rng.Next(256),
             BirthDay = _city.Clock.Day, Health = 95, Happiness = 80,
         };
         p.First = (ushort)Rng.Next(Names.FirstCount(p.Female));
-        Persons.Add(p);
+        Place(p);
         hh.Members.Add(p.Id);
         _alive++;
         Today.Births++;
@@ -133,7 +135,7 @@ public sealed class Population
     public void MarkDead(Person p)
     {
         if (!p.Alive) return;
-        p.Alive = false; p.Dead = true; p.DeathDay = _city.Clock.Day;
+        p.Alive = false; p.Dead = true; p.DeathDay = _city.Clock.Day; p.GoneDay = _city.Clock.Day;
         if (p.Job >= 0) Fire(p);
         _alive--;
         Today.Deaths++;
@@ -164,8 +166,8 @@ public sealed class Population
     /// <summary>A grown-up child (or someone splitting up) sets up their own home.</summary>
     public Household NewHomeFor(Person p, Building home)
     {
-        var hh = new Household { Id = Households.Count, Home = home.Id, MovedInDay = _city.Clock.Day, Savings = 1500 };
-        Households.Add(hh);
+        var hh = NewHousehold(home.Id);
+        hh.Savings = 1500;
         home.Households.Add(hh.Id);
         var old = Households[p.Household];
         old.Members.Remove(p.Id);
@@ -173,6 +175,7 @@ public sealed class Population
         p.Household = hh.Id;
         hh.HasCar = p.Wage > 1900 && Rng.Chance(0.6);
         hh.CarAt = home.Id;
+        _city.Housing.SetUpTenure(hh, home, false);
         return hh;
     }
 
@@ -185,6 +188,7 @@ public sealed class Population
         hh.Alive = false;
         var zm = _city.Zones;
         if (hh.Home >= 0) zm.Buildings[hh.Home].Households.Remove(hh.Id);
+        _city.Housing.Waiting.Remove(hh.Id);
         foreach (var m in hh.Members)
         {
             var p = Persons[m];
@@ -192,57 +196,45 @@ public sealed class Population
             if (p.Job >= 0) zm.Buildings[p.Job].Workers.Remove(p.Id);
             p.Job = -1;
             _city.OnPersonLeaves(p);
-            p.Alive = false;
+            p.Alive = false; p.GoneDay = _city.Clock.Day;
             _alive--;
         }
     }
 
+    /// <summary>One person leaves the city on their own (a grown-up child moving away).</summary>
+    public void PersonLeaves(Person p)
+    {
+        if (!p.Alive) return;
+        if (p.Job >= 0) Fire(p, JobLoss.None);
+        var hh = Households[p.Household];
+        hh.Members.Remove(p.Id);
+        // they go to a household of their own (outside the map) so the record stays consistent
+        var away = NewHousehold(-1);
+        away.Alive = false;
+        away.Members.Add(p.Id);
+        p.Household = away.Id;
+        _city.OnPersonLeaves(p);
+        p.Alive = false; p.GoneDay = _city.Clock.Day; p.WorksOutside = false;
+        p.Location = -1;
+        _alive--;
+    }
+
     // ---------------------------------------------------------------- jobs
 
-    /// <summary>Matches job seekers to vacancies, preferring nearby jobs that fit their qualifications.</summary>
-    public int MatchJobs()
-    {
-        var zm = _city.Zones;
-        var vac = zm.Buildings.Where(b => b.Alive && b.VacantJobs > 0).ToList();
-        if (vac.Count == 0) return 0;
-        var free = vac.ToDictionary(b => b.Id, b => b.VacantJobs);
-        int hired = 0;
-        foreach (var p in Persons)
-        {
-            if (!p.Available || p.Job >= 0 || !p.IsWorkingAge || p.School >= 0) continue;
-            if (p.Age < 18 && p.Attainment >= 30) continue; // staying on at sixth form
-            if (p.Age >= 64 && Rng.Chance(0.5)) continue;
-            var hh = Households[p.Household];
-            if (hh.Home < 0) continue;
-            var home = zm.Buildings[hh.Home].Centre;
-            Building best = null; float bestScore = float.MaxValue;
-            foreach (var b in vac)
-            {
-                if (free[b.Id] <= 0) continue;
-                if (p.Edu < b.MinEdu) continue;
-                float d = Vector2.Distance(home, b.Centre);
-                float score = d + (b.MinEdu < p.Edu - 1 ? 400 : 0) + Rng.Range(0, 300);
-                if (score < bestScore) { bestScore = score; best = b; }
-            }
-            if (best == null) continue;
-            Hire(p, best);
-            free[best.Id]--;
-            hired++;
-        }
-        hired += PublicSectorMoves(vac, free);
-        return hired;
-    }
+    /// <summary>Matches job seekers to vacancies (the labour market does the work).</summary>
+    public int MatchJobs() => _city.Labour.Match(true);
 
     /// <summary>Public services recruit from people already in work: each day a share of a service's
     /// vacancies is filled by qualified locals who leave a private-sector job (which then gets advertised).</summary>
-    int PublicSectorMoves(List<Building> vac, Dictionary<int, int> free)
+    internal int PublicSectorMoves(List<Building> vac, Dictionary<int, int> free)
     {
         var zm = _city.Zones; int moved = 0;
         foreach (var b in vac)
         {
             if (!b.IsService || free[b.Id] <= 0) continue;
             int want = Math.Max(1, (int)Math.Ceiling(free[b.Id] * 0.25));
-            var cands = Persons.Where(p => p.Alive && p.Available && p.Job >= 0 && p.Edu >= b.MinEdu && p.Age < 64
+            if (!_city.Policies.On(Economy.PolicyId.LivingWage) && Rng.Chance(0.3)) continue;
+            var cands = Persons.Where(p => p.Alive && p.Available && p.Job >= 0 && p.Edu >= b.MinEdu && p.Age < 64 && p.Record == 0
                                            && !zm.Buildings[p.Job].IsService && Households[p.Household].Home >= 0)
                                .OrderBy(p => Vector2.Distance(zm.Buildings[Households[p.Household].Home].Centre, b.Centre) + Rng.Range(0, 600))
                                .Take(want).ToList();
@@ -251,11 +243,15 @@ public sealed class Population
         return moved;
     }
 
-    void Hire(Person p, Building b)
+    public void Hire(Person p, Building b)
     {
         p.Job = b.Id;
         b.Workers.Add(p.Id);
         p.DaysUnemployed = 0;
+        p.LostJob = JobLoss.None;
+        p.Registered = false;
+        p.WorksOutside = false;
+        if (b.Outside > 0 && b.Workers.Count + b.Outside > b.JobTarget) b.Outside--;
         int start; int len = 480; byte off = (1 << (int)DayOfWeek.Saturday) | (1 << (int)DayOfWeek.Sunday);
         switch (b.Style)
         {
@@ -274,22 +270,25 @@ public sealed class Population
                     int a1 = Rng.Next(7), a2 = (a1 + 1 + Rng.Next(5)) % 7; off = (byte)((1 << a1) | (1 << a2));
                 }
                 else { start = 8 * 60 + 30 * Rng.Next(2); len = 480; }
-                p.Wage = 1700 + p.Edu * 480 + Rng.Range(-100, 200);
                 break;
             }
             default: start = Rng.Pick(new[] { 6 * 60, 6 * 60, 8 * 60, 14 * 60 }); break;
         }
         p.ShiftStart = (short)start; p.ShiftLen = (short)len; p.DaysOff = off;
-        if (b.Style != Style.Service) p.Wage = 1500 + p.Edu * 420 + Rng.Range(-150, 250);
-        p.Log(_city.Clock.Day, b.IsService ? $"Started work at the {Services.ServiceInfo.Get(b.Service).Name.ToLower()}" : $"Started a job ({StyleInfo.Get(b.Style).Name.ToLower()})");
+        p.Wage = _city.Labour.WageFor(p, b);
+        var firm = _city.Market.Of(b);
+        p.Log(_city.Clock.Day, b.IsService ? $"Started work at the {Services.ServiceInfo.Get(b.Service).Name.ToLower()}" : firm != null ? $"Started work at {firm.Name}" : $"Started a job ({StyleInfo.Get(b.Style).Name.ToLower()})");
         p.CommuteEst = Vector2.Distance(_city.Zones.Buildings[Households[p.Household].Home].Centre, b.Centre) / 9f + 180;
     }
 
-    public void Fire(Person p)
+    public void Fire(Person p, JobLoss why = JobLoss.Redundancy)
     {
         if (p.Job < 0) return;
         _city.Zones.Buildings[p.Job].Workers.Remove(p.Id);
         p.Job = -1;
+        p.Wage = 0;
+        p.LostJob = why;
+        p.DaysUnemployed = 0;
     }
 
     // ---------------------------------------------------------------- daily plans
@@ -302,7 +301,8 @@ public sealed class Population
         bool weekend = dow is DayOfWeek.Saturday or DayOfWeek.Sunday;
         bool term = _city.Education.IsTermDay(day);
         double dayStart = day * 86400.0;
-        var shops = zm.Buildings.Where(b => b.Alive && b.State == BuildState.Built && b.Style == Style.Shops).ToList();
+        var market = _city.Market;
+        bool friSat = dow is DayOfWeek.Friday or DayOfWeek.Saturday;
         foreach (var p in Persons)
         {
             if (!p.Available) continue;
@@ -340,32 +340,38 @@ public sealed class Population
                 double leave = shift + p.ShiftLen * 60.0 + Rng.Range(0, 600);
                 if (leave >= fromTime)
                 {
-                    if (shops.Count > 0 && Rng.Chance(0.2))
+                    Building shop = Rng.Chance(0.2) ? market.PickShop(zm.Buildings[p.Job].Centre, false) : null;
+                    if (shop != null)
                     {
-                        var shop = NearShop(shops, zm.Buildings[p.Job].Centre);
                         Schedule(leave, p.Id, EvDepart, shop.Id, Purpose.Shop);
                         Schedule(leave + 1800 + Rng.Range(0, 1800) + p.CommuteEst, p.Id, EvDepart, hh.Home, Purpose.Home);
                     }
                     else Schedule(leave, p.Id, EvDepart, hh.Home, Purpose.Home);
                 }
             }
-            else if (shops.Count > 0 && Rng.Chance(weekend ? 0.45 : p.Job < 0 ? 0.5 : 0.15))
+            else if (Rng.Chance(weekend ? 0.45 : p.Job < 0 ? 0.5 : 0.15))
             {
                 double go = dayStart + Rng.Range(9.5f, 16f) * 3600;
                 if (go < fromTime) continue;
-                var shop = NearShop(shops, zm.Buildings[hh.Home].Centre);
+                var shop = market.PickShop(zm.Buildings[hh.Home].Centre, false);
+                if (shop == null) continue;
                 Schedule(go, p.Id, EvDepart, shop.Id, Purpose.Shop);
                 Schedule(go + 2700 + Rng.Range(0, 3600) + p.CommuteEst, p.Id, EvDepart, hh.Home, Purpose.Home);
+                continue;
+            }
+            // an evening out: the pub, or a takeaway
+            if (p.Age >= 18 && p.Age < 75 && Rng.Chance(friSat ? 0.11 : 0.035) && hh.Debt < 2000)
+            {
+                double go = dayStart + Rng.Range(19f, 21f) * 3600;
+                if (go < fromTime) continue;
+                var pub = market.PickShop(zm.Buildings[hh.Home].Centre, true);
+                if (pub == null) continue;
+                Schedule(go, p.Id, EvDepart, pub.Id, Purpose.Leisure);
+                Schedule(go + Rng.Range(3600f, 3 * 3600f), p.Id, EvDepart, hh.Home, Purpose.Home);
             }
         }
     }
 
-    Building NearShop(List<Building> shops, Vector2 from)
-    {
-        // a random choice among the closest few, so not everyone uses one shop
-        var best = shops.OrderBy(s => Vector2.DistanceSquared(s.Centre, from)).Take(6).ToList();
-        return best[Rng.Next(best.Count)];
-    }
 
     void Schedule(double t, int person, byte kind, int target, Purpose purpose, int trip = -1)
         => _events.Enqueue(new Ev { Person = person, Kind = kind, Target = target, Purpose = (byte)purpose, Trip = trip }, t);
@@ -462,14 +468,18 @@ public sealed class Population
     public int Migrate(double demand, bool fillAll)
     {
         int moved = 0;
+        if (!fillAll) _city.Housing.AllocateSocial();
         foreach (var b in _city.Zones.Buildings)
         {
-            if (!b.Alive || b.State != BuildState.Built || b.Homes == 0) continue;
+            if (!b.Alive || b.State != BuildState.Built || b.Homes == 0 || b.IsService) continue;
             int free = b.VacantHomes;
             for (int i = 0; i < free; i++)
             {
                 if (!fillAll && !Rng.Chance(demand)) continue;
-                MoveIn(b); moved++;
+                var hh = MoveIn(b); moved++;
+                // newcomers who can't afford a private home don't stay
+                if (!fillAll && hh.Tenure == HouseTenure.PrivateRent && hh.HousingCost > _city.Housing.ExpectedIncome(hh) * 0.55f && Rng.Chance(0.7))
+                { MoveOut(hh); moved--; }
             }
         }
         return moved;
@@ -487,7 +497,7 @@ public sealed class Population
         {
             if (!p.Alive) continue;
             if (BirthdayToday(p, day) && p.Age < 110) { p.Age++; Birthday?.Invoke(p); }
-            if (p.Job < 0 && p.IsWorkingAge) p.DaysUnemployed++;
+            if (!p.Employed && p.IsWorkingAge && p.School < 0) p.DaysUnemployed++;
         }
     }
 
@@ -500,7 +510,7 @@ public sealed class Population
             if (!hh.Alive) continue;
             var adults = hh.Members.Select(m => Persons[m]).Where(p => p.IsWorkingAge).ToList();
             if (adults.Count == 0) continue;
-            if (adults.All(a => a.Job < 0 && a.DaysUnemployed > 60) && Rng.Chance(0.25)) { MoveOut(hh); left++; }
+            if (adults.All(a => !a.Employed && a.DaysUnemployed > 120) && hh.Debt > 2500 && Rng.Chance(0.12)) { MoveOut(hh); left++; }
         }
         return left;
     }
@@ -527,6 +537,69 @@ public sealed class Population
         Trips.Clear();
         _events.Clear();
         PlanDay(_city.Clock.Day, _city.Clock.Seconds);
+    }
+
+    // ---------------------------------------------------------------- reusing slots
+
+    readonly Queue<int> _freePersons = new(), _freeHouseholds = new();
+    public int Recycled;
+
+    int NewPersonId() => _freePersons.Count > 0 ? _freePersons.Peek() : Persons.Count;
+
+    void Place(Person p)
+    {
+        if (_freePersons.Count > 0 && _freePersons.Peek() == p.Id) { _freePersons.Dequeue(); Persons[p.Id] = p; }
+        else Persons.Add(p);
+    }
+
+    Household NewHousehold(int home)
+    {
+        Household hh;
+        if (_freeHouseholds.Count > 0) { int id = _freeHouseholds.Dequeue(); hh = new Household { Id = id }; Households[id] = hh; }
+        else { hh = new Household { Id = Households.Count }; Households.Add(hh); }
+        hh.Home = home; hh.MovedInDay = _city.Clock.Day; hh.LastMoveCheck = _city.Clock.Day;
+        return hh;
+    }
+
+    internal void AdjustAlive(int d) => _alive += d;
+
+    /// <summary>Monthly: people who died or left over a year ago free their slots for newcomers,
+    /// so a city running for decades doesn't keep growing in memory.</summary>
+    public int RecycleSlots(int day)
+    {
+        int n = 0;
+        var busy = new HashSet<int>();
+        foreach (var r in _city.DeathCare.Records) if (r.Stage != Services.DeathStage.Done) busy.Add(r.Person);
+        foreach (var k in _city.Justice.Cases) { if (k.Open && k.Suspect >= 0) busy.Add(k.Suspect); }
+        var queued = new HashSet<int>(_freePersons);
+        for (int i = 0; i < Persons.Count; i++)
+        {
+            var p = Persons[i];
+            if (p.Alive || p.GoneDay == int.MinValue || day - p.GoneDay < 400 || busy.Contains(i) || queued.Contains(i)) continue;
+            if (p.Trip >= 0 && Trips.ContainsKey(p.Trip) || Households[p.Household].Alive) continue;
+            p.Life = null;
+            Households[p.Household].Members.Remove(i);
+            _freePersons.Enqueue(i); queued.Add(i); n++;
+        }
+        var hq = new HashSet<int>(_freeHouseholds);
+        for (int i = 0; i < Households.Count; i++)
+        {
+            var hh = Households[i];
+            if (hh.Alive || hq.Contains(i)) continue;
+            if (hh.Members.Count > 0) continue;
+            _freeHouseholds.Enqueue(i);
+        }
+        Recycled += n;
+        return n;
+    }
+
+    internal IEnumerable<int> FreePersonIds => _freePersons;
+    internal IEnumerable<int> FreeHouseholdIds => _freeHouseholds;
+    internal void RestoreFree(IEnumerable<int> persons, IEnumerable<int> households)
+    {
+        _freePersons.Clear(); _freeHouseholds.Clear();
+        foreach (var i in persons) _freePersons.Enqueue(i);
+        foreach (var i in households) _freeHouseholds.Enqueue(i);
     }
 
     public static bool BirthdayToday(Person p, int day) => ((day - p.BirthDay) % 365 + 365) % 365 == 0 && day != p.BirthDay;

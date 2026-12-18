@@ -18,6 +18,7 @@ public sealed class Incident
     public string Outcome = "Waiting for a crew";
     public int Responder = -1; // station
     public bool Lost;
+    public int Case = -1;      // crime case (Justice)
 }
 
 /// <summary>
@@ -63,15 +64,6 @@ public sealed class Emergency
             if (!b.Powered) pFire *= 0.5;
             if (rng.Chance(pFire)) _c.Services.At(start + rng.Range(0f, 86400f), TimerIncident, (int)IncidentType.Fire, b.Id);
         }
-        foreach (var hh in _c.Pop.Households)
-        {
-            if (!hh.Alive || hh.Home < 0) continue;
-            int jobless = 0;
-            foreach (var m in hh.Members) { var p = _c.Pop.Persons[m]; if (p.Alive && p.IsWorkingAge && p.Job < 0 && p.School < 0) jobless++; }
-            var home = _c.Zones.Buildings[hh.Home];
-            double p0 = 0.00028 * (1 + 2.0 * jobless) * (1 - 0.55 * PoliceCover(home.Centre));
-            if (rng.Chance(p0)) _c.Services.At(start + rng.Range(0f, 86400f), TimerIncident, (int)IncidentType.Crime, hh.Home);
-        }
         if (Log.Count > 300) Log.RemoveRange(0, Log.Count - 300);
     }
 
@@ -82,6 +74,14 @@ public sealed class Emergency
         foreach (var s in _c.Services.Built(ServiceType.PoliceStation))
             best = MathF.Max(best, Math.Clamp(1.6f - Vector2.Distance(s.Centre, p) / 1500f, 0, 1) * _c.Services.Quality(s));
         return Math.Min(1, best);
+    }
+
+    /// <summary>A 999 call about a crime (burglary, assault): the nearest free police car responds.</summary>
+    public Incident ReportCrime(int building, int caseId)
+    {
+        var inc = Start(IncidentType.Crime, building, -1);
+        if (inc != null) inc.Case = caseId;
+        return inc;
     }
 
     public void ReportMedical(Person p, Building home)
@@ -174,7 +174,7 @@ public sealed class Emergency
     {
         switch (inc.Type)
         {
-            case IncidentType.Crime: Finish(inc, "No police came; the case went unsolved"); break;
+            case IncidentType.Crime: Finish(inc, "No police came; left to detectives"); break;
             case IncidentType.Medical:
                 // a relative drives them to A&E, if there is one
                 var p = _c.Pop.Persons[inc.Patient];
@@ -238,16 +238,8 @@ public sealed class Emergency
                 _c.Zones.Version++;
                 break;
             case IncidentType.Crime:
-            {
-                double chance = resp < 600 ? 0.6 : resp < 1200 ? 0.4 : 0.2;
-                chance *= _c.Services.Quality(_c.Zones.Buildings[t.Base]);
-                bool solved = _c.Rng.Chance(chance);
-                if (solved) CrimesSolved++;
-                Finish(inc, solved ? "Suspect arrested" : "Report taken; unsolved");
-                foreach (var hid in b.Households)
-                    foreach (var m in _c.Pop.Households[hid].Members) { var p = _c.Pop.Persons[m]; if (p.Alive) { p.CrimeVictimDays = 30; p.Log(_c.Clock.Day, "Home was burgled"); } }
+                Finish(inc, inc.Case >= 0 ? _c.Justice.OnPoliceArrived(inc.Case, resp) : "Report taken");
                 break;
-            }
             case IncidentType.Medical:
             {
                 if (inc.Patient < 0) { Finish(inc, "Nobody needed treatment"); break; }

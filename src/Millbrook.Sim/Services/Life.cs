@@ -22,9 +22,9 @@ public sealed class Life
         foreach (var p in pop.Persons)
         {
             if (!p.Alive) continue;
-            if (p.Age >= 67 && p.Job >= 0 && _c.Rng.Chance(0.01))
+            if (p.Age >= 67 && (p.Job >= 0 || p.WorksOutside) && _c.Rng.Chance(0.01))
             {
-                pop.Fire(p); Retirements++;
+                pop.Fire(p, JobLoss.Retired); p.WorksOutside = false; p.Wage = 0; Retirements++;
                 p.Log(day, "Retired");
             }
         }
@@ -36,17 +36,28 @@ public sealed class Life
     {
         var pop = _c.Pop;
         var rng = _c.Rng;
-        var vacant = _c.Zones.Buildings.Where(b => b.Alive && b.State == BuildState.Built && b.VacantHomes > 0 && !b.IsService).ToList();
+        var vacant = _c.Zones.Buildings.Where(b => b.Alive && b.State == BuildState.Built && b.VacantHomes > 0 && !b.IsService && b.Tenure == Tenure.Private).ToList();
         // grown-up children with a job move out
         foreach (var p in pop.Persons.ToList())
         {
-            if (!p.Alive || !p.Available || p.Age < 19 || p.Age > 40 || p.Job < 0 || vacant.Count == 0) continue;
+            if (!p.Alive || !p.Available || p.Age < 19 || p.Age > 40 || !p.Employed) continue;
             var hh = pop.Households[p.Household];
             bool withParents = hh.Members.Any(m => pop.Persons[m].Alive && pop.Persons[m].Age >= p.Age + 16);
             if (!withParents || !rng.Chance(0.12)) continue;
-            var want = p.Wage > 2400 ? Tenure.Private : Tenure.Social;
-            var home = vacant.FirstOrDefault(b => b.Tenure == want && b.VacantHomes > 0) ?? vacant.FirstOrDefault(b => b.VacantHomes > 0);
-            if (home == null) break;
+            if (vacant.Count == 0) { if (rng.Chance(0.04)) { p.Log(day, "Moved away from Millbrook to find a place of their own"); pop.PersonLeaves(p); } continue; }
+            // a place they can afford on their own pay (council homes go through the waiting list)
+            Building home = null;
+            for (int t = 0; t < 12 && home == null; t++)
+            {
+                var c = vacant[rng.Next(vacant.Count)];
+                if (c.VacantHomes > 0 && _c.Housing.RentOf(c) < p.Wage * 0.8f * 0.42f) home = c;
+            }
+            if (home == null)
+            {
+                // nothing they can afford here: some move away for work or a cheaper place
+                if (rng.Chance(0.04)) { p.Log(day, "Moved away from Millbrook to find a place of their own"); pop.PersonLeaves(p); }
+                continue;
+            }
             pop.NewHomeFor(p, home);
             LeftHome++;
             p.Log(day, $"Moved into their own place at {_c.Describe(home)}");
@@ -89,7 +100,12 @@ public sealed class Life
             var hh = pop.Households[p.Household];
             var home = hh.Home >= 0 ? zm.Buildings[hh.Home] : null;
             float h = 56 + (p.Health - 60) * 0.25f;
-            if (p.IsWorkingAge && p.School < 0) h += p.Job >= 0 ? 8 : -12;
+            if (p.IsWorkingAge && p.School < 0 && p.RetrainUntil < 0) h += p.Employed ? 8 : -12;
+            if (hh.Debt > 2000) h -= Math.Min(14, 4 + hh.Debt / 1500f);
+            if (hh.Tenure == HouseTenure.Homeless) h -= 25; else if (hh.Tenure == HouseTenure.Temporary) h -= 12;
+            if (home != null && !home.IsService && hh.Members.Count > Economy.Housing.Sleeps(home)) h -= 6;
+            if (p.InPrison) h -= 20;
+            if (hh.Members.Any(m => m != p.Id && pop.Persons[m].Alive && pop.Persons[m].InPrison)) h -= 8;
             if (Education.StageFor(p.Age) != null && p.Age < 16) h += p.School >= 0 ? 4 : -8;
             h += p.Gp >= 0 ? 3 : -4;
             if (home != null)
