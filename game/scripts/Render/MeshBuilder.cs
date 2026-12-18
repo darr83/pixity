@@ -110,17 +110,44 @@ public sealed class MeshBuilder
         Prism(fp, h0, h1, side, side.Darkened(0.15f), top);
     }
 
+    /// <summary>An upright n-sided prism (tanks, chimneys, masts).</summary>
+    public void Cylinder(SV2 c, float r, float h0, float h1, Color side, Color top, int n = 8)
+    {
+        var fp = new SV2[n];
+        for (int i = 0; i < n; i++) { float a = Mathf.Tau * (i + 0.5f) / n; fp[i] = c + r * new SV2(Mathf.Cos(a), Mathf.Sin(a)); }
+        Prism(fp, h0, h1, side, side.Darkened(0.15f), top);
+    }
+
+    /// <summary>A tapering upright prism (wind turbine mast, chimney stack).</summary>
+    public void Cone(SV2 c, float r0, float r1, float h0, float h1, Color side, int n = 8)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            float a0 = Mathf.Tau * i / n, a1 = Mathf.Tau * (i + 1) / n;
+            var d0 = new SV2(Mathf.Cos(a0), Mathf.Sin(a0)); var d1 = new SV2(Mathf.Cos(a1), Mathf.Sin(a1));
+            var col = -0.45f * (d0.X + d1.X) - 0.35f * (d0.Y + d1.Y) > 0 ? side : side.Darkened(0.15f);
+            Quad(P(c + d0 * r0, h0), P(c + d1 * r0, h0), P(c + d1 * r1, h1), P(c + d0 * r1, h1), col);
+            Quad(P(c + d0 * r0, h0), P(c + d0 * r1, h1), P(c + d1 * r1, h1), P(c + d1 * r0, h0), col); // both sides: no gaps whichever way round
+        }
+    }
+
     public ArrayMesh Commit(ArrayMesh mesh = null)
     {
         mesh ??= new ArrayMesh();
         mesh.ClearSurfaces();
         if (_v.Count == 0) return mesh;
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = _v.ToArray();
-        arrays[(int)Mesh.ArrayType.Normal] = _n.ToArray();
-        arrays[(int)Mesh.ArrayType.Color] = _c.ToArray();
-        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        // big meshes go in several surfaces so no single surface gets too large
+        const int Max = 60000;
+        for (int start = 0; start < _v.Count; start += Max)
+        {
+            int n = Math.Min(Max, _v.Count - start);
+            var arrays = new Godot.Collections.Array();
+            arrays.Resize((int)Mesh.ArrayType.Max);
+            arrays[(int)Mesh.ArrayType.Vertex] = _v.GetRange(start, n).ToArray();
+            arrays[(int)Mesh.ArrayType.Normal] = _n.GetRange(start, n).ToArray();
+            arrays[(int)Mesh.ArrayType.Color] = _c.GetRange(start, n).ToArray();
+            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        }
         return mesh;
     }
 

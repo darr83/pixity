@@ -15,7 +15,7 @@ namespace Millbrook.Save;
 public static class SaveGame
 {
     const int Magic = 0x4D424B31; // "MBK1"
-    public const int Version = 1;
+    public const int Version = 2;
 
     public static void Save(City city, string path)
     {
@@ -111,6 +111,32 @@ public static class SaveGame
             w.Write(m.Index); w.Write(m.CouncilTax); w.Write(m.SocialRents); w.Write(m.BusinessRates); w.Write(m.LotSales);
             w.Write(m.RoadBuilding); w.Write(m.SocialUpkeep); w.Write(m.RoadUpkeep);
         }
+
+        // ---- version 2: services, life and health
+        w.Write(c.TaxRate);
+        foreach (var b in c.Budget) w.Write(b);
+        foreach (var b in zm.Buildings) { w.Write((byte)b.Service); w.Write(b.Waste); w.Write(b.Damage); }
+        foreach (var p in pop.Persons)
+        {
+            w.Write(p.Dead); w.Write(p.DeathDay); w.Write(p.BirthDay); w.Write(p.School); w.Write(p.Attainment); w.Write(p.Health);
+            w.Write((byte)p.Condition); w.Write(p.ConditionDays); w.Write(p.Gp); w.Write(p.Hospital); w.Write(p.DischargeDay);
+            w.Write(p.PregnantDue); w.Write(p.ArrivedDay); w.Write(p.AwayUntil); w.Write(p.Happiness); w.Write(p.GriefDays); w.Write(p.CrimeVictimDays);
+            int n = p.Life?.Count ?? 0; w.Write(n);
+            for (int i = 0; i < n; i++) { w.Write(p.Life[i].Day); w.Write(p.Life[i].Text); }
+        }
+        var states = city.Services.States.Values.ToList();
+        w.Write(states.Count);
+        foreach (var st in states)
+        {
+            w.Write(st.Building); w.Write(st.Plots); w.Write(st.Rating); w.Write(st.Score); w.Write(st.NextInspection);
+            w.Write(st.Served); w.Write(st.Births); w.Write(st.Incidents); w.Write(st.ResponseTotal); w.Write(st.ResponseCount);
+        }
+        w.Write(city.NewsLog.Count);
+        foreach (var (nt, text) in city.NewsLog) { w.Write(nt); w.Write(text); }
+        var counters = city.Counters; w.Write(counters.Length); foreach (var v in counters) w.Write(v);
+        foreach (var v in city.Emergency.ResponseTotals) w.Write(v);
+        w.Write(city.DeathCare.Records.Count(r => r.Stage != Services.DeathStage.Done));
+        foreach (var r in city.DeathCare.Records.Where(r => r.Stage != Services.DeathStage.Done)) w.Write(r.Person);
     }
 
     public static City Load(string path)
@@ -126,6 +152,7 @@ public static class SaveGame
         if (r.ReadInt32() != Magic) throw new InvalidDataException("Not a Millbrook save");
         int ver = r.ReadInt32();
         if (ver > Version) throw new InvalidDataException($"Save is from a newer version ({ver})");
+        var pendingFunerals = new List<int>();
         var s = new CitySettings { Seed = r.ReadUInt64(), MapCells = r.ReadInt32(), CellSize = r.ReadSingle(), FastGrowth = r.ReadBoolean(), FreeBuilding = r.ReadBoolean() };
         var city = new City(s, generateTerrain: false);
         city.Clock.Seconds = r.ReadDouble();
@@ -234,9 +261,42 @@ public static class SaveGame
                 RoadBuilding = r.ReadDouble(), SocialUpkeep = r.ReadDouble(), RoadUpkeep = r.ReadDouble(),
             });
 
+        if (ver >= 2)
+        {
+            c.TaxRate = r.ReadDouble();
+            for (int i = 0; i < c.Budget.Length; i++) c.Budget[i] = r.ReadDouble();
+            foreach (var b in zm.Buildings) { b.Service = (Services.ServiceType)r.ReadByte(); b.Waste = r.ReadSingle(); b.Damage = r.ReadSingle(); }
+            foreach (var p in pop.Persons)
+            {
+                p.Dead = r.ReadBoolean(); p.DeathDay = r.ReadInt32(); p.BirthDay = r.ReadInt32(); p.School = r.ReadInt32(); p.Attainment = r.ReadSingle(); p.Health = r.ReadSingle();
+                p.Condition = (Services.Condition)r.ReadByte(); p.ConditionDays = r.ReadInt32(); p.Gp = r.ReadInt32(); p.Hospital = r.ReadInt32(); p.DischargeDay = r.ReadInt32();
+                p.PregnantDue = r.ReadInt32(); p.ArrivedDay = r.ReadInt32(); p.AwayUntil = r.ReadInt32(); p.Happiness = r.ReadSingle(); p.GriefDays = r.ReadInt32(); p.CrimeVictimDays = r.ReadInt32();
+                int n = r.ReadInt32();
+                for (int i = 0; i < n; i++) p.Log(r.ReadInt32(), r.ReadString());
+            }
+            int sc = r.ReadInt32();
+            for (int i = 0; i < sc; i++)
+            {
+                var st = city.Services.State(zm.Buildings[r.ReadInt32()]);
+                st.Plots = r.ReadInt32(); st.Rating = r.ReadString(); st.Score = r.ReadSingle(); st.NextInspection = r.ReadInt32();
+                st.Served = r.ReadInt32(); st.Births = r.ReadInt32(); st.Incidents = r.ReadInt32(); st.ResponseTotal = r.ReadDouble(); st.ResponseCount = r.ReadInt32();
+            }
+            int newsCount = r.ReadInt32();
+            for (int i = 0; i < newsCount; i++) city.NewsLog.Add((r.ReadDouble(), r.ReadString()));
+            var counters = new int[r.ReadInt32()]; for (int i = 0; i < counters.Length; i++) counters[i] = r.ReadInt32();
+            city.Counters = counters;
+            var resp = new double[6]; for (int i = 0; i < 6; i++) resp[i] = r.ReadDouble();
+            city.Emergency.ResponseTotals = resp;
+            int waiting = r.ReadInt32();
+            for (int i = 0; i < waiting; i++) pendingFunerals.Add(r.ReadInt32());
+        }
+
         city.RefreshNetwork();
         city.SyncClockMarkers();
+        city.AfterLoad();
         pop.AfterLoad();
+        // people who died but weren't yet laid to rest: the funeral director starts again from collection
+        foreach (var pid in pendingFunerals) city.DeathCare.Restart(pop.Persons[pid]);
         return city;
     }
 

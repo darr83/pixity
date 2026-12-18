@@ -32,6 +32,8 @@ public partial class Main : Node
     BuildingView _buildings;
     TreeView _trees;
     TrafficView _traffic;
+    ServiceView _services;
+    public DataOverlay Data;
     Overlay _overlay;
     ShaderMaterial _toon, _post;
     Godot.Environment _env;
@@ -71,12 +73,15 @@ public partial class Main : Node
         _buildings = new BuildingView(); _world.AddChild(_buildings);
         _trees = new TreeView(); _world.AddChild(_trees);
         _traffic = new TrafficView(); _world.AddChild(_traffic);
+        _services = new ServiceView(); _world.AddChild(_services);
+        Data = new DataOverlay(); _world.AddChild(Data);
         _overlay = new Overlay(); _world.AddChild(_overlay);
 
         ToolList.Add(new InspectTool { Game = this });
         ToolList.Add(new RoadTool { Game = this });
         ToolList.Add(new RoundaboutTool { Game = this });
         ToolList.Add(new ZoneTool { Game = this });
+        ToolList.Add(new ServiceTool { Game = this });
         ToolList.Add(new BulldozeTool { Game = this });
         CurrentTool = ToolList[0];
 
@@ -129,6 +134,8 @@ public partial class Main : Node
         _buildings.Setup(city, _toon);
         _trees.Setup(city, _toon, _buildings);
         _traffic.Setup(city);
+        _services.Setup(city, _toon);
+        Data.Setup(city);
         _overlay.Setup(city);
         foreach (var t in ToolList) t.Cancel();
         _roads.Refresh();
@@ -188,6 +195,8 @@ public partial class Main : Node
         _buildings.Refresh();
         _trees.Refresh();
         _traffic.Refresh(delta);
+        _services.Refresh(delta);
+        Data.Refresh(delta);
         DayNight();
 
         // tool hover + preview
@@ -294,7 +303,10 @@ public partial class Main : Node
                 case Key.R: SetTool(ToolList[1]); break;
                 case Key.O: SetTool(ToolList[2]); break;
                 case Key.Z: SetTool(ToolList[3]); break;
-                case Key.B: SetTool(ToolList[4]); break;
+                case Key.V: SetTool(ToolList[4]); break;
+                case Key.B: SetTool(ToolList[5]); break;
+                case Key.M: Hud.ToggleBudget(); break;
+                case Key.Tab when CurrentTool is not ServiceTool: SetTool(ToolList[4]); break;
                 case Key.I: SetTool(ToolList[0]); break;
                 case Key.F5: SaveGame(); break;
                 case Key.F9: LoadGame(); break;

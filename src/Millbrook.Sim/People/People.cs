@@ -1,7 +1,7 @@
 namespace Millbrook.People;
 
-public enum Activity : byte { Home, Work, Shopping, Leisure, Travelling }
-public enum Purpose : byte { Home, Work, Shop, Leisure }
+public enum Activity : byte { Home, Work, Shopping, Leisure, Travelling, School, Doctor, Hospital, Away, Funeral, CareHome }
+public enum Purpose : byte { Home, Work, Shop, Leisure, School, Doctor, Hospital, Funeral }
 public enum TravelMode : byte { Car, Walk, Lift }
 
 public sealed class Person
@@ -25,11 +25,39 @@ public sealed class Person
     public int DaysUnemployed;
     public byte Traits;
 
+    // Phase 3: life, school and health
+    public bool Dead;
+    public int DeathDay = -1;
+    public int BirthDay;        // day number the person was born (or arrived, for older sims)
+    public int School = -1;     // school building
+    public float Attainment;    // 0..100, built up at school
+    public float Health = 85;   // 0..100
+    public Millbrook.Services.Condition Condition;
+    public int ConditionDays;
+    public int Gp = -1;         // registered GP surgery
+    public bool GpQueued;
+    public int Hospital = -1;   // admitted to (building)
+    public int DischargeDay = -1;
+    public bool WaitingList;
+    public int PregnantDue = -1;
+    public int ArrivedDay = -1;
+    public int AwayUntil = -1;  // at university outside the city
+    public float Happiness = 65;
+    public int GriefDays;
+    public int CrimeVictimDays;
+    public List<LifeEvent> Life;
+
+    public bool IsChild => Age < 17;
+    public bool Available => Alive && Activity is not (Activity.Hospital or Activity.Away or Activity.CareHome);
+    public void Log(int day, string text) { (Life ??= new List<LifeEvent>()).Add(new LifeEvent(day, text)); if (Life.Count > 40) Life.RemoveAt(0); }
+
     public bool IsAdult => Age >= 17;
     public bool IsWorkingAge => Age >= 17 && Age < 67;
     public bool Retired => Age >= 67;
     public string Name => Names.First(First, Female) + " " + Names.Last(Last);
 }
+
+public readonly record struct LifeEvent(int Day, string Text);
 
 public sealed class Household
 {
@@ -54,6 +82,9 @@ public sealed class Trip
     public double Due;          // expected arrival (shift start for work)
     public int Vehicle = -1;
     public int SpawnTries;
+    public bool Escort;         // a parent drives a young child (car comes back home)
+    public bool Ghost;          // the empty car driving back after a school run
+    public int Household = -1;
 }
 
 /// <summary>Fictional, UK-style names built from common first names and surnames.</summary>

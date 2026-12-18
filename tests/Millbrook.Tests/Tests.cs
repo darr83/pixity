@@ -178,7 +178,7 @@ public static class ZoningTests
         var soc = c.CreateZone(new Vector2[] { new(330, 160), new(590, 160), new(590, 240), new(330, 240) }, ZoneType.Residential, Style.Terrace, Tenure.Social);
         Assert.True(Math.Abs(c.Council.Funds - mid) < 1, "social lots are not sold");
         Assert.True(c.Zones.Buildings.Where(b => b.Tenure == Tenure.Social).All(b => b.Households.Count > 0), "social homes occupied");
-        c.Council.CollectMonth(c.Zones, c.Roads.TotalLength());
+        c.Council.CollectMonth(c.Zones, c.Roads.TotalLength(), c.Pop.Count, c.Services.MonthlyUpkeep());
         var m = c.Council.History[^1];
         Assert.True(m.SocialRents > 0 && m.CouncilTax > 0, $"rent {m.SocialRents} and council tax {m.CouncilTax} collected");
     }

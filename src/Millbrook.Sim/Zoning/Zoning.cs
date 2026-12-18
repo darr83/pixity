@@ -6,7 +6,7 @@ namespace Millbrook.Zoning;
 
 public enum ZoneType : byte { Residential, Commercial, Industrial }
 public enum Tenure : byte { Private, Social }
-public enum Style : byte { Terrace, Semi, Detached, Flats, Shops, Offices, Factory, Warehouse }
+public enum Style : byte { Terrace, Semi, Detached, Flats, Shops, Offices, Factory, Warehouse, Service }
 public enum BuildState : byte { Planned, Building, Built }
 
 public sealed class StyleInfo
@@ -22,6 +22,7 @@ public sealed class StyleInfo
     public float SalePrice;     // one-off, private lots
     public float CouncilTax;    // monthly per occupied home
     public int MinEdu;          // for jobs
+    public bool Hidden;         // not offered in the zoning tool
 
     public static readonly StyleInfo[] All =
     {
@@ -32,11 +33,17 @@ public sealed class StyleInfo
         new() { Style = Style.Shops,     Name = "High street shops",  Zone = ZoneType.Commercial,  LotWidth = 7.5f, LotDepth = 18, Setback = 0.3f, HouseDepth = 12, Floors = 2, FloorHeight = 3.2f, Gable = true,  SalePrice = 12000,  MinEdu = 0 },
         new() { Style = Style.Offices,   Name = "Offices",            Zone = ZoneType.Commercial,  LotWidth = 24f,  LotDepth = 28, Setback = 4f,   HouseDepth = 16, Floors = 5, FloorHeight = 3.4f, Gable = false, SalePrice = 50000,  MinEdu = 2 },
         new() { Style = Style.Factory,   Name = "Factories",          Zone = ZoneType.Industrial,  LotWidth = 32f,  LotDepth = 40, Setback = 8f,   HouseDepth = 24, Floors = 1, FloorHeight = 8f,   Gable = true,  SalePrice = 30000,  MinEdu = 0 },
+        new() { Style = Style.Service,   Name = "Public service",     Zone = ZoneType.Commercial,  LotWidth = 30f,  LotDepth = 30, Setback = 2f,   HouseDepth = 20, Floors = 1, FloorHeight = 3.4f, Gable = false, SalePrice = 0, Hidden = true },
         new() { Style = Style.Warehouse, Name = "Warehouses",         Zone = ZoneType.Industrial,  LotWidth = 40f,  LotDepth = 46, Setback = 10f,  HouseDepth = 28, Floors = 1, FloorHeight = 9f,   Gable = false, SalePrice = 35000,  MinEdu = 0 },
     };
 
-    public static StyleInfo Get(Style s) => All[(int)s];
-    public static IEnumerable<StyleInfo> For(ZoneType z) => All.Where(a => a.Zone == z);
+    static StyleInfo[] _byStyle;
+    public static StyleInfo Get(Style s)
+    {
+        if (_byStyle == null) { _byStyle = new StyleInfo[All.Length]; foreach (var a in All) _byStyle[(int)a.Style] = a; }
+        return _byStyle[(int)s];
+    }
+    public static IEnumerable<StyleInfo> For(ZoneType z) => All.Where(a => a.Zone == z && !a.Hidden);
 }
 
 public sealed class Zone
@@ -98,6 +105,11 @@ public sealed class Building
     public uint Seed;
     public int Seg;             // access road
     public float CentreS;
+    public Services.ServiceType Service = Services.ServiceType.None;
+    public float Waste;         // uncollected rubbish (bags)
+    public float Damage;        // 0..1 fire damage
+    public bool Powered = true, Watered = true;
+    public bool IsService => Service != Services.ServiceType.None;
 
     public Vector2 Centre => (Footprint[0] + Footprint[1] + Footprint[2] + Footprint[3]) * 0.25f;
     public bool IsHome => Homes > 0;

@@ -10,7 +10,10 @@ namespace MillbrookGame.Render;
 public partial class TrafficView : Node3D
 {
     City _city;
-    MultiMeshInstance3D _moving, _parked, _lights;
+    MultiMeshInstance3D _moving, _parked, _lights, _beacons;
+    readonly MultiMeshInstance3D[] _special = new MultiMeshInstance3D[6];
+    static readonly float[] RoofH = { 1.5f, 3.3f, 1.6f, 3.0f, 1.5f, 3.4f };
+    double _t;
     double _parkTimer;
     public ShaderMaterial Mat;
 
@@ -22,6 +25,8 @@ public partial class TrafficView : Node3D
         _moving = Make(CarMesh());
         _parked = Make(CarMesh());
         _lights = Make(LightMesh());
+        for (int k = 1; k <= 5; k++) _special[k] = Make(SpecialMesh(k));
+        _beacons = Make(BeaconMesh());
     }
 
     MultiMeshInstance3D Make(Mesh mesh)
@@ -37,21 +42,48 @@ public partial class TrafficView : Node3D
 
     public void Refresh(double delta)
     {
+        _t += delta;
         var tr = _city.Traffic;
         var mm = _moving.Multimesh;
         int n = 0;
         foreach (var v in tr.Vehicles) if (v.Alive) n++;
         if (mm.InstanceCount < n || mm.InstanceCount > n * 2 + 64) mm.InstanceCount = Mathf.Max(64, n + n / 2);
+        var counts = new int[6]; int beacons = 0;
+        var bm = _beacons.Multimesh;
         int i = 0;
+        bool flash = (int)(_t * 5) % 2 == 0;
         foreach (var v in tr.Vehicles)
         {
             if (!v.Alive) continue;
             tr.Pose(v, out var p, out float h, out var d);
-            mm.SetInstanceTransform(i, Xf(p, h + 0.17f, d));
-            mm.SetInstanceCustomData(i, Pal.Cars[v.Color % Pal.Cars.Length]);
-            i++;
+            var xf = Xf(p, h + 0.17f, d);
+            if (v.Kind == 0)
+            {
+                mm.SetInstanceTransform(i, xf);
+                mm.SetInstanceCustomData(i, Pal.Cars[v.Color % Pal.Cars.Length]);
+                i++;
+                continue;
+            }
+            int k = Math.Min((int)v.Kind, 5);
+            var sm = _special[k].Multimesh;
+            if (sm.InstanceCount <= counts[k]) sm.InstanceCount = counts[k] + 16;
+            sm.SetInstanceTransform(counts[k], xf);
+            sm.SetInstanceCustomData(counts[k], Colors.White);
+            counts[k]++;
+            // blue lights flash on emergency runs; bin lorries show an amber beacon
+            if (v.Blue || k == 5)
+            {
+                if (bm.InstanceCount <= beacons) bm.InstanceCount = beacons + 16;
+                var on = k == 5 ? (flash ? Pal.Mustard : Pal.Mustard.Darkened(0.5f)) : flash ? Pal.Siren : Pal.White;
+                var fwd = new SV2(d.X, d.Y) * (k == 1 ? 1.8f : k == 3 ? 1.6f : 0.1f);
+                bm.SetInstanceTransform(beacons, Xf(p + fwd, h + 0.17f + RoofH[k], d));
+                bm.SetInstanceCustomData(beacons, on);
+                beacons++;
+            }
         }
         mm.VisibleInstanceCount = i;
+        for (int k = 1; k <= 5; k++) _special[k].Multimesh.VisibleInstanceCount = counts[k];
+        bm.VisibleInstanceCount = beacons;
 
         _parkTimer -= delta;
         if (_parkTimer <= 0) { _parkTimer = 0.5; RefreshParked(); }
@@ -147,6 +179,56 @@ public partial class TrafficView : Node3D
         mb.Box(new SV2(-0.25f, 0), new SV2(1, 0), 1.2f, 0.75f, 0.95f, 1.45f, glass, tint);
         mb.Box(new SV2(1.5f, 0), new SV2(1, 0), 0.25f, 0.86f, 0.0f, 0.35f, dark, dark);
         mb.Box(new SV2(-1.5f, 0), new SV2(1, 0), 0.25f, 0.86f, 0.0f, 0.35f, dark, dark);
+        return mb.Commit();
+    }
+
+    /// <summary>Service vehicles with their own fixed colours (vertex alpha below 1 keeps the vertex colour).</summary>
+    static Mesh SpecialMesh(int kind)
+    {
+        var mb = new MeshBuilder();
+        Color F(Color c) => new(c.R, c.G, c.B, 0.9f);
+        var glass = new Color(0.55f, 0.75f, 0.85f, 0.9f);
+        var dark = new Color(0.15f, 0.15f, 0.2f, 0.9f);
+        var x = new SV2(1, 0);
+        switch (kind)
+        {
+            case 1: // fire engine: red, ladder on the roof
+                mb.Box(SV2.Zero, x, 3.6f, 1.2f, 0.4f, 3.0f, F(Pal.Bus), F(Pal.Bus));
+                mb.Box(new SV2(2.9f, 0), x, 0.6f, 1.15f, 1.6f, 2.6f, glass, F(Pal.Bus));
+                mb.Box(new SV2(-0.4f, 0), x, 3.2f, 0.5f, 3.0f, 3.25f, F(Pal.Stone), F(Pal.Stone));
+                mb.Box(SV2.Zero, x, 3.62f, 1.22f, 1.0f, 1.3f, F(Pal.Hivis), F(Pal.Hivis));
+                break;
+            case 2: // police car: white, battenburg side band
+                mb.Box(SV2.Zero, x, 2.2f, 0.88f, 0.25f, 0.95f, F(Pal.White), F(Pal.White));
+                mb.Box(SV2.Zero, x, 2.22f, 0.9f, 0.45f, 0.75f, F(Pal.Siren), F(Pal.Siren));
+                for (int i = 0; i < 4; i++) mb.Box(new SV2(-1.6f + i * 1.05f, 0), x, 0.26f, 0.91f, 0.45f, 0.75f, F(Pal.Hivis), F(Pal.Hivis));
+                mb.Box(new SV2(-0.25f, 0), x, 1.2f, 0.78f, 0.95f, 1.45f, glass, F(Pal.White));
+                break;
+            case 3: // ambulance: yellow van with green checks
+                mb.Box(SV2.Zero, x, 2.8f, 1.1f, 0.35f, 2.8f, F(Pal.Hivis), F(Pal.White));
+                for (int i = 0; i < 5; i++) mb.Box(new SV2(-2.2f + i * 1.1f, 0), x, 0.28f, 1.12f, 1.1f, 1.5f, F(Pal.LeafL), F(Pal.LeafL));
+                mb.Box(new SV2(2.3f, 0), x, 0.5f, 1.05f, 1.5f, 2.3f, glass, F(Pal.Hivis));
+                break;
+            case 4: // hearse: long and black
+                mb.Box(SV2.Zero, x, 2.8f, 0.9f, 0.25f, 0.95f, F(Pal.Ink), F(Pal.Ink));
+                mb.Box(new SV2(-0.5f, 0), x, 2.0f, 0.82f, 0.95f, 1.55f, F(Pal.Glass.Darkened(0.4f)), F(Pal.Ink));
+                break;
+            default: // bin lorry: white cab, green body
+                mb.Box(new SV2(2.8f, 0), x, 0.9f, 1.25f, 0.4f, 3.0f, F(Pal.White), F(Pal.White));
+                mb.Box(new SV2(3.4f, 0), x, 0.32f, 1.2f, 1.7f, 2.6f, glass, F(Pal.White));
+                mb.Box(new SV2(-0.7f, 0), x, 2.6f, 1.25f, 0.4f, 3.2f, F(Pal.LeafL.Darkened(0.2f)), F(Pal.LeafL.Darkened(0.2f)));
+                break;
+        }
+        mb.Box(new SV2(1.5f, 0), x, 0.25f, 1.0f, 0.0f, 0.4f, dark, dark);
+        mb.Box(new SV2(-1.5f, 0), x, 0.25f, 1.0f, 0.0f, 0.4f, dark, dark);
+        return mb.Commit();
+    }
+
+    static Mesh BeaconMesh()
+    {
+        var mb = new MeshBuilder();
+        var tint = new Color(1, 1, 1, 1);
+        mb.Box(SV2.Zero, new SV2(1, 0), 0.25f, 0.7f, 0, 0.3f, tint, tint);
         return mb.Commit();
     }
 

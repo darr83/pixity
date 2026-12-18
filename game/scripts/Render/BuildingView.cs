@@ -174,13 +174,13 @@ public partial class BuildingView : Node3D
         if (front) Edge(mb, q[0], q[1], g, 0.6f, 0.2f, Pal.StoneD);
     }
 
-    static void Edge(MeshBuilder mb, SV2 a, SV2 b, float g, float h, float w, Color col)
+    internal static void Edge(MeshBuilder mb, SV2 a, SV2 b, float g, float h, float w, Color col)
     {
         var d = Geo.Norm(b - a);
         mb.Box((a + b) * 0.5f, d, SV2.Distance(a, b) * 0.5f, w * 0.5f, g, g + h, col, col.Lightened(0.08f));
     }
 
-    static void Scaffold(MeshBuilder mb, SV2[] fp, float g, float top)
+    internal static void Scaffold(MeshBuilder mb, SV2[] fp, float g, float top)
     {
         foreach (var c in fp) mb.Box(c, new SV2(1, 0), 0.2f, 0.2f, g, top, Pal.Scaffold, Pal.Scaffold);
         for (int i = 0; i < 4; i++)
@@ -284,7 +284,7 @@ public partial class BuildingView : Node3D
         }
     }
 
-    static SV2 OutNormal(SV2 a, SV2 b, SV2 inside)
+    internal static SV2 OutNormal(SV2 a, SV2 b, SV2 inside)
     {
         var d = Geo.Norm(b - a); var n = new SV2(d.Y, -d.X);
         if (SV2.Dot(n, (a + b) * 0.5f - inside) < 0) n = -n;
@@ -314,7 +314,7 @@ public partial class BuildingView : Node3D
         }
     }
 
-    static void WindowBand(MeshBuilder mb, SV2 a, SV2 b, SV2 inside, float y0, float hgt, float spacing, uint seed, float gap = 0.35f, Color? col = null)
+    internal static void WindowBand(MeshBuilder mb, SV2 a, SV2 b, SV2 inside, float y0, float hgt, float spacing, uint seed, float gap = 0.35f, Color? col = null)
     {
         float len = SV2.Distance(a, b);
         int n = Math.Max(1, (int)(len / spacing));
@@ -337,7 +337,7 @@ public partial class BuildingView : Node3D
         mb.Wall(p0, p1, y0, y1, inside, c);
     }
 
-    static void Door(MeshBuilder mb, SV2 a, SV2 b, SV2 inside, float g, float u, float h = 2.1f, float w = 1.0f, Color? col = null)
+    internal static void Door(MeshBuilder mb, SV2 a, SV2 b, SV2 inside, float g, float u, float h = 2.1f, float w = 1.0f, Color? col = null)
     {
         float len = SV2.Distance(a, b);
         var n = OutNormal(a, b, inside) * 0.06f;
@@ -345,7 +345,7 @@ public partial class BuildingView : Node3D
         mb.Wall(SV2.Lerp(a, b, u - hu) + n, SV2.Lerp(a, b, u + hu) + n, g, g + h, inside, col ?? Pal.Door);
     }
 
-    static void Parapet(MeshBuilder mb, SV2[] fp, float top)
+    internal static void Parapet(MeshBuilder mb, SV2[] fp, float top)
     {
         for (int i = 0; i < 4; i++)
         {

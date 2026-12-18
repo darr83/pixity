@@ -2,7 +2,7 @@
 // jumps, then every pixel snapped to the fixed modern palette.
 shader_type canvas_item;
 
-uniform vec3 palette[96];
+uniform vec3 palette[160];
 uniform int palette_size = 0;
 uniform float outline = 0.28;
 uniform bool use_palette = true;

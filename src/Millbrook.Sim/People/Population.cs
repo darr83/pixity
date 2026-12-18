@@ -30,17 +30,22 @@ public sealed class Population
         public int WorkExpected, WorkArrived, WorkLate;
         public int CarTrips, WalkTrips, LiftTrips, CarFailed, Departures;
         public double CommuteSeconds;
+        public int SchoolExpected, SchoolArrived, SchoolRuns, DoctorVisits, Births, Deaths;
     }
     public DayStats Today = new();
     public readonly List<DayStats> History = new();
 
     public Population(City city) { _city = city; }
 
+    /// <summary>Raised when someone arrives somewhere (services use it for appointments and admissions).</summary>
+    public event Action<Person, Trip> Arrived;
+    public event Action<Person> Birthday;
+
     public int Count => _alive;
     int _alive;
     public int Employed => Persons.Count(p => p.Alive && p.Job >= 0);
-    public int Unemployed => Persons.Count(p => p.Alive && p.Job < 0 && p.IsWorkingAge && !IsStudent(p));
-    static bool IsStudent(Person p) => p.Age < 17;
+    public int Unemployed => Persons.Count(p => p.Available && p.Job < 0 && p.IsWorkingAge && !IsStudent(p));
+    static bool IsStudent(Person p) => p.School >= 0 || p.AwayUntil >= 0;
 
     // ---------------------------------------------------------------- moving in
 
@@ -60,7 +65,7 @@ public sealed class Population
         else { adults = Rng.Range(1, 3); kids = 0; older = true; }
 
         ushort surname = (ushort)Rng.Next(Names.LastCount);
-        int baseAge = older ? Rng.Range(67, 85) : Rng.Range(21, 55);
+        int baseAge = older ? Rng.Range(67, 85) : kids > 0 ? Rng.Range(24, 52) : Rng.Range(21, 55);
         for (int i = 0; i < adults; i++)
         {
             bool female = adults == 2 ? i == 1 ^ Rng.Chance(0.1) : Rng.Chance(0.5);
@@ -70,8 +75,11 @@ public sealed class Population
         }
         for (int i = 0; i < kids; i++)
         {
-            int age = Math.Clamp(baseAge - Rng.Range(20, 34), 0, 16);
-            AddPerson(hh, (byte)age, Rng.Chance(0.5), surname, (byte)(age >= 16 ? 1 : 0), home.Id);
+            // children were born when the parents were 20–38, so ages spread evenly up to 17
+            int oldest = Math.Clamp(baseAge - 20, 0, 17), youngest = Math.Clamp(baseAge - 38, 0, oldest);
+            int age = Rng.Range(youngest, oldest + 1);
+            var kid = AddPerson(hh, (byte)age, Rng.Chance(0.5), surname, (byte)(age >= 16 ? 1 : 0), home.Id);
+            kid.Attainment = Math.Clamp((age - 4) * Rng.Range(3.2f, 5.6f), 0, 95);
         }
         hh.HasCar = Rng.Chance(social ? 0.5 : 0.82) && hh.Members.Any(m => Persons[m].IsAdult);
         hh.CarAt = home.Id;
@@ -87,18 +95,89 @@ public sealed class Population
         return (byte)(r < 6 ? 0 : r < 28 ? 1 : r < 48 ? 2 : r < 62 ? 3 : 4);
     }
 
-    void AddPerson(Household hh, byte age, bool female, ushort surname, byte edu, int home)
+    Person AddPerson(Household hh, byte age, bool female, ushort surname, byte edu, int home)
     {
         var p = new Person
         {
             Id = Persons.Count, Age = age, Female = female, Household = hh.Id, Edu = edu,
             First = (ushort)Rng.Next(Names.FirstCount(female)), Last = surname,
             Location = home, Activity = Activity.Home, Traits = (byte)Rng.Next(256),
+            BirthDay = _city.Clock.Day - age * 365 - Rng.Next(365), ArrivedDay = _city.Clock.Day,
         };
+        p.Health = Math.Clamp(92 - Math.Max(0, age - 35) * 0.5f + Rng.Range(-8, 6), 20, 100);
         Persons.Add(p);
         hh.Members.Add(p.Id);
         _alive++;
+        p.Log(_city.Clock.Day, $"Moved to Millbrook aged {age}");
+        return p;
     }
+
+    /// <summary>A baby joins a household (born at 'place').</summary>
+    public Person AddBaby(Household hh, Person mother, int place)
+    {
+        var p = new Person
+        {
+            Id = Persons.Count, Age = 0, Female = Rng.Chance(0.49), Household = hh.Id,
+            Last = mother.Last, Location = place, Activity = Activity.Home, Traits = (byte)Rng.Next(256),
+            BirthDay = _city.Clock.Day, Health = 95, Happiness = 80,
+        };
+        p.First = (ushort)Rng.Next(Names.FirstCount(p.Female));
+        Persons.Add(p);
+        hh.Members.Add(p.Id);
+        _alive++;
+        Today.Births++;
+        return p;
+    }
+
+    /// <summary>Marks a person as dead (death care takes it from here).</summary>
+    public void MarkDead(Person p)
+    {
+        if (!p.Alive) return;
+        p.Alive = false; p.Dead = true; p.DeathDay = _city.Clock.Day;
+        if (p.Job >= 0) Fire(p);
+        _alive--;
+        Today.Deaths++;
+        var hh = Households[p.Household];
+        if (hh.Members.All(m => !Persons[m].Alive))
+        {
+            hh.Alive = false;
+            if (hh.Home >= 0) _city.Zones.Buildings[hh.Home].Households.Remove(hh.Id);
+        }
+    }
+
+    /// <summary>Moves one person into another household (moving in with a partner).</summary>
+    public void JoinHousehold(Person p, Household to)
+    {
+        var from = Households[p.Household];
+        from.Members.Remove(p.Id);
+        to.Members.Add(p.Id);
+        p.Household = to.Id;
+        if (from.HasCar && from.Members.All(m => !Persons[m].IsAdult || !Persons[m].Alive)) { to.HasCar = true; from.HasCar = false; }
+        if (from.Members.All(m => !Persons[m].Alive))
+        {
+            from.Alive = false;
+            if (from.Home >= 0) _city.Zones.Buildings[from.Home].Households.Remove(from.Id);
+        }
+        to.Savings += from.Alive ? 0 : from.Savings;
+    }
+
+    /// <summary>A grown-up child (or someone splitting up) sets up their own home.</summary>
+    public Household NewHomeFor(Person p, Building home)
+    {
+        var hh = new Household { Id = Households.Count, Home = home.Id, MovedInDay = _city.Clock.Day, Savings = 1500 };
+        Households.Add(hh);
+        home.Households.Add(hh.Id);
+        var old = Households[p.Household];
+        old.Members.Remove(p.Id);
+        hh.Members.Add(p.Id);
+        p.Household = hh.Id;
+        hh.HasCar = p.Wage > 1900 && Rng.Chance(0.6);
+        hh.CarAt = home.Id;
+        return hh;
+    }
+
+    /// <summary>Sends someone somewhere at a given time (used by services for appointments).</summary>
+    public void GoTo(int pid, int target, Purpose purpose, double when) => Schedule(when, pid, EvDepart, target, purpose);
 
     public void MoveOut(Household hh)
     {
@@ -109,8 +188,10 @@ public sealed class Population
         foreach (var m in hh.Members)
         {
             var p = Persons[m];
+            if (!p.Alive) continue;
             if (p.Job >= 0) zm.Buildings[p.Job].Workers.Remove(p.Id);
             p.Job = -1;
+            _city.OnPersonLeaves(p);
             p.Alive = false;
             _alive--;
         }
@@ -128,7 +209,8 @@ public sealed class Population
         int hired = 0;
         foreach (var p in Persons)
         {
-            if (!p.Alive || p.Job >= 0 || !p.IsWorkingAge) continue;
+            if (!p.Available || p.Job >= 0 || !p.IsWorkingAge || p.School >= 0) continue;
+            if (p.Age < 18 && p.Attainment >= 30) continue; // staying on at sixth form
             if (p.Age >= 64 && Rng.Chance(0.5)) continue;
             var hh = Households[p.Household];
             if (hh.Home < 0) continue;
@@ -147,7 +229,26 @@ public sealed class Population
             free[best.Id]--;
             hired++;
         }
+        hired += PublicSectorMoves(vac, free);
         return hired;
+    }
+
+    /// <summary>Public services recruit from people already in work: each day a share of a service's
+    /// vacancies is filled by qualified locals who leave a private-sector job (which then gets advertised).</summary>
+    int PublicSectorMoves(List<Building> vac, Dictionary<int, int> free)
+    {
+        var zm = _city.Zones; int moved = 0;
+        foreach (var b in vac)
+        {
+            if (!b.IsService || free[b.Id] <= 0) continue;
+            int want = Math.Max(1, (int)Math.Ceiling(free[b.Id] * 0.25));
+            var cands = Persons.Where(p => p.Alive && p.Available && p.Job >= 0 && p.Edu >= b.MinEdu && p.Age < 64
+                                           && !zm.Buildings[p.Job].IsService && Households[p.Household].Home >= 0)
+                               .OrderBy(p => Vector2.Distance(zm.Buildings[Households[p.Household].Home].Centre, b.Centre) + Rng.Range(0, 600))
+                               .Take(want).ToList();
+            foreach (var p in cands) { Fire(p); Hire(p, b); free[b.Id]--; moved++; }
+        }
+        return moved;
     }
 
     void Hire(Person p, Building b)
@@ -163,10 +264,24 @@ public sealed class Population
                 start = Rng.Pick(new[] { 7 * 60, 8 * 60, 9 * 60, 10 * 60, 12 * 60 }); len = 450;
                 int d1 = Rng.Next(7), d2 = (d1 + 1 + Rng.Next(5)) % 7; off = (byte)((1 << d1) | (1 << d2)); break;
             case Style.Factory: start = Rng.Pick(new[] { 6 * 60, 7 * 60, 7 * 60, 8 * 60, 14 * 60 }); break;
+            case Style.Service:
+            {
+                var info = Services.ServiceInfo.Get(b.Service);
+                if (info.Category == Services.ServiceCategory.Education) { start = 8 * 60; len = 510; }
+                else if (info.AllDay)
+                {
+                    start = Rng.Pick(new[] { 7 * 60, 7 * 60, 15 * 60 }); len = 480;
+                    int a1 = Rng.Next(7), a2 = (a1 + 1 + Rng.Next(5)) % 7; off = (byte)((1 << a1) | (1 << a2));
+                }
+                else { start = 8 * 60 + 30 * Rng.Next(2); len = 480; }
+                p.Wage = 1700 + p.Edu * 480 + Rng.Range(-100, 200);
+                break;
+            }
             default: start = Rng.Pick(new[] { 6 * 60, 6 * 60, 8 * 60, 14 * 60 }); break;
         }
         p.ShiftStart = (short)start; p.ShiftLen = (short)len; p.DaysOff = off;
-        p.Wage = 1500 + p.Edu * 420 + Rng.Range(-150, 250);
+        if (b.Style != Style.Service) p.Wage = 1500 + p.Edu * 420 + Rng.Range(-150, 250);
+        p.Log(_city.Clock.Day, b.IsService ? $"Started work at the {Services.ServiceInfo.Get(b.Service).Name.ToLower()}" : $"Started a job ({StyleInfo.Get(b.Style).Name.ToLower()})");
         p.CommuteEst = Vector2.Distance(_city.Zones.Buildings[Households[p.Household].Home].Centre, b.Centre) / 9f + 180;
     }
 
@@ -185,13 +300,33 @@ public sealed class Population
         var zm = _city.Zones;
         var dow = GameClock.Epoch.AddDays(day).DayOfWeek;
         bool weekend = dow is DayOfWeek.Saturday or DayOfWeek.Sunday;
+        bool term = _city.Education.IsTermDay(day);
         double dayStart = day * 86400.0;
         var shops = zm.Buildings.Where(b => b.Alive && b.State == BuildState.Built && b.Style == Style.Shops).ToList();
         foreach (var p in Persons)
         {
-            if (!p.Alive || !p.IsAdult) continue;
+            if (!p.Available) continue;
             var hh = Households[p.Household];
             if (hh.Home < 0) continue;
+            bool sick = p.Condition is Services.Condition.Minor or Services.Condition.Serious or Services.Condition.Emergency;
+            if (sick || p.PregnantDue >= 0 && p.PregnantDue - day < 14) continue; // off sick / about to give birth
+            if (p.GriefDays > 24) continue;                                       // compassionate leave
+
+            // school and college
+            if (p.School >= 0 && term && p.Age >= 4)
+            {
+                var sch = zm.Buildings[p.School];
+                if (sch.Alive && sch.State == BuildState.Built)
+                {
+                    double go = dayStart + Rng.Range(8.0f, 8.55f) * 3600;
+                    if (go >= fromTime) { Schedule(go, p.Id, EvDepart, sch.Id, Purpose.School); Today.SchoolExpected++; }
+                    double back = dayStart + (sch.Service == Services.ServiceType.College ? 16.0 : 15.25) * 3600 + Rng.Range(0, 1500);
+                    if (back >= fromTime) Schedule(back, p.Id, EvDepart, hh.Home, Purpose.Home);
+                }
+                continue;
+            }
+            if (!p.IsAdult) continue;
+
             bool works = p.Job >= 0 && zm.Buildings[p.Job].State == BuildState.Built && (p.DaysOff & (1 << (int)dow)) == 0;
             if (works)
             {
@@ -255,6 +390,8 @@ public sealed class Population
     {
         var p = Persons[pid];
         if (!p.Alive) return;
+        if (p.Condition == Services.Condition.Emergency || p.Activity is Activity.CareHome or Activity.Away) return;
+        if (p.Activity == Activity.Hospital && purpose != Purpose.Home) return;
         var zm = _city.Zones;
         if (target < 0 || !zm.Buildings[target].Alive) return;
         if (p.Location < 0)
@@ -274,11 +411,17 @@ public sealed class Population
         p.Location = -1; p.Trip = trip.Id; p.Activity = Activity.Travelling;
         Today.Departures++;
 
-        // most people with a car drive anything but a short hop (as in most UK towns)
-        bool drive = hh.HasCar && hh.CarAt == from.Id && dist > 300 &&
-                     Rng.Chance(Math.Clamp(0.6f + (dist - 300) / 2000f, 0.6f, 0.95f));
-        if (drive)
+        if (purpose == Purpose.School) trip.Due = now - (now % 86400) + 8.75 * 3600;
+        trip.Household = hh.Id;
+        // most people with a car drive anything but a short hop (as in most UK towns);
+        // young children are driven to school by a parent, who then drives home again
+        bool carHere = hh.HasCar && hh.CarAt == from.Id;
+        bool drive = p.IsAdult && carHere && dist > 300 && Rng.Chance(Math.Clamp(0.6f + (dist - 300) / 2000f, 0.6f, 0.95f));
+        bool escort = !p.IsAdult && p.Age < 11 && purpose == Purpose.School && carHere && dist > 500 && Rng.Chance(0.6);
+        if (drive || escort)
         {
+            trip.Escort = escort;
+            if (escort) Today.SchoolRuns++;
             trip.Mode = TravelMode.Car;
             hh.CarAt = -1;
             TrySpawnCar(trip.Id, now);
@@ -301,9 +444,10 @@ public sealed class Population
         var zm = _city.Zones;
         var from = zm.Buildings[trip.From]; var to = zm.Buildings[trip.To];
         var route = _city.Router.Route(from.Seg, from.CentreS, to.Seg, to.CentreS, out _);
-        var hh = Households[Persons[trip.Person].Household];
+        var hh = Households[trip.Household >= 0 ? trip.Household : Persons[trip.Person].Household];
         if (route == null)
         {
+            if (trip.Ghost) { Trips.Remove(trip.Id); hh.CarAt = trip.To; return; }
             hh.CarAt = trip.From; // leave the car where it is
             StartAbstract(trip, Vector2.Distance(from.Centre, to.Centre), now);
             return;
@@ -311,12 +455,16 @@ public sealed class Population
         int vid = _city.Traffic.Spawn(route, from.CentreS, to.Seg, to.CentreS, trip.Id, (int)(Rng.Hash(hh.Id) % 8));
         if (vid < 0)
         {
-            if (++trip.SpawnTries > 12) { hh.CarAt = trip.From; StartAbstract(trip, Vector2.Distance(from.Centre, to.Centre), now); }
+            if (++trip.SpawnTries > 12)
+            {
+                if (trip.Ghost) { Trips.Remove(trip.Id); hh.CarAt = trip.To; return; }
+                hh.CarAt = trip.From; StartAbstract(trip, Vector2.Distance(from.Centre, to.Centre), now);
+            }
             else Schedule(now + 8 + Rng.Range(0, 8), trip.Person, EvRetrySpawn, -1, trip.Purpose, trip.Id);
             return;
         }
         trip.Vehicle = vid;
-        Today.CarTrips++;
+        if (!trip.Ghost) Today.CarTrips++;
     }
 
     /// <summary>Called by traffic when a car arrives (or gives up and is removed).</summary>
@@ -329,13 +477,36 @@ public sealed class Population
     void Arrive(int tripId, bool success)
     {
         if (!Trips.Remove(tripId, out var trip)) return;
-        var p = Persons[trip.Person];
-        if (!p.Alive) return;
-        var hh = Households[p.Household];
-        p.Location = trip.To; p.Trip = -1;
-        p.Activity = trip.Purpose switch { Purpose.Work => Activity.Work, Purpose.Shop => Activity.Shopping, Purpose.Leisure => Activity.Leisure, _ => Activity.Home };
-        if (trip.Mode == TravelMode.Car) hh.CarAt = trip.To;
         double now = _city.Clock.Seconds;
+        if (trip.Ghost)
+        {
+            if (trip.Household >= 0) Households[trip.Household].CarAt = trip.To;
+            return;
+        }
+        var p = Persons[trip.Person];
+        var hh = Households[trip.Household >= 0 ? trip.Household : p.Household];
+        if (trip.Mode == TravelMode.Car)
+        {
+            hh.CarAt = trip.To;
+            if (trip.Escort)
+            {
+                // the parent drives the car back home
+                var ghost = new Trip { Id = _nextTrip++, Person = trip.Person, From = trip.To, To = hh.Home, Purpose = Purpose.Home, Start = now, Ghost = true, Household = hh.Id, Mode = TravelMode.Car };
+                Trips[ghost.Id] = ghost;
+                hh.CarAt = -1;
+                TrySpawnCar(ghost.Id, now);
+            }
+        }
+        if (!p.Alive) return;
+        p.Location = trip.To; p.Trip = -1;
+        p.Activity = trip.Purpose switch
+        {
+            Purpose.Work => Activity.Work, Purpose.Shop => Activity.Shopping, Purpose.Leisure => Activity.Leisure,
+            Purpose.School => Activity.School, Purpose.Doctor => Activity.Doctor, Purpose.Hospital => Activity.Hospital,
+            Purpose.Funeral => Activity.Funeral, _ => Activity.Home,
+        };
+        if (trip.Purpose == Purpose.School) Today.SchoolArrived++;
+        Arrived?.Invoke(p, trip);
         if (trip.Purpose == Purpose.Work)
         {
             Today.WorkArrived++;
@@ -376,7 +547,7 @@ public sealed class Population
         foreach (var p in Persons)
         {
             if (!p.Alive) continue;
-            if ((p.Id % 365) == day % 365 && p.Age < 110) p.Age++;
+            if (BirthdayToday(p, day) && p.Age < 110) { p.Age++; Birthday?.Invoke(p); }
             if (p.Job < 0 && p.IsWorkingAge) p.DaysUnemployed++;
         }
     }
@@ -406,6 +577,11 @@ public sealed class Population
                 var hh = Households[p.Household];
                 p.Location = hh.Home; p.Activity = Activity.Home; p.Trip = -1;
             }
+            else if (p.Activity is Activity.Work or Activity.School or Activity.Shopping or Activity.Doctor or Activity.Funeral)
+            {
+                // send them home later today
+                Schedule(_city.Clock.Seconds + 3600 + Rng.Range(0, 3600), p.Id, EvDepart, Households[p.Household].Home, Purpose.Home);
+            }
         }
         foreach (var hh in Households) if (hh.Alive && hh.CarAt < 0) hh.CarAt = hh.Home;
         _alive = Persons.Count(p => p.Alive);
@@ -413,6 +589,8 @@ public sealed class Population
         _events.Clear();
         PlanDay(_city.Clock.Day, _city.Clock.Seconds);
     }
+
+    public static bool BirthdayToday(Person p, int day) => ((day - p.BirthDay) % 365 + 365) % 365 == 0 && day != p.BirthDay;
 
     public int PendingEvents => _events.Count;
     public double NextEventTime => _events.TryPeek(out _, out double t) ? t : -1;

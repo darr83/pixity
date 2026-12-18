@@ -1,5 +1,8 @@
 using Godot;
 using Millbrook;
+using Millbrook.Services;
+using Millbrook.Zoning;
+using MillbrookGame.Render;
 using MillbrookGame.Tools;
 using SV2 = System.Numerics.Vector2;
 
@@ -7,8 +10,9 @@ namespace MillbrookGame.Testing;
 
 /// <summary>
 /// Scripted run used to check the game end to end without a person at the keyboard:
-/// builds the demo town, runs to rush hour, drives the tools, saves and loads, and
-/// writes screenshots plus a log. Start with: godot --path game -- --autotest=/some/dir
+/// builds the demo town, runs to the morning school run, sets off emergencies, drives the
+/// service tool, overlays, budget and inspector, saves and loads, and writes screenshots plus a log.
+/// Start with: godot --path game -- --autotest=/some/dir
 /// </summary>
 public partial class AutoTest : Node
 {
@@ -17,6 +21,7 @@ public partial class AutoTest : Node
     int _step, _wait;
     readonly List<string> _log = new();
     double _fpsAcc; int _fpsN;
+    Incident _fire;
 
     public override void _Ready()
     {
@@ -24,7 +29,7 @@ public partial class AutoTest : Node
         System.IO.Directory.CreateDirectory(OutDir);
         Game.MouseHover = false;
         Game.Speed = 0;
-        Log($"start: {Game.City.Pop.Count} people, {Game.City.Roads.Segments.Count(s => s.Alive)} road segments");
+        Log($"start: {Game.City.Pop.Count} people, {Game.City.Services.States.Count} service buildings");
     }
 
     void Log(string s) { GD.Print("[autotest] " + s); _log.Add(s); }
@@ -35,6 +40,8 @@ public partial class AutoTest : Node
         Game.Cam.ZoomIndex = zoom; Game.Cam.Yaw = yaw;
     }
 
+    void View(SV2 p, int zoom, int yaw) => View(p.X, p.Y, zoom, yaw);
+
     void Shot(string name)
     {
         var img = GetViewport().GetTexture().GetImage();
@@ -44,105 +51,148 @@ public partial class AutoTest : Node
         _fpsAcc = 0; _fpsN = 0;
     }
 
+    Building First(ServiceType t) => Game.City.Services.Built(t).First();
+
     public override void _Process(double delta)
     {
         _fpsAcc += Engine.GetFramesPerSecond(); _fpsN++;
         if (_wait-- > 0) return;
         _wait = 12;
         var c = Game.City;
+        var insp = (InspectTool)Game.ToolList[0];
         switch (_step++)
         {
             case 0: _wait = 30; break;
             case 1:
             {
                 var sw = System.Diagnostics.Stopwatch.StartNew();
-                c.RunFor(Millbrook.Core.GameClock.At(0, 8.1) - c.Clock.Seconds);
-                Log($"ran to rush hour in {sw.ElapsedMilliseconds} ms: {c.Traffic.Active} cars on the road, {c.Pop.Today.WorkArrived} at work");
-                View(1250, 1350, 5, 0); _wait = 40; break;
+                c.RunFor(Millbrook.Core.GameClock.At(0, 7.9) - c.Clock.Seconds);
+                Log($"ran to the school run in {sw.ElapsedMilliseconds} ms: {c.Traffic.Active} cars, {c.Pop.Today.SchoolArrived} pupils in school, {c.Pop.Today.WorkArrived} at work");
+                View(1250, 980, 4, 0); _wait = 40; break;
             }
-            case 2: Shot("01_overview"); View(1300, 1300, 1, 0); break;
-            case 3: Shot("02_roundabout"); View(990, 1440, 2, 1); break;
-            case 4: Shot("03_terraces"); View(1300, 1470, 1, 3); break;
-            case 5: Shot("04_high_street"); View(1660, 1520, 3, 2); break;
-            case 6: Shot("05_industry"); View(1300, 1180, 2, 0); break;
-            case 7:
+            case 2: Shot("01_civic_road"); View(First(ServiceType.PrimarySchool).Centre, 1, 0); break;
+            case 3: Shot("02_primary_school"); View(First(ServiceType.Hospital).Centre, 2, 0); break;
+            case 4:
             {
-                Shot("06_flats_and_semis");
-                var insp = (InspectTool)Game.ToolList[0];
-                Game.SetTool(insp);
-                var v = c.Traffic.Vehicles.Where(v => v.Alive).OrderBy(v => { c.Traffic.Pose(v, out var p, out _, out _); return SV2.Distance(p, new SV2(1300, 1360)); }).FirstOrDefault();
-                if (v != null) { insp.OnClick(Pose(v), MouseButton.Left, false); c.Traffic.Pose(v, out var p2, out _, out _); View(p2.X, p2.Y, 1, 0); }
-                _wait = 20; break;
+                Shot("03_hospital");
+                // set off a house fire, a burglary and a 999 call near the hospital, then let the crews get there
+                var zm = c.Zones;
+                var homes = zm.Buildings.Where(b => b.Alive && b.Homes > 0 && b.State == Millbrook.Zoning.BuildState.Built)
+                                        .OrderBy(b => SV2.Distance(b.Centre, new SV2(1460, 1090))).ToList();
+                _fire = c.Emergency.Raise(IncidentType.Fire, homes[0].Id);
+                c.Emergency.Raise(IncidentType.Crime, homes[8].Id);
+                c.Emergency.Raise(IncidentType.Medical, homes[15].Id);
+                Millbrook.Traffic.Vehicle engine = null;
+                for (int i = 0; i < 40 && engine == null; i++)
+                {
+                    c.RunFor(5);
+                    engine = c.Traffic.Vehicles.FirstOrDefault(v => v.Alive && v.Kind == 1 && v.Blue);
+                }
+                if (engine != null) c.RunFor(15);
+                if (engine != null && !engine.Alive) engine = null;
+                Log($"emergency: {string.Join("; ", c.Emergency.Active.Select(i => $"{i.Type} {i.Outcome}"))}; blue-light vehicles {c.Traffic.Vehicles.Count(v => v.Alive && v.Blue)}");
+                if (engine != null) { c.Traffic.Pose(engine, out var p, out _, out _); View(p, 1, 0); insp.OnClick(p, MouseButton.Left, false); Game.SetTool(insp); }
+                else View(homes[0].Centre, 2, 0);
+                _wait = 25; break;
             }
-            case 8:
+            case 5:
             {
-                Shot("07_inspect_car");
-                var zt = (ZoneTool)Game.ToolList[3];
-                Game.SetTool(zt);
-                zt.SetType(Millbrook.Zoning.ZoneType.Residential);
-                zt.Style = Millbrook.Zoning.Style.Semi; zt.Tenure = Millbrook.Zoning.Tenure.Private;
-                foreach (var p in new[] { new SV2(660, 1742), new SV2(1250, 1745), new SV2(1240, 1930), new SV2(980, 1960), new SV2(670, 1920) }) zt.Points.Add(p);
-                zt.OnHover(new SV2(660, 1840));
-                Game.Hud.RefreshOptions();
-                View(960, 1850, 4, 0); _wait = 30; break;
+                Shot("04_fire_engine");
+                c.RunFor(Math.Max(10, _fire.Time + 420 - c.Clock.Seconds));
+                View(c.Zones.Buildings[_fire.Building].Centre, 1, 1);
+                Log($"fire: {_fire.Outcome}, damage {c.Zones.Buildings[_fire.Building].Damage:P0}");
+                _wait = 25; break;
             }
+            case 6:
+            {
+                Shot("05_fire_scene");
+                insp.Vehicle = -1; insp.Building = -1;
+                View(First(ServiceType.Cemetery).Centre, 2, 0); break;
+            }
+            case 7: Shot("06_cemetery"); View(First(ServiceType.SewageWorks).Centre + new SV2(60, -20), 4, 0); break;
+            case 8: Shot("07_works_lane"); View(1295, 500, 3, 1); break;
             case 9:
             {
-                Shot("08_zoning_preview");
-                var zt = (ZoneTool)Game.ToolList[3];
-                double before = c.Council.Funds;
-                zt.Confirm();
-                Log($"zone confirmed: {c.LastMessage}; funds {before:N0} -> {c.Council.Funds:N0}");
-                Game.SetTool(Game.ToolList[0]);
-                var sw = System.Diagnostics.Stopwatch.StartNew();
-                c.RunFor(Millbrook.Core.GameClock.At(2, 14) - c.Clock.Seconds);
-                var states = c.Zones.Zones[^1].Lots.Select(l => c.Zones.Buildings[c.Zones.Lots[l].Building].State).GroupBy(s => s).Select(g => $"{g.Key} {g.Count()}");
-                Log($"ran 2 more days in {sw.ElapsedMilliseconds} ms; new zone: {string.Join(", ", states)}; pop {c.Pop.Count}");
-                View(960, 1850, 2, 0); _wait = 40; break;
+                Shot("08_wind_turbines");
+                var st = (ServiceTool)Game.ToolList[4];
+                Game.SetTool(st);
+                st.SetCategory(ServiceCategory.Health);
+                st.Type = ServiceType.GpSurgery;
+                Game.Hud.RefreshOptions();
+                st.OnHover(new SV2(1000, 1330));
+                View(980, 1330, 3, 0); _wait = 25; break;
             }
             case 10:
             {
-                Shot("09_new_estate_growing");
-                var rt = (RoadTool)Game.ToolList[1];
-                Game.SetTool(rt);
-                rt.Type = Millbrook.Roads.RoadType.ARoad; rt.Curve = true;
-                rt.OnClick(new SV2(1960, 1270), MouseButton.Left, false);
-                rt.OnClick(new SV2(1900, 1050), MouseButton.Left, false);
-                rt.OnHover(new SV2(1700, 900));
-                Game.Hud.RefreshOptions();
-                View(1850, 1120, 4, 0); _wait = 20; break;
+                Shot("09_service_tool");
+                Game.SetTool(insp);
+                Game.Data.Mode = OverlayMode.FireCover; Game.Hud.RebuildOverlays();
+                View(1300, 1350, 5, 0); _wait = 30; break;
             }
             case 11:
             {
-                Shot("10_road_tool");
-                Game.ToolList[1].Cancel();
-                Game.SetTool(Game.ToolList[0]);
-                c.RunFor(Millbrook.Core.GameClock.At(2, 21.5) - c.Clock.Seconds);
-                View(1250, 1350, 4, 1); _wait = 30; break;
+                Shot("10_overlay_fire_cover");
+                Game.Data.Mode = OverlayMode.Happiness; Game.Hud.RebuildOverlays();
+                _wait = 30; break;
             }
             case 12:
             {
-                Shot("11_night");
-                Game.SaveGame();
-                Game.LoadGame();
-                Log($"after load: {Game.City.Pop.Count} people, funds {Game.City.Council.Funds:N0}");
-                View(1300, 1300, 2, 0); _wait = 30; break;
+                Shot("11_overlay_happiness");
+                Game.Data.Mode = OverlayMode.None; Game.Hud.RebuildOverlays();
+                var h = First(ServiceType.Hospital);
+                insp.OnClick(h.Centre, MouseButton.Left, false);
+                Game.Hud.ToggleBudget();
+                View(h.Centre, 3, 0); _wait = 25; break;
             }
             case 13:
             {
-                Shot("12_after_load");
-                Game.Speed = 2;
-                _wait = 120; break;
+                Shot("12_budget_and_hospital");
+                Game.Hud.ToggleBudget();
+                // someone with a bit of a life story
+                var p = c.Pop.Persons.Where(x => x.Alive && x.Life.Count >= 3 && c.Pop.Households[x.Household].Home >= 0)
+                                     .OrderByDescending(x => x.Life.Count).First();
+                var home = c.Zones.Buildings[c.Pop.Households[p.Household].Home];
+                insp.OnClick(home.Centre, MouseButton.Left, false);
+                View(home.Centre, 1, 0); _wait = 25; break;
             }
             case 14:
             {
+                Shot("13_person_life_story");
+                insp.Building = -1;
+                c.RunFor(Millbrook.Core.GameClock.At(1, 7.3) - c.Clock.Seconds); // Tuesday bin day for some streets
+                var lorry = c.Traffic.Vehicles.FirstOrDefault(v => v.Alive && v.Kind == 5);
+                Log($"bins: {c.Utilities.BinRounds} rounds, {c.Utilities.BagsCollected} bags; lorry on the road: {lorry != null}");
+                if (lorry != null) { c.Traffic.Pose(lorry, out var lp, out _, out _); View(lp, 1, 2); }
+                _wait = 25; break;
+            }
+            case 15:
+            {
+                Shot("14_bin_lorry");
+                c.RunFor(Millbrook.Core.GameClock.At(1, 21.5) - c.Clock.Seconds);
+                View(1250, 980, 4, 1); _wait = 30; break;
+            }
+            case 16:
+            {
+                Shot("15_night");
+                Game.SaveGame();
+                Game.LoadGame();
+                Log($"after load: {Game.City.Pop.Count} people, {Game.City.Services.States.Count} service buildings, funds {Game.City.Council.Funds:N0}");
+                View(1250, 980, 3, 0); _wait = 30; break;
+            }
+            case 17:
+            {
+                Shot("16_after_load");
+                Game.Speed = 2;
+                _wait = 100; break;
+            }
+            case 18:
+            {
                 Log($"live run at speed 2: sim {Game.LastSimMs:F1} ms/frame, fps {Engine.GetFramesPerSecond()}");
+                Log($"news: {string.Join(" | ", Game.City.NewsLog.TakeLast(5).Select(n => n.text))}");
                 System.IO.File.WriteAllLines(System.IO.Path.Combine(OutDir, "autotest.log"), _log);
                 GetTree().Quit();
                 break;
             }
         }
     }
-
-    SV2 Pose(Millbrook.Traffic.Vehicle v) { Game.City.Traffic.Pose(v, out var p, out _, out _); return p; }
 }

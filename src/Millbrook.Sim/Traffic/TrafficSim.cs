@@ -22,7 +22,8 @@ public sealed class Vehicle
     public float Wait;      // seconds stopped at the front of a queue without permission
     public float Age;
     public int TripId;
-    public byte Kind;      // 0 car
+    public byte Kind;      // 0 car, 1 fire engine, 2 police, 3 ambulance, 4 hearse, 5 bin lorry
+    public bool Blue;      // blue lights: may pass red lights and needn't give way
     public int Color;
     public float Stuck;    // seconds not moving at all
     public byte Deny;      // why the last junction request was refused (debug)
@@ -96,7 +97,7 @@ public sealed class TrafficSim
     // ---------------------------------------------------------------- spawning
 
     /// <summary>Puts a car on the road. Returns its id, or -1 if the start is blocked.</summary>
-    public int Spawn(int[] route, float startCentreS, int destSeg, float destCentreS, int tripId, int color)
+    public int Spawn(int[] route, float startCentreS, int destSeg, float destCentreS, int tripId, int color, byte kind = 0, bool blue = false)
     {
         if (route == null || route.Length == 0) return -1;
         var lanes = _lg.LanesOf(route[0]);
@@ -120,6 +121,9 @@ public sealed class TrafficSim
         v.Route = route; v.RouteIdx = 0; v.DestSeg = destSeg; v.DestCentreS = destCentreS;
         v.Granted = -1; v.DesiredLane = -1; v.Wait = 0; v.Age = 0; v.Stuck = 0;
         v.TripId = tripId; v.Color = color; v.SpeedFactor = 0.9f + (Rng.Hash(id, tripId) % 1000) / 4000f;
+        v.Kind = kind; v.Blue = blue;
+        v.Length = kind is 1 or 5 ? 8.5f : kind == 4 ? 5.4f : kind == 3 ? 6f : 4.4f;
+        if (blue) v.SpeedFactor = 1.3f;
         InsertSorted(laneId, id);
         Spawned++; Active++;
         return id;
@@ -454,7 +458,7 @@ public sealed class TrafficSim
     {
         var node = _net.Nodes[c.Node];
         // keep roundabouts from filling up: entries wait while the ring is busy
-        if (node.RoundaboutId >= 0 && _laneRb[c.From] < 0 && node.RoundaboutId < _rbOcc.Length &&
+        if (!v.Blue && node.RoundaboutId >= 0 && _laneRb[c.From] < 0 && node.RoundaboutId < _rbOcc.Length &&
             _rbOcc[node.RoundaboutId] + 1 > _rbCap[node.RoundaboutId] * 0.5f) { v.Deny = 5; return false; }
         // room on the far side (no blocking the box)
         var toOcc = _occ[c.To];
@@ -465,9 +469,9 @@ public sealed class TrafficSim
         // crossing paths already reserved
         foreach (var cc in c.Conflicts) if (_res[cc].Count > 0) { v.Deny = 2; return false; }
         // lights
-        if (node.Control == JunctionControl.Lights && !IsGreen(node, c.FromSegDir)) { v.Deny = 3; return false; }
+        if (!v.Blue && node.Control == JunctionControl.Lights && !IsGreen(node, c.FromSegDir)) { v.Deny = 3; return false; }
         // give way
-        if (v.Wait < 20f && node.Control != JunctionControl.None)
+        if (!v.Blue && v.Wait < 20f && node.Control != JunctionControl.None)
         {
             foreach (var otherId in _lg.ConnectorsByNode[node.Id])
             {

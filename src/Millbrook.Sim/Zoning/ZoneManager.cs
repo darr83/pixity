@@ -302,6 +302,72 @@ public sealed class ZoneManager
         lot.Building = b.Id;
     }
 
+    // ---------------------------------------------------------------- service buildings
+
+    /// <summary>
+    /// Finds room for a service building of the given size facing the nearest road to p.
+    /// Returns the lot corners (front-left, front-right, back-right, back-left) or null with a reason.
+    /// </summary>
+    public Vector2[] FitServiceLot(Vector2 p, float width, float depth, out int segId, out float centreS, out string error)
+    {
+        error = null; centreS = 0;
+        segId = -1;
+        int best = -1; float bd = float.MaxValue; float bs = 0;
+        foreach (var id in _net.QueryPoint(p, 90))
+        {
+            var s = _net.Segments[id];
+            if (s.Type == RoadType.RoundaboutRing) continue;
+            float d = s.Center.Closest(p, out float sd);
+            if (d < bd) { bd = d; best = id; bs = sd; }
+        }
+        if (best < 0 || bd > 90) { error = "Must be next to a road"; return null; }
+        segId = best;
+        var seg = _net.Segments[best];
+        float lo = seg.TrimA + width * 0.5f + 2, hi = seg.Length - seg.TrimB - width * 0.5f - 2;
+        if (hi < lo) { error = "This road is too short for it"; return null; }
+        bs = Math.Clamp(bs, lo, hi);
+        var at = seg.Center.PointAt(bs);
+        var dir = seg.Center.DirAt(bs);
+        var left = Geo.Left(dir);
+        float side = Vector2.Dot(p - at, left) >= 0 ? 1 : -1;
+        var n = left * side;
+        var front = at + n * (seg.RT.HalfWidthWithPavement + 0.5f);
+        Vector2 fl = front - dir * width * 0.5f, fr = front + dir * width * 0.5f;
+        var q = side > 0 ? new[] { fr, fl, fl + n * depth, fr + n * depth } : new[] { fl, fr, fr + n * depth, fl + n * depth };
+        var centre = (q[0] + q[1] + q[2] + q[3]) * 0.25f;
+        foreach (var c in q) if (!_terrain.InBounds(c, 2)) { error = "Too close to the map edge"; return null; }
+        foreach (var c in new[] { centre, q[2], q[3], (q[2] + q[3]) * 0.5f })
+        {
+            if (_terrain.IsWater(c)) { error = "Can't build on water"; return null; }
+            if (_net.NearRoad(c, 0.3f)) { error = "A road is in the way"; return null; }
+        }
+        foreach (var id in LotsNear(centre, MathF.Max(width, depth) + 40))
+            if (Geo.PolygonsOverlap(q, Lots[id].Corners)) { error = "Something is already built there"; return null; }
+        centreS = bs;
+        return q;
+    }
+
+    public Building AddServiceLot(Vector2[] q, int segId, float centreS, Services.ServiceType type, float floors, int jobs, int minEdu, bool built)
+    {
+        var s = _net.Segments[segId];
+        float ground = s.HeightAtS(centreS) + 0.05f;
+        var lot = new Lot { Id = Lots.Count, Zone = -1, Corners = q, Seg = segId, CentreS = centreS, Ground = ground };
+        Lots.Add(lot);
+        IndexLot(lot);
+        _terrain.FlattenPolygon(q, ground - 0.05f, 4f);
+        var fp = new[] { lot.At(0.08f, 0.1f), lot.At(0.92f, 0.1f), lot.At(0.92f, 0.9f), lot.At(0.08f, 0.9f) };
+        var b = new Building
+        {
+            Id = Buildings.Count, Lot = lot.Id, Zone = -1, Style = Style.Service, Tenure = Tenure.Social,
+            State = built ? BuildState.Built : BuildState.Building, Progress = built ? 1 : 0, Footprint = fp, Ground = ground,
+            Floors = (int)floors, Jobs = jobs, MinEdu = minEdu, Seed = Rng.Hash(lot.Id, 91), Seg = segId, CentreS = centreS, Service = type,
+        };
+        Buildings.Add(b);
+        lot.Building = b.Id;
+        Version++;
+        return b;
+    }
+
     // ---------------------------------------------------------------- spatial index for lots
 
     static long Key(int x, int y) => ((long)x << 32) ^ (uint)y;
@@ -376,8 +442,11 @@ public sealed class ZoneManager
         if (!lot.Alive) return;
         lot.Alive = false;
         if (lot.Building >= 0) Buildings[lot.Building].Alive = false;
-        Zones[lot.Zone].Lots.Remove(lotId);
-        if (Zones[lot.Zone].Lots.Count == 0) Zones[lot.Zone].Alive = false;
+        if (lot.Zone >= 0)
+        {
+            Zones[lot.Zone].Lots.Remove(lotId);
+            if (Zones[lot.Zone].Lots.Count == 0) Zones[lot.Zone].Alive = false;
+        }
         RebuildIndex();
         Version++;
     }

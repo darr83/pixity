@@ -23,6 +23,7 @@ public static class Pal
     public static readonly Color Rape = C(236, 210, 70), Wheat = C(214, 186, 112), Plough = C(150, 112, 80);
     public static readonly Color Bus = C(214, 50, 52), Zone = C(80, 230, 140), White = C(250, 250, 250), Ink = C(24, 28, 40);
     public static readonly Color Teal = C(56, 160, 150), Navy = C(60, 80, 130), Mustard = C(224, 172, 64), Plum = C(150, 72, 112), Scaffold = C(196, 150, 70);
+    public static readonly Color Siren = C(70, 120, 255), Hivis = C(220, 240, 60), Flame = C(255, 120, 40);
 
     public static readonly Color[] Cars = { C(230, 230, 236), C(50, 60, 80), C(200, 60, 60), C(60, 120, 200), C(236, 190, 60), C(120, 130, 140), C(40, 150, 130), C(150, 60, 110) };
 
@@ -31,14 +32,14 @@ public static class Pal
     {
         var bases = new[] { Grass, GrassL, GrassD, GrassDD, Forest, ForestD, Water, WaterL, WaterD, Sand, Mud, Rock, Asphalt, Pave, Mark, Yellow,
                             Lawn, Hedge, Drive, Dirt, Brick, Render, Buff, Slate, Tile, Stone, Concrete, RoofFlat, Glass, Lit, Door, Trunk, Leaf, LeafL,
-                            Rape, Wheat, Plough, Bus, Zone, White, Ink, Teal, Navy, Mustard, Plum, Scaffold };
+                            Rape, Wheat, Plough, Bus, Zone, White, Ink, Teal, Navy, Mustard, Plum, Scaffold, Siren, Hivis, Flame };
         var list = new List<Vector3>();
         foreach (var b in bases)
         {
             foreach (var k in new[] { 1.0f, 0.86f, 0.72f })
             {
-                if (list.Count >= 96) break;
-                if (k < 1 && (b == White || b == Ink || b == Lit || b == Zone)) continue;
+                if (list.Count >= 160) break;
+                if (k < 1 && (b == White || b == Ink || b == Lit || b == Zone || b == Siren || b == Flame)) continue;
                 list.Add(new Vector3(b.R * k, b.G * k, b.B * k));
             }
         }
