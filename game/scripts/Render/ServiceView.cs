@@ -462,6 +462,86 @@ public partial class ServiceView : Node3D
                 Sign(mb, l, 0.15f, g, Pal.Navy);
                 break;
             }
+            case ServiceType.JobCentre:
+            {
+                Ground(mb, all, g, Pal.Pave);
+                var q = R(l, 0.06f, 0.18f, 0.94f, 0.85f);
+                Block(mb, q, g, 2, Pal.Render, seed, 3.4f, null, 1.3f);
+                mb.Box(l.At(0.5f, 0.17f), Across(l), 6f, 0.25f, g + 3.0f, g + 4.0f, Pal.Teal, Pal.Teal); // fascia
+                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.5f, 3f, 2.4f, Pal.Teal);
+                Sign(mb, l, 0.12f, g, Pal.Teal);
+                break;
+            }
+            case ServiceType.Hostel:
+            {
+                Ground(mb, all, g, Pal.Lawn);
+                var q = R(l, 0.08f, 0.12f, 0.92f, 0.62f);
+                Block(mb, q, g, 3, Pal.Brick, seed, 3.0f, null, 1.2f);
+                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.3f, 1.6f, 2.2f, Pal.Navy);
+                Ground(mb, R(l, 0.12f, 0.7f, 0.88f, 0.95f), g + 0.02f, Pal.Path);
+                Fence(mb, R(l, 0.04f, 0.66f, 0.96f, 0.98f), g, Pal.Hedge, 1.2f, false);
+                break;
+            }
+            case ServiceType.FoodBank:
+            {
+                // a church-hall style building run by volunteers
+                Ground(mb, all, g, Pal.Pave);
+                var q = R(l, 0.1f, 0.15f, 0.9f, 0.85f);
+                mb.GableHouse(q, g, 3.6f, 2.4f, Pal.Buff, Pal.Buff.Darkened(0.18f), Pal.Slate, Pal.SlateD);
+                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.5f, 1.8f, 2.4f, Pal.Mustard);
+                for (int i = 0; i < 3; i++) mb.Box(l.At(0.25f + i * 0.25f, 0.08f), Across(l), 0.5f, 0.45f, g, g + 0.8f, Pal.Mustard, Pal.Mustard); // crates
+                break;
+            }
+            case ServiceType.MagistratesCourt:
+            case ServiceType.CrownCourt:
+            {
+                bool crown = b.Service == ServiceType.CrownCourt;
+                Ground(mb, all, g, Pal.PaveD);
+                var q = R(l, 0.1f, 0.22f, 0.9f, 0.88f);
+                float top = Block(mb, q, g, crown ? 3 : 2, Pal.Stone, seed, 4.0f, null, 2.2f);
+                // steps and a portico of columns
+                mb.Prism(R(l, 0.3f, 0.12f, 0.7f, 0.22f), g, g + 0.8f, Pal.StoneD, Pal.StoneD, Pal.Stone);
+                int cols = crown ? 6 : 4;
+                for (int i = 0; i < cols; i++)
+                    mb.Box(l.At(0.32f + i * 0.36f / (cols - 1), 0.17f), Across(l), 0.35f, 0.35f, g + 0.8f, g + (crown ? 9 : 6.5f), Pal.Render, Pal.Render);
+                mb.Prism(R(l, 0.28f, 0.12f, 0.72f, 0.24f), g + (crown ? 9 : 6.5f), g + (crown ? 10.2f : 7.5f), Pal.Stone, Pal.StoneD, Pal.Stone);
+                if (crown) mb.Box(Mid(q), Across(l), 3.2f, 3.2f, top, top + 4.5f, Pal.Teal.Darkened(0.2f), Pal.Teal); // copper dome
+                break;
+            }
+            case ServiceType.Prison:
+            {
+                // high perimeter wall, cell blocks, an exercise yard and watchtowers
+                Ground(mb, all, g, Pal.Dirt);
+                var yard = R(l, 0.05f, 0.05f, 0.95f, 0.95f);
+                Ground(mb, R(l, 0.08f, 0.08f, 0.92f, 0.92f), g + 0.02f, Pal.Concrete);
+                for (int i = 0; i < 4; i++) BuildingView.Edge(mb, yard[i], yard[(i + 1) % 4], g, 6f, 0.6f, Pal.StoneD);
+                foreach (var (u0, v0, u1, v1) in new[] { (0.12f, 0.15f, 0.42f, 0.32f), (0.12f, 0.42f, 0.42f, 0.59f), (0.12f, 0.69f, 0.42f, 0.86f), (0.55f, 0.15f, 0.88f, 0.4f) })
+                    Block(mb, R(l, u0, v0, u1, v1), g, 3, Pal.Brick, seed + (uint)(u0 * 100 + v0 * 10), 3.2f, null, 0.9f);
+                Ground(mb, R(l, 0.55f, 0.5f, 0.88f, 0.86f), g + 0.04f, Pal.Asphalt);
+                foreach (var c in yard)
+                {
+                    var t = c + (Mid(yard) - c) * 0.03f;
+                    mb.Box(t, Across(l), 1.6f, 1.6f, g, g + 9, Pal.StoneD, Pal.RoofFlat);
+                    mb.Box(t, Across(l), 2.0f, 2.0f, g + 9, g + 10.5f, Pal.Glass, Pal.RoofFlat);
+                }
+                break;
+            }
+            case ServiceType.ProbationOffice:
+            {
+                Ground(mb, all, g, Pal.Pave);
+                var q = R(l, 0.1f, 0.2f, 0.9f, 0.85f);
+                Block(mb, q, g, 2, Pal.Buff, seed, 3.2f, null, 1.4f);
+                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.5f, 1.6f, 2.2f, Pal.Plum);
+                Sign(mb, l, 0.15f, g, Pal.Plum);
+                break;
+            }
+            case ServiceType.CctvCamera:
+            {
+                var p = l.At(0.5f, 0.3f);
+                mb.Box(p, Across(l), 0.12f, 0.12f, g, g + 6, Pal.Ink, Pal.Ink);
+                mb.Box(p - Back(l) * 0.4f, Across(l), 0.25f, 0.45f, g + 5.6f, g + 6.0f, Pal.White, Pal.White);
+                break;
+            }
             default:
                 Block(mb, b.Footprint, g, Math.Max(1, ServiceInfo.Get(b.Service).Floors), Pal.Concrete, seed);
                 break;

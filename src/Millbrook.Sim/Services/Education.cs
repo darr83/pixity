@@ -127,6 +127,7 @@ public sealed class Education
                 p.Log(day, p.Attainment >= 35 ? $"Passed GCSEs ({grades} good grades)" : "Left school without GCSE passes");
             }
             LeaveSchool(p);
+            p.LostJob = People.JobLoss.LeftEducation; p.DaysUnemployed = 0;
         }
         else if (p.Age == 18)
         {
@@ -143,6 +144,7 @@ public sealed class Education
                 }
             }
             LeaveSchool(p);
+            p.LostJob = People.JobLoss.LeftEducation; p.DaysUnemployed = 0;
         }
         else if (p.Age == 11 || p.Age == 4) LeaveSchool(p); // move up to the next school
     }
@@ -166,6 +168,7 @@ public sealed class Education
             var hh = _c.Pop.Households[p.Household];
             p.Activity = Activity.Home; p.Location = hh.Home;
             p.Log(day, "Graduated and came home with a degree");
+            p.LostJob = People.JobLoss.LeftEducation; p.DaysUnemployed = 0;
         }
     }
 }

@@ -5,6 +5,7 @@ using Millbrook.Nav;
 using Millbrook.People;
 using Millbrook.Roads;
 using Millbrook.Services;
+using Millbrook.Society;
 using Millbrook.Traffic;
 using Millbrook.Transport;
 using Millbrook.World;
@@ -20,6 +21,9 @@ public sealed class CitySettings
     /// <summary>Builds and fills lots instantly (for tests and the demo town).</summary>
     public bool FastGrowth;
     public bool FreeBuilding;
+    /// <summary>Headless fast-forward: journeys are timed rather than driven (no vehicles, walkers or buses),
+    /// and the clock steps 30 s at a time. Used for the 20-year soak test.</summary>
+    public bool FastForward;
 }
 
 /// <summary>
@@ -53,6 +57,15 @@ public sealed class City
     public TaxiSystem Taxis;
     public Parking Parking;
     public Travel Travel;
+    // Phase 5: economy and society
+    public Policies Policies;
+    public Freight Freight;
+    public Labour Labour;
+    public Market Market;
+    public LandValue Land;
+    public Housing Housing;
+    public Welfare Welfare;
+    public Justice Justice;
     public TerrainGenerator.Result Map;
     public string LastMessage;
     public readonly List<(double time, string text)> NewsLog = new();
@@ -90,12 +103,21 @@ public sealed class City
         Parking = new Parking(this);
         Travel = new Travel(this);
         Travel.Attach();
+        Policies = new Policies(this);
+        Freight = new Freight(this);
+        Labour = new Labour(this);
+        Market = new Market(this);
+        Land = new LandValue(this);
+        Housing = new Housing(this);
+        Welfare = new Welfare(this);
+        Justice = new Justice(this);
         Roads.SegmentSplit += Transit.OnSegmentSplit;
         Traffic.TripEnded += (trip, ok) =>
         {
             if (trip >= 0) Travel.OnCarEnded(trip, ok);
             else if (-(long)trip >= TaxiSystem.TripBase) Taxis.OnVehicleLost(-trip - TaxiSystem.TripBase);
             else if (-(long)trip >= TransitSystem.TripBase) Transit.OnVehicleLost(-trip - TransitSystem.TripBase);
+            else if (-(long)trip >= Freight.TripBase) Freight.OnVehicleEnded(-trip - Freight.TripBase, ok);
             else Services.OnVehicleEnded(-trip, ok);
         };
         Traffic.Reached += v =>
@@ -398,6 +420,15 @@ public sealed class City
                 _ => ServiceInfo.Get(b.Service).Name + ", " + street,
             };
         int no = (b.Lot % 60) * 2 + 1;
+        var firm = Market?.Of(b);
+        if (firm != null)
+            return b.Style switch
+            {
+                Style.Shops => $"{firm.Name}, {street}",
+                Style.OfficeTower => $"{(new[] { "Pennine", "Exchange", "Mill", "Victoria", "Canal" })[b.Seed % 5]} Tower ({firm.Name}), {street}",
+                Style.Offices => $"{firm.Name}, {street} House",
+                _ => $"{firm.Name}, Unit {b.Lot % 90 + 1}, {street}",
+            };
         return b.Style switch
         {
             Style.Shops => $"{(new[] { "FreshWay", "The Red Lion", "Patel's News", "Brookside Bakery", "Mill Café", "Valley Chippy", "Hair by Gemma", "Pennine Pharmacy", "Corner Hardware", "Bloom Florist" })[b.Seed % 10]}, {street}",
@@ -418,8 +449,22 @@ public sealed class City
         foreach (var b in Zones.Buildings)
             if (b.Alive && b.State != BuildState.Built) { b.State = BuildState.Built; b.Progress = 1; }
         Zones.Version++;
+        Market.Sync();
         Pop.Migrate(1, true);
         Pop.MatchJobs();
+    }
+
+    /// <summary>After a town is built at once: land values, then everyone's home costs from them.</summary>
+    public void Settle()
+    {
+        Market.Sync();
+        Land.Recalculate();
+        Pop._settling = true;
+        foreach (var hh in Pop.Households)
+            if (hh.Alive && hh.Home >= 0 && !hh.Homeless) Housing.SetUpTenure(hh, Zones.Buildings[hh.Home], true);
+        Pop._settling = false;
+        foreach (var x in Market.All) { var b = Zones.Buildings[x.Building]; x.Cash = MathF.Max(x.Cash, 0); }
+        foreach (var p in Pop.Persons) if (p.Alive && p.Job >= 0) p.Wage = Labour.WageFor(p, Zones.Buildings[p.Job]);
     }
 
     void DailyGrowth()
@@ -443,59 +488,123 @@ public sealed class City
             else if (b.State == BuildState.Planned && starts < 60)
             {
                 double want = b.Homes > 0 ? Demand : 0.25 + Math.Min(0.6, Pop.Count / 4000.0);
+                want *= Math.Clamp(Zones.Buildings[b.Id].LandValue, 0.5, 1.5);
+                if (b.Homes > 0 && b.Tenure == Tenure.Private && Policies.On(PolicyId.RentControls)) want *= 0.6;
                 if (Rng.Chance(want * 0.6)) { b.State = BuildState.Building; b.Progress = 0; starts++; Zones.Version++; }
             }
         }
         Pop.Migrate(Demand * 0.5, false);
-        Pop.MatchJobs();
     }
 
     // ---------------------------------------------------------------- time
 
     public void Tick()
     {
-        Clock.Seconds += Dt;
-        Traffic.Step(Dt);
-        Pop.ProcessEvents(Clock.Seconds);
-        Travel.Process(Clock.Seconds);
-        Transit.Tick(Clock.Seconds);
+        bool fast = Settings.FastForward;
+        Clock.Seconds += fast ? FastDt : Dt;
+        if (!fast) Traffic.Step(Dt);
+        if (Prof.On) { Prof.Time("events", () => { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }); }
+        else { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }
+        if (!fast) Transit.Tick(Clock.Seconds);
         Services.Process(Clock.Seconds);
+        Freight.Process(Clock.Seconds);
 
         int minute = Clock.Minute;
         if (minute == _lastMinute) return;
         _lastMinute = minute;
-        Transit.Minute();
+        if (!fast) Transit.Minute();
         int hour = Clock.HourOfDay;
         if (hour != _lastHour)
         {
             _lastHour = hour;
-            Utilities.Hourly(hour);
-            Taxis.Refresh();
-            if (hour == 2) Pop.MatchJobs();
-            if (hour == 4) DailyGrowth();
+            Prof.Time("Utilities.Hourly", () => Utilities.Hourly(hour));
+            if (!fast) Taxis.Refresh();
+            if (hour == 2) Prof.Time("Labour.Match", () => Labour.Match());
+            if (hour == 4) Prof.Time("DailyGrowth", DailyGrowth);
+            if (hour == 6) Prof.Time("Market.Daily", () => Market.Daily(Clock.Day));
+            if (hour >= 6 && hour <= 19) Freight.Dispatch();
         }
         int day = Clock.Day;
         if (day != _lastDay)
         {
             _lastDay = day;
-            Pop.NewDay(day);
-            Transit.NewDay(); Taxis.NewDay(); Travel.NewDay();
+            Prof.Time("Pop.NewDay", () => Pop.NewDay(day));
+            Transit.NewDay(); Taxis.NewDay(); Travel.NewDay(); Freight.NewDay();
             Parking.OnStreetToday = 0;
-            Education.Returns(day);
-            Life.Daily(day);
-            Education.Daily(day);
-            Health.Daily(day);
-            Emergency.Daily(day);
-            Utilities.Daily(day);
-            Pop.PlanDay(day, Clock.Seconds);
+            Prof.Time("Education.Returns", () => Education.Returns(day));
+            Prof.Time("Life.Daily", () => Life.Daily(day));
+            Prof.Time("Education.Daily", () => Education.Daily(day));
+            Prof.Time("Health.Daily", () => Health.Daily(day));
+            Prof.Time("Emergency.Daily", () => Emergency.Daily(day));
+            Prof.Time("Justice.Daily", () => Justice.Daily(day));
+            Prof.Time("Welfare.Daily", () => Welfare.Daily(day));
+            Prof.Time("Utilities.Daily", () => Utilities.Daily(day));
+            Prof.Time("Pop.PlanDay", () => Pop.PlanDay(day, Clock.Seconds));
             Council.FundsByDay.Add((day, Council.Funds));
-            if (day % 30 == 0)
-            {
-                Transit.Month();
-                Council.CollectMonth(Zones, Roads.TotalLength(), Pop.Count, Services.MonthlyUpkeep(), Taxis.Licensed);
-                Transit.MonthReset();
-                Pop.MonthlyMoveOuts();
-            }
+            if (Council.FundsByDay.Count > 800) Council.FundsByDay.RemoveRange(0, Council.FundsByDay.Count - 800);
+            if (day % 30 == 0) Prof.Time("MonthEnd", () => MonthEnd(day));
+        }
+    }
+
+    public const float FastDt = 30f;
+
+    /// <summary>Month end: businesses do their accounts, the labour and housing markets move, households
+    /// balance their books, then the council collects and pays.</summary>
+    void MonthEnd(int day)
+    {
+        Transit.Month();
+        Prof.Time("m.Market", () => Market.Monthly(day));
+        Prof.Time("m.Labour", () => Labour.Monthly(day));
+        Prof.Time("m.Welfare", () => Welfare.Monthly(day));
+        Prof.Time("m.Housing", () => Housing.Monthly(day));
+        Prof.Time("m.Land", Land.Recalculate);
+        Prof.Time("m.Justice", () => Justice.Monthly(day));
+        double policy = Policies.Monthly();
+        var w = Welfare;
+        var inputs = new Council.Inputs
+        {
+            CouncilTax = w.CouncilTaxPaid, CtReduction = w.CtReduction, BusinessRates = Market.RatesMonth,
+            Benefits = w.BenefitSpend,
+            WelfareGrant = (w.PaidJobseeker + w.PaidHousing + w.PaidSickness) * 0.75 + w.PaidChild * 0.5,
+            PolicyCosts = Policies.LastMonthCost, PolicyIncome = Policies.LastMonthIncome,
+        };
+        Council.CollectMonth(Zones, Roads.TotalLength(), Pop.Count, Services.MonthlyUpkeep(), Taxis.Licensed, inputs);
+        Transit.MonthReset();
+        Pop.MonthlyMoveOuts();
+        UpdateApproval(day);
+        Prof.Time("m.Recycle", () => Pop.RecycleSlots(day));
+        DeathCare.Records.RemoveAll(r => r.Stage == DeathStage.Done && day - r.Day > 365);
+        Emergency.Log.RemoveAll(i => i.Done && Clock.Seconds - i.Time > 86400 * 30);
+    }
+
+    public double UnemploymentRate
+    {
+        get
+        {
+            int u = Pop.Unemployed, e = Pop.Employed;
+            return u + e > 0 ? u / (double)(u + e) : 0;
+        }
+    }
+
+    void UpdateApproval(int day)
+    {
+        double services = 70;
+        services -= Math.Max(0, UnemploymentRate - 0.04) * 250;
+        services -= (Housing.RoughSleepers + Housing.InHostels * 0.3) / Math.Max(1, Pop.Count / 1000.0) * 4;
+        services += (Justice.Confidence - 50) * 0.3;
+        services -= Math.Max(0, Council.TaxRate - 1) * 40;
+        if (Council.Funds < 0) services -= 15;
+        services -= Math.Min(15, Health.AvgGpWaitDays * 1.5);
+        double target = Math.Clamp(0.55 * Life.AvgHappiness + 0.45 * Math.Clamp(services, 0, 100), 0, 100);
+        Council.Approval = Council.Approval * 0.6 + target * 0.4;
+        // local elections every four years
+        if (day > 0 && day % 1440 == 0)
+        {
+            Council.LastElectionDay = day;
+            Council.LastElection = Council.Approval >= 50 ? $"Re-elected with a {(Council.Approval >= 60 ? "big" : "small")} majority ({Council.Approval:F0}% approval)"
+                                 : Council.Approval >= 40 ? $"Held on as a minority council ({Council.Approval:F0}% approval)"
+                                 : $"Lost control of the council ({Council.Approval:F0}% approval) — in sandbox you carry on, but voters are unhappy";
+            News("Local elections: " + Council.LastElection);
         }
     }
 
@@ -509,10 +618,28 @@ public sealed class City
     /// <summary>Plans the rest of today; call once after a town is set up.</summary>
     public void StartDay()
     {
+        Market.Sync();
+        if (Land.Version == 0) Land.Recalculate();
+        if (Clock.HourOfDay >= 6 && Clock.HourOfDay < 18) { Market.Daily(Clock.Day); Freight.Dispatch(); }
         Taxis.Refresh();
         Utilities.Hourly(Clock.HourOfDay);
         Education.Daily(Clock.Day);
         Health.Daily(Clock.Day);
         Pop.PlanDay(Clock.Day, Clock.Seconds);
+    }
+}
+
+/// <summary>Optional timing of the big daily and monthly systems (for the soak test report).</summary>
+public static class Prof
+{
+    public static bool On;
+    public static readonly Dictionary<string, double> Ms = new();
+    static readonly System.Diagnostics.Stopwatch _sw = System.Diagnostics.Stopwatch.StartNew();
+    public static void Time(string name, Action a)
+    {
+        if (!On) { a(); return; }
+        double t0 = _sw.Elapsed.TotalMilliseconds;
+        a();
+        Ms[name] = Ms.GetValueOrDefault(name) + _sw.Elapsed.TotalMilliseconds - t0;
     }
 }

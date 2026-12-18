@@ -127,4 +127,63 @@ if (args.Length > 0 && args[0] == "zone-debug")
     foreach (var r in plan.NewRoads) Console.WriteLine($"  road {r.a} -> {r.b}");
     return 0;
 }
+if (args.Length > 0 && args[0] == "economy-report")
+{
+    // economy-report <months> [city] [real]  — fast-forward unless 'real'
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    bool big = args.Contains("city"), real = args.Contains("real");
+    Millbrook.Prof.On = args.Contains("prof");
+    var c = new Millbrook.City(new Millbrook.CitySettings { FastGrowth = true });
+    Millbrook.DemoTown.Build(c, new Millbrook.DemoTown.Options { City = big });
+    c.Settings.FastGrowth = false;
+    c.Settings.FastForward = !real;
+    c.StartDay();
+    Console.WriteLine($"built in {sw.Elapsed.TotalSeconds:F1}s");
+    Console.WriteLine(EconomyReport.Line(c));
+    int months = args.Length > 1 ? int.Parse(args[1]) : 12;
+    for (int m = 0; m < months; m++)
+    {
+        var t0 = sw.Elapsed.TotalSeconds;
+        int target = (c.Clock.Day / 30 + 1) * 30 + 1;
+        c.RunFor(Millbrook.Core.GameClock.At(target, 0.5) - c.Clock.Seconds);
+        Console.WriteLine(EconomyReport.Line(c) + $" | {sw.Elapsed.TotalSeconds - t0:F1}s");
+        if (m % 6 == 5 || m == months - 1) { Console.WriteLine(EconomyReport.Budget(c)); Console.Write(EconomyReport.Detail(c)); }
+    }
+    Console.WriteLine($"{sw.Elapsed.TotalSeconds:F0}s total");
+    if (Millbrook.Prof.On) foreach (var kv in Millbrook.Prof.Ms.OrderByDescending(k => k.Value)) Console.WriteLine($"  {kv.Key,-20} {kv.Value / 1000:F1}s");
+    return 0;
+}
+if (args.Length > 0 && args[0] == "day-traffic")
+{
+    var c = Millbrook.Tests.EconomyTests.Town(real: true);
+    int day = int.Parse(args[1]);
+    c.RunFor(Millbrook.Core.GameClock.At(day, 5.5) - c.Clock.Seconds);
+    for (double h = 5.5; h <= 9.5; h += 0.5)
+    {
+        c.RunFor(Millbrook.Core.GameClock.At(day, h) - c.Clock.Seconds);
+        var t = c.Pop.Today;
+        Console.WriteLine($"{c.Clock.Format()} vehicles {c.Traffic.Active} walkers {c.Travel.Peds.Active} | work expected {t.WorkExpected} arrived {t.WorkArrived} departures {t.Departures} car {t.CarTrips} walk {t.WalkTrips}");
+    }
+    return 0;
+}
+if (args.Length > 0 && args[0] == "mem-probe") { Millbrook.Tests.MemProbe.Run(); return 0; }
+if (args.Length > 0 && args[0] == "mem-test")
+{
+    var c = Millbrook.Tests.EconomyTests.Town();
+    c.RunFor(400 * 86400);
+    long a = GC.GetTotalMemory(true);
+    var ms = new MemoryStream(); Millbrook.Save.SaveGame.Save(c, ms); long size = ms.Length; ms.Position = 0;
+    var bytes = ms.ToArray(); ms = null; c = null;
+    GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+    long a2 = GC.GetTotalMemory(true);
+    var d = Millbrook.Save.SaveGame.Load(new MemoryStream(bytes));
+    long b = GC.GetTotalMemory(true);
+    var d2 = Millbrook.Save.SaveGame.Load(new MemoryStream(bytes));
+    long b2 = GC.GetTotalMemory(true);
+    Console.WriteLine($"after dropping the original {a2 / 1e6:F0} MB; one loaded city {(b - a2) / 1e6:F0} MB; a second {(b2 - b) / 1e6:F0} MB");
+    GC.KeepAlive(d2);
+    Console.WriteLine($"before {a / 1e6:F0} MB, after load {b / 1e6:F0} MB, save {size / 1e6:F1} MB; life lines {d.Pop.Persons.Sum(p => p.Life?.Count ?? 0):N0}");
+    GC.KeepAlive(d);
+    return 0;
+}
 return TestRunner.Run(args);

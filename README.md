@@ -1,13 +1,13 @@
-# Millbrook – Phases 1 to 4
+# Millbrook – Phases 1 to 5
 
 A free-form pixel city builder for **Godot 4.8 .NET** (C#, .NET 10).
-This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people), Phase 3 (life and services) and Phase 4 (getting around).
+This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people), Phase 3 (life and services), Phase 4 (getting around) and Phase 5 (economy and society).
 
 ## Opening it
 
 1. Install the **.NET 10 SDK** (Godot 4.8 .NET requires it).
 2. Open **Godot 4.8 .NET**, choose *Import*, and pick `game/project.godot`.
-3. Press **Build** (the hammer), then **Run**. The demo town loads with about 10,000 people starting their Monday. **New city** in the top bar builds the 54,000-person city used for the Phase 4 gate.
+3. Press **Build** (the hammer), then **Run**. The demo town loads with about 10,000 people starting their Monday. **New city** in the top bar builds the 54,000-person city used for the Phase 4 and 5 gates.
 
 Keep the whole folder together: the game project references the simulation library in `src/`.
 
@@ -25,10 +25,10 @@ Keep the whole folder together: the game project references the simulation libra
 | Roads | `1`–`5` road type, `C` straight/curved, `Shift` snaps to 15°, right-click stops |
 | Roundabout | `[` `]` or Ctrl+wheel to resize |
 | Zoning | Click points, double-click or `Enter` to confirm, `Backspace` undo point |
-| Services | `Tab` changes group, `1`–`9` or Ctrl+wheel picks the building, click beside a road to build |
-| Budget | `M` opens the council budget (tax rate, service budgets, last month's accounts) |
-| Overlays | Buttons at the bottom right: power, water, bins, health, schools, happiness, police, fire cover, bus & tram coverage, parking |
-| Inspect | Click a car, bus, tram, cab, walker, stop or building; double-click or `F` follows a vehicle or walker |
+| Services | `Tab` changes group (education, health, emergency, death care, utilities, transport, welfare, justice), `1`–`9` or Ctrl+wheel picks the building, click beside a road to build |
+| Council | **Council** in the top bar (or `M`): Budget (tax, service budgets, accounts, borrowing), Economy (jobs, wages, businesses), Housing, Welfare (benefit levels, strict/generous rules), Justice (case log) and Policies |
+| Overlays | Buttons at the bottom right: power, water, bins, health, schools, happiness, police, fire cover, bus & tram coverage, parking, land value, crime, jobs, money |
+| Inspect | Click a car, bus, tram, cab, van, lorry, walker, stop or building (shops and firms show their accounts); double-click or `F` follows a vehicle or walker |
 | Save / load | `F5` / `F9` (saved to Godot's user folder) |
 | Look | `P` toggles the palette snap, `F2` changes pixel size (2×, 3×, 4×) |
 
@@ -69,6 +69,19 @@ Keep the whole folder together: the game project references the simulation libra
 - **Money**: fares and parking charges come in as they're paid; pensioners travel free (the council pays the operator); vehicle leases and running costs go out. Taxi firms pay a licence fee per cab.
 - **City (50k)**: tower-block estates on the north bank and to the south, an office quarter across the river, a second bridge, more services, three more bus lines and the tram extended over the river.
 
+**Phase 5 – economy and society**
+- **Businesses**: every shop, office, factory and warehouse is a named business (22 kinds: newsagents, bakeries, cafés, pubs, takeaways, salons, accountants, software firms, call centres, food factories, textile mills, distribution centres…) with staff, stock, cash, prices and a reputation. Customers choose shops by distance, price and reputation; pubs and takeaways get evening trade. Each month a business pays wages, rent, business rates and energy; one that keeps losing money cuts staff, then closes, and the empty unit is later re-let to someone new.
+- **Supply chain**: factories make goods and export the surplus; warehouses stock up from factories; shops are restocked by delivery van or lorry from the nearest warehouse or factory, or (dearer) from importers outside. Every delivery, import and export is a real van or lorry in traffic, to and from the roads leaving the map.
+- **Labour market**: a job board of vacancies; job seekers apply to nearby posts that fit their qualifications and employers pick (a criminal record, a long gap or poor health counts against you; Job Centre claimants search more often). Wages for eight occupations follow shortages and surpluses; experience and promotions raise pay; people are dismissed, contracts end, firms make redundancies. Commuters fill posts from outside the city, and the long-term unemployed may find work beyond it.
+- **Land value** per 64 m square from jobs within reach, schools, GPs, police cover, public transport, water and views, minus industry, noise, pollution and crime. It sets house prices, rents, council tax bands A–H, business rents and how soon empty lots get built on.
+- **Housing market**: owners, mortgages, private renters and council tenants. Rents and prices rise when homes are scarce and follow incomes. Households move when their home is too small, too dear or too far from work; grown-up children move out when they can afford to; overcrowded families with nowhere to go may leave.
+- **Household money**: each month income (pay, pensions, benefits) against rent or mortgage, council tax, food, energy and transport. Shortfalls use savings, then become debt; months of arrears lead to eviction, then a hostel place or sleeping rough, and the social housing waiting list (homeless families first; council tenants evicted for arrears wait a year).
+- **Welfare** (fictional benefits): jobseeker's allowance, housing support, child support, sickness support, council tax reduction; benefit levels and strict/generous rules are yours to set, and central government pays back most of the cost. **Job Centres** (sign people on, faster matching, retraining courses), **hostels** and **food banks** (run by charities only while the council pays grants).
+- **Crime and justice** (detailed, never graphic): burglary, theft, shoplifting, assault, vandalism and vehicle crime, each with a place, time, victim, value and a suspect with motive (debt, no job, no home, unhappiness, a record). Police respond to the serious ones; detectives work a caseload helped by CCTV, witnesses and a quick response. Charged cases go to the **magistrates'** or **crown court** (daily capacity, backlogs, collapsed cases); sentences are fines, community service (which tidies the streets), probation or **prison**. A record makes work harder to find; probation and the rehabilitation scheme cut reoffending. Victims' happiness drops and some move away. Every case is in a sortable case log and in the people's life stories.
+- **Policies** (cards with a monthly cost): living wage, free school meals, rent controls, late-night licensing, adult retraining, rehabilitation, victim support, neighbourhood policing, small business rate relief and food bank grants. **Borrowing** (10-year loans), a monthly **approval rating** and local elections every four years (in sandbox, losing is a warning).
+- **Fast-forward** mode for headless runs: journeys are timed rather than driven, so 20 years of the 54,000-person city take about 18 minutes. Slots of people who left long ago are reused, so memory doesn't grow.
+- The demo town gains a Job Centre, hostel, food bank, magistrates' court, probation office, CCTV and a distribution park; the city adds a business park, crown court and prison.
+
 ## Tests
 
 Run from the repo root (no NuGet packages needed):
@@ -78,6 +91,7 @@ dotnet run -c Release --project tests/Millbrook.Tests            # fast tests
 dotnet run -c Release --project tests/Millbrook.Tests -- --slow  # plus the phase gates
 dotnet run -c Release --project tests/Millbrook.Tests -- services-report 60   # day-by-day services report
 dotnet run -c Release --project tests/Millbrook.Tests -- transport-report 1 city quiet   # hour-by-hour travel in the 50k city
+dotnet run -c Release --project tests/Millbrook.Tests -- economy-report 240 city          # month-by-month economy, fast-forward (add 'real' to drive every trip)
 ```
 
 Results from this build:
@@ -88,6 +102,7 @@ Results from this build:
 | Phase 2: 10,000 sims commute and the town grows | 10,326 people; on day 2, 7,101 of 7,101 workers reached work, 52 late, 0.2% of car trips failed |
 | Phase 3: a sim is born, schooled, employed, treated and buried | Born at Millbrook General Hospital → primary school → GCSEs → A-levels → office job → GP → hospital → treated → cremated (the test fast-forwards birthdays) |
 | Phase 4: 50,000 sims through the rush hour | 54,194 people; 05:30–10:00 averages 0.07 ms of simulation per tick (p99 0.3 ms), so even at ×240 the simulation takes about 0.6 ms of a 16.7 ms frame. All 25,333 workers got to work, 5% late, 8 car trips failed; 4,190 bus and tram boardings, 41 riders gave up waiting |
+| Phase 5: a 20-year headless run stays stable | The 54,197-person city ran 20 game years in fast-forward (19 min), with a save and load at year 10. Each year every reading stayed in range: population 56k–68k (it levels off at about 68k), unemployment 14% falling to 7%, 95–99% of businesses trading (271 closures, 263 re-lets), 23–350 people homeless, crime 32–44 per 1,000 a year with 12–13% solved, happiness 59–60, approval 46–57, wages and rents within bounds. Memory 48 → 57 MB over years 2–9 and 60 → 70 MB over years 11–20 (about 1 KB per resident), with 16,126 person slots reused |
 | Phase 3: the town's services keep up for 120 days (with a save and load halfway) | 100% school and work attendance, GP waits under half a day, fire 3.4 / police 3.9 / ambulance 3.8 min average response, all funerals kept up, power and water everywhere, council in surplus |
 
 **Frame rate.** The 60 fps half of the gate needs a real graphics card, so there is a benchmark that builds the 50k city, runs it to the rush hour and measures every frame at ×10 and ×60:
@@ -115,8 +130,12 @@ game/                 Godot project: scripts/Render, scripts/Tools, scripts/Ui, 
 ## Known limits (planned for later phases)
 
 - Ageing runs in real time, so a lifetime takes many game years; the life-journey test skips ahead by changing birthdays.
-- The demo town's budget runs a healthy surplus; balancing for a harder challenge comes with later phases (the plan keeps the game sandbox-only).
-- Saves from Phase 2 still load (version 1); they start with no service buildings.
+- The council runs a large surplus if you don't spend it (the 54k city builds up over £1bn in 20 untouched years); balancing is part of Phase 6.
+- Saves from Phase 2 still load (version 1); they start with no service buildings. Phase 4 saves (version 3) load with a fresh economy: businesses, tenures and land values are set up on loading.
+- Commuters into the city and residents working outside it are counted, not driven. Factories' raw materials are bought from outside without lorries. There is one kind of goods (crates).
+- Business rent goes to landlords outside the city; the state pension is paid by central government. Losing an election is a warning only (sandbox).
+- Fast-forward (used by the 20-year test) times journeys instead of driving them; it isn't offered in the game yet.
+- Community service tidies the streets (less litter) but the work parties aren't drawn yet.
 - The railway comes after version 1, as planned. No bus lanes, park and ride or bus stations yet.
 - Walkers don't bump into each other and don't wait at crossings.
 - Anyone mid-journey when you save (including bus and tram riders) arrives instantly on load; buses and trams start again from their depots.

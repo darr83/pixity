@@ -12,8 +12,8 @@ public partial class TrafficView : Node3D
 {
     City _city;
     MultiMeshInstance3D _moving, _parked, _lights, _beacons;
-    readonly MultiMeshInstance3D[] _special = new MultiMeshInstance3D[11];
-    static readonly float[] RoofH = { 1.5f, 3.3f, 1.6f, 3.0f, 1.5f, 3.4f, 3.2f, 4.4f, 3.6f, 1.7f, 1.6f };
+    readonly MultiMeshInstance3D[] _special = new MultiMeshInstance3D[13];
+    static readonly float[] RoofH = { 1.5f, 3.3f, 1.6f, 3.0f, 1.5f, 3.4f, 3.2f, 4.4f, 3.6f, 1.7f, 1.6f, 2.5f, 3.9f };
     double _t;
     double _parkTimer;
     public ShaderMaterial Mat;
@@ -26,7 +26,7 @@ public partial class TrafficView : Node3D
         _moving = Make(CarMesh());
         _parked = Make(CarMesh());
         _lights = Make(LightMesh());
-        for (int k = 1; k <= 10; k++) _special[k] = Make(k >= 6 ? TransportMesh(k) : SpecialMesh(k));
+        for (int k = 1; k <= 12; k++) _special[k] = Make(k >= 6 ? TransportMesh(k) : SpecialMesh(k));
         _beacons = Make(BeaconMesh());
     }
 
@@ -49,7 +49,7 @@ public partial class TrafficView : Node3D
         int n = 0;
         foreach (var v in tr.Vehicles) if (v.Alive) n++;
         if (mm.InstanceCount < n || mm.InstanceCount > n * 2 + 64) mm.InstanceCount = Mathf.Max(64, n + n / 2);
-        var counts = new int[11]; int beacons = 0;
+        var counts = new int[13]; int beacons = 0;
         var bm = _beacons.Multimesh;
         int i = 0;
         bool flash = (int)(_t * 5) % 2 == 0;
@@ -65,14 +65,14 @@ public partial class TrafficView : Node3D
                 i++;
                 continue;
             }
-            int k = Math.Min((int)v.Kind, 10);
+            int k = Math.Min((int)v.Kind, 12);
             var sm = _special[k].Multimesh;
             if (sm.InstanceCount <= counts[k] + 1) sm.InstanceCount = counts[k] + 16;
             var col = k switch
             {
                 >= 6 and <= 8 => Pal.Lines[v.Color % Pal.Lines.Length],
                 9 => new Color(0.12f, 0.12f, 0.14f),
-                10 => Pal.Cars[v.Color % Pal.Cars.Length],
+                10 or 11 or 12 => Pal.Cars[v.Color % Pal.Cars.Length],
                 _ => Colors.White,
             };
             sm.SetInstanceTransform(counts[k], xf);
@@ -98,7 +98,7 @@ public partial class TrafficView : Node3D
             }
         }
         mm.VisibleInstanceCount = i;
-        for (int k = 1; k <= 10; k++) _special[k].Multimesh.VisibleInstanceCount = counts[k];
+        for (int k = 1; k <= 12; k++) _special[k].Multimesh.VisibleInstanceCount = counts[k];
         bm.VisibleInstanceCount = beacons;
 
         _parkTimer -= delta;
@@ -290,6 +290,22 @@ public partial class TrafficView : Node3D
                 mb.Box(new SV2(-2.6f, 0), x, 1.4f, 0.82f, 1.05f, 1.75f, glass, tint);
                 mb.Box(new SV2(-2.2f, 0), x, 0.2f, 0.25f, 1.75f, 1.95f, F(Pal.Lit), F(Pal.Lit)); // TAXI light
                 foreach (var w in new[] { -0.8f, -3.8f }) mb.Box(new SV2(w, 0), x, 0.25f, 0.92f, 0.0f, 0.35f, dark, dark);
+                break;
+            case VehicleKind.Van:
+                // delivery van: white body, coloured stripe and cab
+                mb.Box(new SV2(-3.1f, 0), x, 3.1f, 1.0f, 0.3f, 2.4f, F(Pal.White), F(Pal.White));
+                mb.Box(new SV2(-3.1f, 0), x, 3.12f, 1.02f, 1.0f, 1.3f, tint, tint);
+                mb.Box(new SV2(-0.55f, 0), x, 0.5f, 0.98f, 0.3f, 1.4f, tint, tint);
+                mb.Box(new SV2(-0.3f, 0), x, 0.25f, 0.92f, 1.4f, 2.2f, glass, F(Pal.White));
+                foreach (var w in new[] { -1.0f, -5.0f }) mb.Box(new SV2(w, 0), x, 0.3f, 1.02f, 0.0f, 0.4f, dark, dark);
+                break;
+            case VehicleKind.Lorry:
+                // articulated lorry: coloured cab, grey box trailer with a coloured band
+                mb.Box(new SV2(-1.2f, 0), x, 1.2f, 1.25f, 0.4f, 3.1f, tint, tint);
+                mb.Box(new SV2(-0.15f, 0), x, 0.2f, 1.18f, 1.7f, 2.7f, glass, glass);
+                mb.Box(new SV2(-7.9f, 0), x, 5.6f, 1.3f, 0.9f, 3.9f, F(Pal.Stone), F(Pal.Stone));
+                mb.Box(new SV2(-7.9f, 0), x, 5.62f, 1.32f, 2.9f, 3.3f, tint, tint);
+                foreach (var w in new[] { -1.0f, -11.0f, -12.4f }) mb.Box(new SV2(w, 0), x, 0.4f, 1.3f, 0.0f, 0.55f, dark, dark);
                 break;
             default: // minicab: an ordinary car with a roof sign
                 mb.Box(new SV2(-2.2f, 0), x, 2.15f, 0.85f, 0.25f, 0.95f, tint, tint);

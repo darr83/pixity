@@ -13,6 +13,7 @@ namespace MillbrookGame.Ui;
 /// <summary>Top bar, tool rail, tool options, inspector and messages.</summary>
 public partial class Hud : Control
 {
+    public int CouncilTab;
     Main _game;
     Label _date, _pop, _funds, _jobs, _happy, _cursor, _toast, _hint, _legend;
     Control _demandR, _demandC, _demandI;
@@ -58,7 +59,7 @@ public partial class Hud : Control
         var bars = new HBoxContainer { CustomMinimumSize = new Vector2(60, 22) }; dem.AddChild(bars);
         _demandR = DemandBar(bars, UiKit.Mint); _demandC = DemandBar(bars, UiKit.Blue); _demandI = DemandBar(bars, UiKit.Amber);
         UiKit.Button(bar, "Lines", () => { if (_linesPanel.Visible) _linesPanel.Visible = false; else OpenLines(-1); }, false, 0);
-        UiKit.Button(bar, "Budget", ToggleBudget, false, 0);
+        UiKit.Button(bar, "Council", ToggleBudget, false, 0);
         UiKit.Button(bar, "Save", () => _game.SaveGame(), false, 0);
         UiKit.Button(bar, "Load", () => _game.LoadGame(), false, 0);
         UiKit.Button(bar, "New town", () => _game.NewCity(true), false, 0);
@@ -89,10 +90,12 @@ public partial class Hud : Control
 
         // budget panel (toggled)
         _budgetPanel = new PanelContainer { Visible = false };
-        _budgetPanel.AnchorLeft = 0.5f; _budgetPanel.AnchorRight = 0.5f; _budgetPanel.OffsetLeft = -260; _budgetPanel.OffsetRight = 260; _budgetPanel.OffsetTop = 72;
+        _budgetPanel.AnchorLeft = 0.5f; _budgetPanel.AnchorRight = 0.5f; _budgetPanel.OffsetLeft = -340; _budgetPanel.OffsetRight = 340; _budgetPanel.OffsetTop = 72;
         AddChild(_budgetPanel);
-        _budget = new VBoxContainer { CustomMinimumSize = new Vector2(500, 0) }; _budget.AddThemeConstantOverride("separation", 6);
-        _budgetPanel.AddChild(_budget);
+        var bscroll = new ScrollContainer { CustomMinimumSize = new Vector2(680, 640), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        _budgetPanel.AddChild(bscroll);
+        _budget = new VBoxContainer { CustomMinimumSize = new Vector2(660, 0) }; _budget.AddThemeConstantOverride("separation", 6);
+        bscroll.AddChild(_budget);
 
         // lines and timetables (toggled)
         _linesPanel = new PanelContainer { Visible = false };
@@ -167,14 +170,23 @@ public partial class Hud : Control
         if (_budgetPanel.Visible) RebuildBudget();
     }
 
+    public void OpenCouncil(int tab) { CouncilTab = tab; _budgetPanel.Visible = true; _linesPanel.Visible = false; RebuildBudget(); }
+
+    double _councilTimer;
+
     void RebuildBudget()
     {
         foreach (var ch in _budget.GetChildren()) ch.QueueFree();
         var c = _game.City; var co = c.Council;
         var head = new HBoxContainer(); _budget.AddChild(head);
-        UiKit.Title(head, "Council budget");
+        UiKit.Title(head, "Council");
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
+        UiKit.Small(head, $"Approval {co.Approval:F0}%   ");
         UiKit.Button(head, "Close", ToggleBudget, false, 0);
+        var tabs = new HBoxContainer(); _budget.AddChild(tabs);
+        string[] names = { "Budget", "Economy", "Housing", "Welfare", "Justice", "Policies" };
+        for (int i = 0; i < names.Length; i++) { int k = i; UiKit.Button(tabs, names[i], () => { CouncilTab = k; RebuildBudget(); }, CouncilTab == i, 0); }
+        if (CouncilTab != 0) { CouncilPage(CouncilTab); return; }
 
         Slider("Council tax", co.TaxRate, v => co.TaxRate = v, 0.5, 1.5, 0.05,
                $"Band D £{1950 * co.TaxRate:N0}/yr · higher tax brings money in but makes people less happy");
@@ -202,10 +214,20 @@ public partial class Hud : Control
         Row("Utility bills", m.UtilityBills, "Paupers' funerals", m.Funerals);
         Row("Bus and tram fares", m.Fares, "Bus and tram running", m.FleetCosts);
         Row("Parking charges", m.ParkingFees, "Bus passes (pensioners)", m.Concessions);
-        Row("Taxi licences", m.TaxiLicences, "", 0);
+        Row("Taxi licences", m.TaxiLicences, "Benefits", m.Benefits);
+        Row("Welfare grant", m.WelfareGrant, "Policies", m.PolicyCosts);
+        Row("Late licences", m.PolicyIncome, "Loan repayments", m.LoanRepayments);
         Row("Lot sales", m.LotSales, "", 0);
+        Row("Borrowed", m.LoanIn, "", 0);
         UiKit.Label(_budget, $"Balance {(m.Income - m.Spending >= 0 ? "+" : "-")}£{Math.Abs(m.Income - m.Spending):N0}   ·   funds £{co.Funds:N0}", 15,
                     m.Income >= m.Spending ? UiKit.Mint : UiKit.Red);
+        if (m.CtReduction > 0) UiKit.Small(_budget, $"Council tax reduction for low-income households: £{m.CtReduction:N0} · unpaid council tax £{c.Welfare.CouncilTaxUnpaid:N0}");
+        var loans = new HBoxContainer(); _budget.AddChild(loans);
+        UiKit.Label(loans, "BORROWING", 12, UiKit.Amber);
+        UiKit.Button(loans, "Borrow £1m", () => { co.TakeLoan(1_000_000); RebuildBudget(); }, false, 0);
+        UiKit.Button(loans, "Borrow £5m", () => { co.TakeLoan(5_000_000); RebuildBudget(); }, false, 0);
+        UiKit.Small(_budget, co.Loans.Count == 0 ? $"No loans. Loans run 10 years at {Millbrook.Economy.Council.LoanRate:P1}." :
+            $"{co.Loans.Count} loans · £{co.Loans.Sum(l => l.Payment):N0}/month · £{co.LoanBalance:N0} still to repay");
     }
 
     void Slider(string name, double value, Action<double> set, double min, double max, double step, string note)
@@ -275,6 +297,8 @@ public partial class Hud : Control
             int jobs = c.Zones.Buildings.Where(b => b.Alive && b.State == BuildState.Built).Sum(b => b.Jobs);
             _jobs.Text = $"{c.Pop.Employed:N0} / {jobs:N0}";
         }
+        _councilTimer -= delta;
+        if (_budgetPanel.Visible && _councilTimer <= 0 && CouncilTab is 1 or 2 or 3) { _councilTimer = 5; RebuildBudget(); }
         _linesTimer -= delta;
         if (_linesPanel.Visible && _linesTimer <= 0) { _linesTimer = 2; RebuildLines(); }
         _funds.Text = $"£{c.Council.Funds:N0}";
@@ -301,6 +325,19 @@ public partial class Hud : Control
 
         _infoTimer -= delta;
         if (_infoTimer <= 0) { _infoTimer = 0.25; UpdateInfo(); }
+        Wrap(_info, 310);
+        if (_budgetPanel.Visible) Wrap(_budget, 650);
+    }
+
+    /// <summary>Long lines in the side panels wrap instead of running off the edge.</summary>
+    static void Wrap(Container box, float width)
+    {
+        foreach (var ch in box.GetChildren())
+            if (ch is Label l && l.AutowrapMode == TextServer.AutowrapMode.Off)
+            {
+                l.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                l.CustomMinimumSize = new Vector2(width, 0);
+            }
     }
 
     static void Set(Control bar, float v) { float h = 4 + 18 * Mathf.Clamp(v, 0, 1); bar.Size = new Vector2(14, h); bar.Position = new Vector2(0, 22 - h); }
@@ -326,6 +363,7 @@ public partial class Hud : Control
             var v = c.Traffic.Vehicles[insp.Vehicle];
             if (v.Alive && c.Transit.VehicleOf(v.Id) is { } tv) { TransitVehicleCard(v, tv); return; }
             if (v.Alive && c.Taxis.CabOf(v.Id) is { } cab) { CabCard(v, cab); return; }
+            if (v.Alive && c.Freight.OfVehicle(v.TripId) is { } ship) { FreightCard(v, ship); return; }
             if (v.Alive && v.TripId < 0 && c.Services.Trips.TryGetValue(-v.TripId, out var st)) { ServiceVehicleCard(v, st); return; }
             if (!v.Alive || !c.Pop.Trips.TryGetValue(v.TripId, out var trip)) { UiKit.Small(_info, "This car has arrived."); return; }
             var p = c.Pop.Persons[trip.Person];
@@ -338,11 +376,15 @@ public partial class Hud : Control
         {
             var b = c.Zones.Buildings[insp.Building];
             if (b.IsService) { ServiceCard(b); return; }
+            if (c.Market.Of(b) is { } firm) { BusinessCard(b, firm); if (b.Homes == 0) return; }
             UiKit.Title(_info, c.Describe(b));
             UiKit.Small(_info, $"{StyleInfo.Get(b.Style).Name} · {b.Tenure} · {b.State}");
             if (b.Homes > 0)
             {
                 UiKit.Label(_info, $"Homes {b.Households.Count}/{b.Homes}", 13);
+                float price = c.Housing.PriceOf(b);
+                UiKit.Small(_info, b.Tenure == Tenure.Social ? $"Council homes · rent £{c.Council.SocialRent:N0}/month · land value {b.LandValue * 100:F0}%" :
+                    $"Worth about £{price:N0} · rent £{c.Housing.RentOf(b):N0}/month · council tax band {Millbrook.Economy.Housing.Band(price)} · land value {b.LandValue * 100:F0}%");
                 foreach (var hid in b.Households.Take(6))
                 {
                     var hh = c.Pop.Households[hid];
@@ -359,7 +401,7 @@ public partial class Hud : Control
                 if (!b.Powered) UiKit.Label(_info, "Power cut", 13, UiKit.Red);
                 if (!b.Watered) UiKit.Label(_info, "No running water", 13, UiKit.Red);
             }
-            if (b.Jobs > 0)
+            if (b.Jobs > 0 && c.Market.Of(b) == null)
             {
                 UiKit.Label(_info, $"Jobs filled {b.Workers.Count}/{b.Jobs}", 13);
                 int here = b.Workers.Count(w => c.Pop.Persons[w].Location == b.Id);
@@ -372,26 +414,29 @@ public partial class Hud : Control
     {
         var c = _game.City;
         UiKit.Title(_info, $"{p.Name}, {p.Age}");
-        string job = p.Dead ? "Died" : p.Job >= 0 ? $"{(c.Zones.Buildings[p.Job].IsService ? ServiceInfo.Get(c.Zones.Buildings[p.Job].Service).Name : StyleInfo.Get(c.Zones.Buildings[p.Job].Style).Name)} worker, shift {p.ShiftStart / 60:00}:{p.ShiftStart % 60:00}" :
+        string job = p.Dead ? "Died" : !p.Alive ? "Left Millbrook" : p.InPrison ? "In prison" : p.Job >= 0 ? $"{(c.Zones.Buildings[p.Job].IsService ? ServiceInfo.Get(c.Zones.Buildings[p.Job].Service).Name : c.Market.OfId(p.Job)?.Name ?? StyleInfo.Get(c.Zones.Buildings[p.Job].Style).Name)} ({Millbrook.Economy.BusinessInfo.OccupationNames[(int)Millbrook.Economy.Labour.OccupationOf(c.Zones.Buildings[p.Job], c.Market)].ToLower()}{(p.Grade > 0 ? $", grade {p.Grade}" : "")}), shift {p.ShiftStart / 60:00}:{p.ShiftStart % 60:00}" :
+            p.WorksOutside ? "Works outside Millbrook" :
             p.School >= 0 ? $"Pupil at {c.Describe(c.Zones.Buildings[p.School])}" :
-            p.Retired ? "Retired" : p.Age < 4 ? "Too young for school" : p.Age < 16 ? "Child (no school place!)" : $"Looking for work ({p.DaysUnemployed} days)";
+            p.AwayUntil >= 0 ? "Away at university" : p.RetrainUntil >= 0 ? "On a retraining course" :
+            p.Retired ? "Retired" : p.Age < 4 ? "Too young for school" : p.Age < 16 ? "Child (no school place!)" : $"Looking for work for {p.DaysUnemployed} days ({Why(p.LostJob)})";
         UiKit.Small(_info, job);
         string[] edu = { "No qualifications", "GCSEs", "A-levels", "Apprenticeship", "Degree" };
         var hh = c.Pop.Households[p.Household];
         if (hh.Home >= 0) UiKit.Label(_info, $"Home: {c.Describe(c.Zones.Buildings[hh.Home])}", 13);
         UiKit.Label(_info, $"Household: {hh.Members.Count} · {(hh.HasCar ? "has a car" : "no car")}", 13);
         UiKit.Label(_info, $"Education: {edu[p.Edu]}", 13);
-        if (p.Wage > 0 && p.Job >= 0) UiKit.Label(_info, $"Wage: £{p.Wage:N0}/month", 13);
+        if (p.Wage > 0 && p.Employed) UiKit.Label(_info, $"Wage: £{p.Wage:N0}/month", 13);
+        MoneyLines(p);
         UiKit.Label(_info, $"Doing: {(p.Trip >= 0 && c.Pop.Trips.TryGetValue(p.Trip, out var tr) ? TripText(tr) : p.Activity.ToString())}", 13);
         Meter("Health", p.Health / 100f, p.Condition == Condition.None ? "" : p.Condition switch
         {
             Condition.Minor => "a cold", Condition.Serious => p.WaitingList ? "seriously ill · on a waiting list" : "seriously ill",
             Condition.Chronic => "long-term condition", _ => "emergency",
         });
-        Meter("Happiness", p.Happiness / 100f, p.GriefDays > 0 ? "grieving" : p.CrimeVictimDays > 0 ? "burgled recently" : "");
+        Meter("Happiness", p.Happiness / 100f, p.GriefDays > 0 ? "grieving" : p.CrimeVictimDays > 0 ? "victim of crime" : c.Pop.Households[p.Household].Debt > 2000 ? "worried about money" : "");
         if (p.Gp >= 0) UiKit.Small(_info, $"GP: {c.Describe(c.Zones.Buildings[p.Gp])}");
         if (p.PregnantDue >= 0) UiKit.Small(_info, $"Expecting a baby in {Math.Max(0, p.PregnantDue - c.Clock.Day)} days");
-        if (p.Life.Count > 0)
+        if (p.Life != null && p.Life.Count > 0)
         {
             UiKit.Label(_info, "LIFE STORY", 11, UiKit.Amber);
             foreach (var e in p.Life.TakeLast(7))
@@ -613,6 +658,7 @@ public partial class Hud : Control
                 }
                 break;
         }
+        if (info.Category is ServiceCategory.Welfare or ServiceCategory.Justice) SocietyCard(b, info);
         UiKit.Small(_info, $"Upkeep £{info.Upkeep * c.Council.Budget[(int)info.Category]:N0}/month");
     }
 

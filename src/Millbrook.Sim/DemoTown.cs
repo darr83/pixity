@@ -23,6 +23,8 @@ public static class DemoTown
         public bool Transport = true;
         /// <summary>The 50,000-person city: tower-block estates and an office quarter added to the town.</summary>
         public bool City;
+        /// <summary>Phase 5: Job Centre, hostel, food bank, courts, probation, CCTV and a distribution park.</summary>
+        public bool Society = true;
     }
 
     public static void Build(City city, Options opt = null)
@@ -109,9 +111,14 @@ public static class DemoTown
         Zone(city, Rect(1340, 1250, 1630, 1345), ZoneType.Commercial, Style.Offices, Tenure.Private); // office quarter
         Zone(city, Rect(1390, 1360, 1940, 1760), ZoneType.Industrial, Style.Factory, Tenure.Private);
 
+        city.Pop._settling = true;
+        if (opt.Society) Zone(city, Rect(1672, 1745, 1760, 1845), ZoneType.Industrial, Style.Warehouse, Tenure.Private);
         if (opt.Services) PlaceServices(city);
         if (opt.Transport) PlaceTransport(city);
         if (opt.City) PlaceCity(city, opt.Transport);
+        if (opt.Services && opt.Society) PlaceSociety(city, opt.City);
+        city.Pop._settling = false;
+        city.Settle();
 
         city.Settings.FreeBuilding = free;
         // the demo town is a gift: start its council with sensible money rather than every lot sale
@@ -232,6 +239,15 @@ public static class DemoTown
         Road(c, V(640, 1760), null, V(640, 1880), RoadType.Street);
         Road(c, V(902, 1760), null, V(902, 1880), RoadType.Street);
         Road(c, V(640, 1880), null, V(1180, 1880), RoadType.Street);
+        // Riverside business park: factories and warehouses east of the north road
+        Road(c, V(1336, 680), null, V(1950, 664), RoadType.Street);
+        Road(c, V(1333, 760), null, V(1950, 752), RoadType.Street);
+        Road(c, V(1950, 664), null, V(1950, 752), RoadType.Street);
+        Road(c, V(1640, 672), null, V(1640, 756), RoadType.Street);
+        Road(c, V(1490, 874), null, V(1950, 870), RoadType.Street);
+        Road(c, V(1640, 756), null, V(1640, 872), RoadType.Street);
+        Road(c, V(1950, 752), null, V(1950, 870), RoadType.Street);
+        Road(c, V(620, 560), null, V(622, 780), RoadType.Street);                        // prison lane
         c.RefreshNetwork();
 
         // tower-block estates and office towers
@@ -247,6 +263,9 @@ public static class DemoTown
             Zone(c, Rect(1010, y0, 1235, y1), ZoneType.Residential, Style.Tower, Tenure.Social);
         }
         Zone(c, Rect(660, 1840, 1170, 1922), ZoneType.Residential, Style.Tower, Tenure.Social);
+        Zone(c, Rect(1348, 600, 1940, 674), ZoneType.Industrial, Style.Warehouse, Tenure.Private);
+        Zone(c, Rect(1348, 682, 1940, 754), ZoneType.Industrial, Style.Factory, Tenure.Private);
+        Zone(c, Rect(1500, 762, 1940, 866), ZoneType.Industrial, Style.Factory, Tenure.Private);
         Zone(c, Rect(1262, 140, 1745, 218), ZoneType.Commercial, Style.OfficeTower, Tenure.Private);
         Zone(c, Rect(1262, 222, 1745, 305), ZoneType.Commercial, Style.OfficeTower, Tenure.Private);
 
@@ -300,6 +319,27 @@ public static class DemoTown
         var l6 = c.CreateLine(TransitMode.Bus, Stops((700, 1880), (900, 1880), (1100, 1880), (903, 1700), (902, 1600), (1100, 1527)));
         if (l6 != null) l6.Vehicles = 4;
         c.BuildStop(V(1500, 262), StopKind.TaxiRank);
+    }
+
+    /// <summary>Phase 5: welfare and justice.</summary>
+    static void PlaceSociety(City c, bool city)
+    {
+        Svc(c, ServiceType.JobCentre, 1225, 1018);
+        Svc(c, ServiceType.Hostel, 1560, 1185);
+        Svc(c, ServiceType.FoodBank, 1800, 1018);
+        Svc(c, ServiceType.MagistratesCourt, 1590, 965);
+        Svc(c, ServiceType.ProbationOffice, 1760, 1018);
+        foreach (var (x, y) in new[] { (1300f, 1650f), (1250f, 1325f), (1350f, 1322f), (1150f, 1012f), (1690f, 1290f) }) Svc(c, ServiceType.CctvCamera, x, y);
+        if (!city) return;
+        Svc(c, ServiceType.JobCentre, 655, 110);
+        Svc(c, ServiceType.JobCentre, 1300, 1720);
+        Svc(c, ServiceType.Hostel, 1080, 560);
+        Svc(c, ServiceType.FoodBank, 900, 230);
+        Svc(c, ServiceType.CrownCourt, 1290, 720);
+        Svc(c, ServiceType.MagistratesCourt, 1292, 790);
+        Svc(c, ServiceType.Prison, 540, 690);
+        Svc(c, ServiceType.ProbationOffice, 1880, 300);
+        foreach (var (x, y) in new[] { (1350f, 262f), (1600f, 262f), (900f, 300f), (900f, 460f) }) Svc(c, ServiceType.CctvCamera, x, y + 8);
     }
 
     static void Svc(City c, ServiceType t, float x, float y)

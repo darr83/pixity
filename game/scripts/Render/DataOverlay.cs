@@ -6,7 +6,7 @@ using SV2 = System.Numerics.Vector2;
 
 namespace MillbrookGame.Render;
 
-public enum OverlayMode { None, Power, Water, Bins, Health, Schools, Happiness, Crime, FireCover, Transit, Parking }
+public enum OverlayMode { None, Power, Water, Bins, Health, Schools, Happiness, Crime, FireCover, Transit, Parking, LandValue, CrimeRate, Employment, Wealth }
 
 /// <summary>Colours every lot by one measure (green good, amber so-so, red bad), refreshed every couple of seconds.</summary>
 public partial class DataOverlay : MeshInstance3D
@@ -29,6 +29,10 @@ public partial class DataOverlay : MeshInstance3D
         (OverlayMode.FireCover, "Fire cover", "Expected time for a fire engine to arrive"),
         (OverlayMode.Transit, "Bus & tram", "Homes within 400 m of a stop with a running line (green), 800 m (amber), none (red)"),
         (OverlayMode.Parking, "Parking", "How full each workplace's car park is: red means drivers circle or use a car park"),
+        (OverlayMode.LandValue, "Land value", "Green: sought after (jobs, schools, transport, views) · red: cheap (industry, noise, crime)"),
+        (OverlayMode.CrimeRate, "Crime", "Crimes recorded nearby in the last six months: green none, red many"),
+        (OverlayMode.Employment, "Jobs", "Homes: share of working-age residents in work · workplaces: posts filled"),
+        (OverlayMode.Wealth, "Money", "Households' money after bills: green comfortable, amber stretched, red in debt or homeless"),
     };
 
     public void Setup(City city)
@@ -44,6 +48,7 @@ public partial class DataOverlay : MeshInstance3D
     }
 
     List<SV2> _served = new();
+    float[] _crime;
 
     public void Refresh(double delta)
     {
@@ -51,6 +56,7 @@ public partial class DataOverlay : MeshInstance3D
         if (Mode == _drawn && _timer > 0) return;
         _timer = 2;
         _drawn = Mode;
+        _crime = Mode == OverlayMode.CrimeRate ? _city.Justice.CrimeGrid(_city.Land.N, Millbrook.Economy.LandValue.CellSize) : null;
         if (Mode == OverlayMode.Transit)
         {
             var tr = _city.Transit;
@@ -113,6 +119,46 @@ public partial class DataOverlay : MeshInstance3D
                 return n == 0 ? null : (Mode == OverlayMode.Health ? (sum / n - 0.4f) / 0.5f : sum / n);
             }
             case OverlayMode.Crime: return c.Emergency.PoliceCover(b.Centre);
+            case OverlayMode.LandValue: return b.IsService && b.Homes == 0 ? null : (b.LandValue - 0.75f) / 0.5f;
+            case OverlayMode.CrimeRate:
+            {
+                if (_crime == null) return null;
+                var land = c.Land;
+                int x = Math.Clamp((int)(b.Centre.X / Millbrook.Economy.LandValue.CellSize), 0, land.N - 1), y = Math.Clamp((int)(b.Centre.Y / Millbrook.Economy.LandValue.CellSize), 0, land.N - 1);
+                float n = 0;
+                for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++)
+                {
+                    int xx = x + dx, yy = y + dy;
+                    if (xx >= 0 && yy >= 0 && xx < land.N && yy < land.N) n += _crime[yy * land.N + xx];
+                }
+                return 1 - n / 12f;
+            }
+            case OverlayMode.Employment:
+            {
+                if (b.Jobs > 0 && b.Homes == 0) return b.Jobs == 0 ? null : (b.Workers.Count + b.Outside) / (float)Math.Max(1, b.JobTarget);
+                if (b.Homes == 0 || b.Households.Count == 0) return null;
+                int work = 0, n = 0;
+                foreach (var hid in b.Households)
+                    foreach (var m in c.Pop.Households[hid].Members)
+                    {
+                        var p = c.Pop.Persons[m];
+                        if (!p.Alive || !p.IsWorkingAge || p.School >= 0 || p.AwayUntil >= 0) continue;
+                        n++; if (p.Employed) work++;
+                    }
+                return n == 0 ? null : (work / (float)n - 0.6f) / 0.4f;
+            }
+            case OverlayMode.Wealth:
+            {
+                if (b.Homes == 0 || b.Households.Count == 0) return null;
+                float sum = 0; int n = 0;
+                foreach (var hid in b.Households)
+                {
+                    var hh = c.Pop.Households[hid];
+                    float left = hh.Income + hh.Benefits - hh.Costs;
+                    sum += hh.Homeless ? 0 : hh.Debt > 2000 ? 0.1f : Math.Clamp(0.35f + left / 2500f, 0.2f, 1); n++;
+                }
+                return n == 0 ? null : sum / n;
+            }
             case OverlayMode.Transit:
             {
                 if (b.Homes == 0) return null;

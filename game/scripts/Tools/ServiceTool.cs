@@ -19,6 +19,7 @@ public sealed class ServiceTool : Tool
     {
         [ServiceCategory.Education] = "Education", [ServiceCategory.Health] = "Health", [ServiceCategory.Emergency] = "Emergency",
         [ServiceCategory.DeathCare] = "Death care", [ServiceCategory.Utilities] = "Utilities", [ServiceCategory.Transport] = "Transport",
+        [ServiceCategory.Welfare] = "Welfare", [ServiceCategory.Justice] = "Justice",
     };
 
     IEnumerable<ServiceInfo> InCategory => ServiceInfo.All.Where(i => i.Category == Category);
@@ -32,7 +33,7 @@ public sealed class ServiceTool : Tool
 
     public override bool OnKey(Key key, bool shift)
     {
-        if (key == Key.Tab) { SetCategory((ServiceCategory)(((int)Category + (shift ? 5 : 1)) % 6)); return true; }
+        if (key == Key.Tab) { SetCategory((ServiceCategory)(((int)Category + (shift ? 7 : 1)) % 8)); return true; }
         if (key >= Key.Key1 && key <= Key.Key9)
         {
             var list = InCategory.ToList();
