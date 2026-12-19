@@ -62,8 +62,14 @@ public partial class Hud : Control
         UiKit.Button(bar, "Council", ToggleBudget, false, 0);
         UiKit.Button(bar, "Save", () => _game.SaveGame(), false, 0);
         UiKit.Button(bar, "Load", () => _game.LoadGame(), false, 0);
-        UiKit.Button(bar, "New town", () => _game.NewCity(true), false, 0);
-        UiKit.Button(bar, "New city", () => _game.NewCity(true, big: true), false, 0);
+        var newGame = new PopupMenu();
+        newGame.AddItem("Empty map (one road in)", 0);
+        newGame.AddItem("Demo town (10,000 people)", 1);
+        newGame.AddItem("Demo city (54,000 people)", 2);
+        newGame.IdPressed += id => { if (id == 0) _game.NewCity(false); else _game.NewCity(true, big: id == 2); };
+        AddChild(newGame);
+        Button newBtn = null;
+        newBtn = UiKit.Button(bar, "New game", () => newGame.Popup(new Rect2I((Vector2I)(newBtn.GlobalPosition + new Vector2(0, newBtn.Size.Y + 4)), Vector2I.Zero)), false, 0);
 
         // tool rail
         var railPanel = new PanelContainer { Position = new Vector2(14, 72) };
