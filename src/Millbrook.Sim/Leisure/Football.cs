@@ -119,6 +119,7 @@ public sealed class Football
     static int NextAugust(int day)
     {
         var d = GameClock.Epoch.AddDays(day + 21);
+        if (d.Month is 8 or 9) return day + 21 + (6 - (int)d.DayOfWeek + 7) % 7; // a late finish: a short break, then go again
         var aug = new DateTime(d.Month <= 8 && !(d.Month == 8 && d.Day > 10) ? d.Year : d.Year + 1, 8, 8);
         while (aug.DayOfWeek != DayOfWeek.Saturday) aug = aug.AddDays(1);
         return (int)(aug - GameClock.Epoch).TotalDays;

@@ -25,6 +25,9 @@ public static class DemoTown
         public bool City;
         /// <summary>Phase 5: Job Centre, hostel, food bank, courts, probation, CCTV and a distribution park.</summary>
         public bool Society = true;
+        /// <summary>Phase 6: a leisure quarter north-east of the town (football ground, park, playing fields,
+        /// leisure centre, museum, hotel, visitor centre) and a market square by the high street.</summary>
+        public bool Leisure;
     }
 
     public static void Build(City city, Options opt = null)
@@ -117,6 +120,7 @@ public static class DemoTown
         if (opt.Transport) PlaceTransport(city);
         if (opt.City) PlaceCity(city, opt.Transport);
         if (opt.Services && opt.Society) PlaceSociety(city, opt.City);
+        if (opt.Services && opt.Leisure) PlaceLeisure(city);
         city.Pop._settling = false;
         city.Settle();
 
@@ -340,6 +344,25 @@ public static class DemoTown
         Svc(c, ServiceType.Prison, 540, 690);
         Svc(c, ServiceType.ProbationOffice, 1880, 300);
         foreach (var (x, y) in new[] { (1350f, 262f), (1600f, 262f), (900f, 300f), (900f, 460f) }) Svc(c, ServiceType.CctvCamera, x, y + 8);
+    }
+
+    static void PlaceLeisure(City c)
+    {
+        Road(c, V(1640, 999), null, V(1642, 690), RoadType.Street);
+        Road(c, V(1960, 999), null, V(1958, 690), RoadType.Street);
+        Road(c, V(1330, 742), V(1640, 738), V(1958, 735), RoadType.Street);
+        c.RefreshNetwork();
+        Svc(c, ServiceType.Stadium, 1800, 815);
+        Svc(c, ServiceType.LeisureCentre, 1570, 785);
+        Svc(c, ServiceType.PlayingFields, 1470, 690);
+        Svc(c, ServiceType.Hotel, 1600, 705);
+        Svc(c, ServiceType.VisitorCentre, 1680, 712);
+        Svc(c, ServiceType.Park, 1765, 695);
+        Svc(c, ServiceType.Museum, 1880, 702);
+        Svc(c, ServiceType.MarketSquare, 1200, 1325);
+        // the demo's club starts a season straight away (a new town's club waits for August)
+        c.GrowNow();
+        if (c.Football.Active) c.Football.StartSeason(c.Clock.Day);
     }
 
     static void Svc(City c, ServiceType t, float x, float y)

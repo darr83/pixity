@@ -12,6 +12,8 @@ public static class Assert
 {
     public static void True(bool c, string msg) { if (!c) throw new AssertException(msg); }
     public static void Equal<T>(T a, T b, string msg) { if (!EqualityComparer<T>.Default.Equals(a, b)) throw new AssertException($"{msg}: expected {a}, got {b}"); }
+    public static void False(bool c, string msg) { if (c) throw new AssertException(msg); }
+    public static void NotNull(object? o, string msg) { if (o is null) throw new AssertException(msg); }
 }
 
 /// <summary>Tiny test runner (no NuGet needed). Usage: dotnet run -- [filter] [--slow]</summary>

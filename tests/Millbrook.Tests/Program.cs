@@ -20,9 +20,9 @@ if (args.Length > 0 && args[0] == "draw-map")
 if (args.Length > 0 && args[0] == "draw-town")
 {
     var city = new Millbrook.City(new Millbrook.CitySettings { FastGrowth = true });
-    Millbrook.DemoTown.Build(city);
+    Millbrook.DemoTown.Build(city, new Millbrook.DemoTown.Options { Leisure = args.Contains("leisure") });
     foreach (var z in city.Zones.Zones) Console.WriteLine($"zone {z.Id} {z.Style} {z.Tenure}: {z.Lots.Count} lots, homes {z.Lots.Sum(l => city.Zones.Buildings[city.Zones.Lots[l].Building].Homes)}");
-    DebugDraw.Write(city, args[1], new(150, 650), new(2050, 1850), 1600);
+    DebugDraw.Write(city, args[1], args.Contains("leisure") ? new(1100, 550) : new(150, 650), args.Contains("leisure") ? new(2050, 1450) : new(2050, 1850), 1600);
     return 0;
 }
 if (args.Length > 0 && args[0] == "services-report")

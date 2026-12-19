@@ -61,7 +61,7 @@ public sealed class Gazette
     {
         var ed = new Edition { No = Editions.Count == 0 ? 1 : Editions[^1].No + 1, Day = day };
         double since = (_lastDay < 0 ? day - 7 : _lastDay) * 86400.0;
-        var items = _c.NewsLog.Where(n => n.time >= since).Select(n => n.text).Distinct().ToList();
+        var items = _c.NewsLog.Where(n => n.time >= since && !n.text.StartsWith("Gazette no. ")).Select(n => n.text).Distinct().ToList();
         var ranked = items.Select((t, i) => (t, w: Weight(t) * 100 + i)).OrderByDescending(x => x.w).Select(x => x.t).ToList();
 
         // the front page
