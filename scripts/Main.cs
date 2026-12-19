@@ -108,8 +108,9 @@ public partial class Main : Node
         Hud = new Hud();
         ui.AddChild(Hud);
 
-        bool empty = args.Contains("--empty");
-        NewCity(!empty, setupHud: false);
+        // a new game starts on the empty map; the demo town is for showing off, screenshots and tests
+        bool demo = args.Contains("--demo") || args.Any(a => a.StartsWith("--artshots") || a.StartsWith("--roadshots") || a.StartsWith("--autotest"));
+        NewCity(demo, setupHud: false);
         Hud.Setup(this);
 
         if (args.Any(a => a.StartsWith("--benchmark")))
@@ -129,6 +130,11 @@ public partial class Main : Node
         {
             var dir = args.First(a => a.StartsWith("--roadshots")).Split('=').ElementAtOrDefault(1) ?? "user://roadshots";
             AddChild(new Testing.RoadShots { Game = this, OutDir = dir });
+        }
+        else if (args.Any(a => a.StartsWith("--shot=")))
+        {
+            int Arg(string name) => int.TryParse(args.FirstOrDefault(a => a.StartsWith(name))?.Split('=')[1], out int v) ? v : -1;
+            AddChild(new Testing.Shot { Game = this, File = args.First(a => a.StartsWith("--shot=")).Split('=')[1], Zoom = Arg("--zoom="), Yaw = Arg("--yaw=") });
         }
         else if (args.Any(a => a.StartsWith("--autotest")))
         {
@@ -150,16 +156,11 @@ public partial class Main : Node
             settings.FastGrowth = false;
             city.StartDay();
         }
-        else
-        {
-            // a single A-road in from the edge of the map so there is something to build from
-            settings.FreeBuilding = true;
-            city.BuildRoad(new SV2(40, 1300), new SV2(700, 1280), new SV2(1300, 1300), Millbrook.Roads.RoadType.ARoad);
-            settings.FreeBuilding = false;
-        }
+        else StartingMap.Build(city);  // empty valley, one A-road in from the outside world
         AttachCity(city);
-        Cam.Target = new Vector3(1250, 8, 1300);
-        if (setupHud) Hud.Toast(!demo ? "Empty valley: start with a road." : big ? $"Millbrook city: {city.Pop.Count:N0} people, tower blocks, an office quarter and seven lines." : "Demo town ready: 10,000 people are starting their Monday.");
+        var focus = demo ? new SV2(1250, 1300) : StartingMap.Focus;
+        Cam.Target = new Vector3(focus.X, city.Terrain.HeightAt(focus), focus.Y);
+        if (setupHud) Hud.Toast(!demo ? "New map: an empty valley with one road in from the outside world. Build from it." : big ? $"Millbrook city: {city.Pop.Count:N0} people, tower blocks, an office quarter and seven lines." : "Demo town ready: 10,000 people are starting their Monday.");
     }
 
     void AttachCity(City city)

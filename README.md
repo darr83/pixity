@@ -7,7 +7,8 @@ This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people),
 
 1. Install the **.NET 10 SDK** (Godot 4.8 .NET requires it).
 2. Clone this repository (or download it as a zip), open **Godot 4.8 .NET**, choose *Import*, and pick `project.godot` in the top folder.
-3. Press **Build** (the hammer), then **Run**. The demo town loads with about 10,000 people starting their Monday. **New city** in the top bar builds the 54,000-person city used for the Phase 4 and 5 gates.
+3. Press **Build** (the hammer), then **Run**. A new game starts on an empty map: the valley, the river and one A-road coming in from the south edge, which is the city's link to the outside world (freight, imports and commuters use it). Everything else is yours to build. The full £1.5m starting funds are untouched.
+4. **New game** in the top bar offers an empty map, the ready-made demo town (about 10,000 people) or the demo city (54,000 people, used for the Phase 4 and 5 gates). Run with `godot --path . -- --demo` to open on the demo town, or add `--shot=file.png [--zoom=5]` to save one screenshot of the opening view and quit.
 
 Keep the whole folder together: the game project references the simulation library in `src/`. The game's `Millbrook.csproj` leaves `src/` and `tests/` out of the game assembly, and `.gdignore` files keep them out of the Godot editor.
 
@@ -166,7 +167,7 @@ godot --path . -- --roadshots=/path/for/screenshots
 ## Layout
 
 ```
-src/Millbrook.Sim/    simulation (no Godot): Core, World, Roads, Nav, Traffic, Zoning, People, Services, Transport, Economy, Save, DemoTown
+src/Millbrook.Sim/    simulation (no Godot): Core, World, Roads, Nav, Traffic, Zoning, People, Services, Transport, Economy, Save, StartingMap, DemoTown
 tests/Millbrook.Tests tiny test runner, unit tests and phase gates
 project.godot         Godot project (top folder): Millbrook.csproj, scenes, scripts/Render, scripts/Tools, scripts/Ui, scripts/Testing, shaders
 ```
