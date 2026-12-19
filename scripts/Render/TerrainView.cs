@@ -4,7 +4,7 @@ using Millbrook.World;
 
 namespace MillbrookGame.Render;
 
-/// <summary>Terrain chunks: flat-shaded cells coloured as grass, banks, rock, hedged fields and woodland.</summary>
+/// <summary>Terrain chunks: low-poly ground with colours blended corner to corner (grass, banks, rock, hedged fields, woodland).</summary>
 public partial class TerrainView : Node3D
 {
     City _city;
@@ -61,6 +61,21 @@ public partial class TerrainView : Node3D
         int x0 = cx * Terrain.ChunkCells, y0 = cy * Terrain.ChunkCells;
         int x1 = System.Math.Min(T.Cells, x0 + Terrain.ChunkCells), y1 = System.Math.Min(T.Cells, y0 + Terrain.ChunkCells);
         float cs = T.CellSize;
+        // colour of every cell touching this chunk, then each corner takes the average of its four cells
+        int w = x1 - x0 + 2, hgt = y1 - y0 + 2;
+        var cells = new Color[w * hgt];
+        for (int j = 0; j < hgt; j++)
+        for (int i = 0; i < w; i++)
+        {
+            int ix = Mathf.Clamp(x0 - 1 + i, 0, T.Cells - 1), iy = Mathf.Clamp(y0 - 1 + j, 0, T.Cells - 1);
+            cells[j * w + i] = CellColour(ix, iy, T.Get(ix, iy), T.Get(ix + 1, iy), T.Get(ix, iy + 1), T.Get(ix + 1, iy + 1));
+        }
+        Color Corner(int ix, int iy)
+        {
+            int i = ix - x0 + 1, j = iy - y0 + 1;
+            var c = cells[(j - 1) * w + i - 1] + cells[(j - 1) * w + i] + cells[j * w + i - 1] + cells[j * w + i];
+            return c * 0.25f;
+        }
         for (int iy = y0; iy < y1; iy++)
         for (int ix = x0; ix < x1; ix++)
         {
@@ -69,10 +84,10 @@ public partial class TerrainView : Node3D
             var b = new Vector3((ix + 1) * cs, h10, iy * cs);
             var c = new Vector3((ix + 1) * cs, h11, (iy + 1) * cs);
             var d = new Vector3(ix * cs, h01, (iy + 1) * cs);
-            var col = CellColour(ix, iy, h00, h10, h01, h11);
+            Color ca = Corner(ix, iy), cb = Corner(ix + 1, iy), cc = Corner(ix + 1, iy + 1), cd = Corner(ix, iy + 1);
             // CCW seen from above
-            mb.Tri(a, d, c, col);
-            mb.Tri(a, c, b, col);
+            mb.Tri(a, d, c, ca, cd, cc);
+            mb.Tri(a, c, b, ca, cc, cb);
         }
         _chunks[cy * T.ChunksPerSide + cx].Mesh = mb.Commit();
     }
@@ -92,7 +107,7 @@ public partial class TerrainView : Node3D
         float u = x / T.Size, v = y / T.Size;
         // woodland on higher ground
         float wood = _noise.Fbm(u * 9, v * 9, 3);
-        if (h > 11 && wood > 0.58f) return (hash % 5 == 0) ? Pal.ForestD : Pal.Forest;
+        if (h > 11 && wood > 0.58f) return Pal.Forest;
         // hedged patchwork fields on the hillsides
         if (h > 8.5f && slope < 0.3f)
         {
@@ -105,13 +120,11 @@ public partial class TerrainView : Node3D
             return fh switch
             {
                 0 => Pal.Rape, 1 or 2 => Pal.Wheat, 3 => Pal.Plough, 4 => Pal.GrassL,
-                _ => (hash % 7 == 0) ? Pal.GrassD : Pal.Grass,
+                _ => Pal.Grass,
             };
         }
-        // soft clumps rather than a checkerboard
-        float clump = _noise.Noise(x / 23f, y / 23f);
-        if (clump > 0.8f && hash % 4 == 0) return Pal.GrassL;
-        if (clump < 0.2f && hash % 4 == 0) return Pal.GrassD;
-        return Pal.Grass;
+        // gentle, wide changes of green rather than speckles
+        float clump = _noise.Noise(x / 60f, y / 60f);
+        return Pal.GrassD.Lerp(Pal.GrassL, Mathf.Clamp(clump * 1.2f - 0.1f, 0, 1));
     }
 }

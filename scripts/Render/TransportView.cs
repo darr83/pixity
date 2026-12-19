@@ -28,12 +28,12 @@ public partial class TransportView : Node3D
         _city = city;
         if (_static == null)
         {
-            _static = new MeshInstance3D { MaterialOverride = toon, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _static = new MeshInstance3D { MaterialOverride = toon, CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
             AddChild(_static);
             _routes = new MeshInstance3D
             {
                 MaterialOverride = new StandardMaterial3D { ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded, VertexColorUseAsAlbedo = true, VertexColorIsSrgb = true, NoDepthTest = false },
-                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
             };
             AddChild(_routes);
             _people = MakeMulti(PersonMesh(), vehicleMat);
@@ -46,8 +46,8 @@ public partial class TransportView : Node3D
     {
         var mmi = new MultiMeshInstance3D
         {
-            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = mesh },
-            MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, UseColors = true, Mesh = mesh },
+            MaterialOverride = mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
         };
         AddChild(mmi);
         return mmi;
@@ -267,12 +267,12 @@ public partial class TransportView : Node3D
             if (w.Look == 255)
             {
                 if (nb >= bm.InstanceCount) bm.InstanceCount = nb + 256;
-                bm.SetInstanceTransform(nb, xf); bm.SetInstanceCustomData(nb, Clothes[w.Person % Clothes.Length]); nb++;
+                bm.SetInstanceTransform(nb, xf); bm.SetInstanceColor(nb, Colors.White); bm.SetInstanceCustomData(nb, Clothes[w.Person % Clothes.Length]); nb++;
             }
             else
             {
                 if (np >= pm.InstanceCount) break;
-                pm.SetInstanceTransform(np, xf); pm.SetInstanceCustomData(np, Clothes[w.Look % Clothes.Length]); np++;
+                pm.SetInstanceTransform(np, xf); pm.SetInstanceColor(np, Colors.White); pm.SetInstanceCustomData(np, Clothes[w.Look % Clothes.Length]); np++;
             }
         }
         // riders waiting at stops stand around the shelter
@@ -287,7 +287,7 @@ public partial class TransportView : Node3D
                 var off = new SV2((hsh % 100) / 100f * 5f - 2.5f, ((hsh >> 8) % 100) / 100f * 2.4f - 1.2f);
                 var p = st.Pos + off;
                 var xf = new Transform3D(Basis.FromEuler(new Vector3(0, (hsh % 628) / 100f, 0)), new Vector3(p.X, h, p.Y));
-                pm.SetInstanceTransform(np, xf); pm.SetInstanceCustomData(np, Clothes[(st.Waiting[i] + i) % Clothes.Length]); np++;
+                pm.SetInstanceTransform(np, xf); pm.SetInstanceColor(np, Colors.White); pm.SetInstanceCustomData(np, Clothes[(st.Waiting[i] + i) % Clothes.Length]); np++;
             }
         }
         pm.VisibleInstanceCount = np;

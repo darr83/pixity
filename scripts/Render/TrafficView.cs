@@ -34,8 +34,8 @@ public partial class TrafficView : Node3D
     {
         var mmi = new MultiMeshInstance3D
         {
-            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = mesh },
-            MaterialOverride = Mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Multimesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, UseColors = true, Mesh = mesh },
+            MaterialOverride = Mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
         };
         AddChild(mmi);
         return mmi;
@@ -61,7 +61,7 @@ public partial class TrafficView : Node3D
             if (v.Kind == 0)
             {
                 mm.SetInstanceTransform(i, xf);
-                mm.SetInstanceCustomData(i, Pal.Cars[v.Color % Pal.Cars.Length]);
+                mm.SetInstanceColor(i, Colors.White); mm.SetInstanceCustomData(i, Pal.Cars[v.Color % Pal.Cars.Length]);
                 i++;
                 continue;
             }
@@ -76,14 +76,14 @@ public partial class TrafficView : Node3D
                 _ => Colors.White,
             };
             sm.SetInstanceTransform(counts[k], xf);
-            sm.SetInstanceCustomData(counts[k], col);
+            sm.SetInstanceColor(counts[k], Colors.White); sm.SetInstanceCustomData(counts[k], col);
             counts[k]++;
             if (k == VehicleKind.Tram)
             {
                 // the second car follows the first round bends
                 tr.PoseBack(v, 15.2f, out var p2, out float h2, out var d2);
                 sm.SetInstanceTransform(counts[k], Xf(p2, h2 + 0.17f, d2));
-                sm.SetInstanceCustomData(counts[k], col);
+                sm.SetInstanceColor(counts[k], Colors.White); sm.SetInstanceCustomData(counts[k], col);
                 counts[k]++;
             }
             // blue lights flash on emergency runs; bin lorries show an amber beacon
@@ -93,7 +93,7 @@ public partial class TrafficView : Node3D
                 var on = k == 5 ? (flash ? Pal.Mustard : Pal.Mustard.Darkened(0.5f)) : flash ? Pal.Siren : Pal.White;
                 var fwd = new SV2(d.X, d.Y) * (k == 1 ? 1.8f : k == 3 ? 1.6f : 0.1f);
                 bm.SetInstanceTransform(beacons, Xf(p + fwd, h + 0.17f + RoofH[k], d));
-                bm.SetInstanceCustomData(beacons, on);
+                bm.SetInstanceColor(beacons, Colors.White); bm.SetInstanceCustomData(beacons, on);
                 beacons++;
             }
         }
@@ -167,7 +167,7 @@ public partial class TrafficView : Node3D
         }
         var mm = _parked.Multimesh;
         if (mm.InstanceCount < xs.Count) mm.InstanceCount = xs.Count + 256;
-        for (int i = 0; i < xs.Count; i++) { mm.SetInstanceTransform(i, xs[i].Item1); mm.SetInstanceCustomData(i, xs[i].Item2); }
+        for (int i = 0; i < xs.Count; i++) { mm.SetInstanceTransform(i, xs[i].Item1); mm.SetInstanceColor(i, Colors.White); mm.SetInstanceCustomData(i, xs[i].Item2); }
         mm.VisibleInstanceCount = xs.Count;
     }
 
@@ -189,7 +189,7 @@ public partial class TrafficView : Node3D
                 var at = n.Pos - into * trim + Millbrook.Core.Geo.Left(into) * (s.RT.HalfWidth + 0.6f);
                 if (mm.InstanceCount <= i) mm.InstanceCount = i + 64;
                 mm.SetInstanceTransform(i, Xf(at, n.Height + 2.5f, into));
-                mm.SetInstanceCustomData(i, _city.Traffic.IsGreenPublic(n.Id, sd) ? new Color(0.3f, 1f, 0.4f) : new Color(1f, 0.25f, 0.2f));
+                mm.SetInstanceColor(i, Colors.White); mm.SetInstanceCustomData(i, _city.Traffic.IsGreenPublic(n.Id, sd) ? new Color(0.3f, 1f, 0.4f) : new Color(1f, 0.25f, 0.2f));
                 i++;
             }
         }

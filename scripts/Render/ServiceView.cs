@@ -33,7 +33,7 @@ public partial class ServiceView : Node3D
 
     MeshInstance3D Add()
     {
-        var mi = new MeshInstance3D { MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        var mi = new MeshInstance3D { MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
         AddChild(mi);
         return mi;
     }
@@ -577,7 +577,7 @@ public partial class ServiceView : Node3D
             mb.Quad(root + w0 - z, tip + w1 - z, tip - w1 - z, root - w0 - z, Pal.White.Darkened(0.12f));
         }
         var node = new Node3D { Position = hub, Rotation = new Vector3(0, Mathf.Atan2(facing.X, facing.Y), 0) };
-        node.AddChild(new MeshInstance3D { Mesh = mb.Commit(), MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        node.AddChild(new MeshInstance3D { Mesh = mb.Commit(), MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On });
         AddChild(node);
         _rotors.Add((node, seed % 100 / 16f));
     }

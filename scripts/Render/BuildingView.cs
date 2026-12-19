@@ -64,7 +64,7 @@ public partial class BuildingView : Node3D
         var z = _city.Zones.Zones[zid];
         if (!_zoneMeshes.TryGetValue(zid, out var mi))
         {
-            mi = new MeshInstance3D { MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            mi = new MeshInstance3D { MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
             AddChild(mi);
             _zoneMeshes[zid] = mi;
         }
