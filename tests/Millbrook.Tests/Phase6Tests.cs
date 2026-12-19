@@ -265,6 +265,8 @@ public static class Phase6Tests
     {
         var c = StartingMap.Create(new CitySettings { FastForward = true });
         var t = c.Tutorial;
+        double steps = new[] { ServiceType.WindTurbine, ServiceType.Substation, ServiceType.WaterPumping, ServiceType.WaterTower, ServiceType.PrimarySchool, ServiceType.Park }.Sum(x => ServiceInfo.Get(x).Cost);
+        Assert.True(c.Council.Funds > steps + 2_000_000, $"a new town can afford the tutorial (£{c.Council.Funds:N0} for £{steps:N0} of buildings plus roads)");
         t.Start(c);
         Assert.Equal(0, t.Step, "starts at the welcome");
         t.Next();
@@ -330,5 +332,53 @@ public static class Phase6Tests
         Assert.True(c.Pop.Persons.Where(p => p.Alive).Take(2000).All(p => d.Pop.Persons[p.Id].LastSport == p.LastSport), "people's last game");
         d.RunFor(3 * 86400);
         Assert.True(d.Football.Fixtures.Count(f => f.Played) >= c.Football.Fixtures.Count(f => f.Played), "the season carries on after loading");
+    }
+
+    /// <summary>
+    /// The Phase 6 gate (version 1 release candidate): the city with its leisure quarter, football club,
+    /// events and visitors runs 20 game years. Everything Phase 5 checked still holds, the council's
+    /// money stays in check (no runaway surplus or debt), the club plays every season, events and
+    /// tourism keep going, and a save in the middle loads and carries on.
+    /// </summary>
+    [Test(Slow = true)]
+    public static void Phase6_TwentyYearsOfLifeStaysBalanced()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var c = Town(real: false, leisure: true, city: true);
+        int startPop = c.Pop.Count;
+        Console.WriteLine($"      built the city in {sw.Elapsed.TotalSeconds:F1}s: {startPop:N0} people; running 20 years fast-forward");
+        Console.WriteLine("      year  people  unemp  funds    net/res  happy  approval  tourism  vis/month events  league                       pos  crowd");
+        var problems = new List<string>();
+        int seasons = 0, eventsHeld = 0;
+        double minFunds = double.MaxValue, maxFunds = double.MinValue;
+        for (int year = 1; year <= 20; year++)
+        {
+            int evBefore = c.Events.HeldTotal;
+            for (int m = 0; m < 12; m++)
+            {
+                c.RunFor(GameClock.At((c.Clock.Day / 30 + 1) * 30, 0.6) - c.Clock.Seconds);
+                var mo = c.Council.History[^1];
+                double net = (mo.Income - mo.Spending) / Math.Max(1, c.Pop.Count);
+                minFunds = Math.Min(minFunds, c.Council.Funds); maxFunds = Math.Max(maxFunds, c.Council.Funds);
+                if (c.Council.Funds < -5e6) problems.Add($"y{year}m{m}: funds £{c.Council.Funds:N0}");
+                if (year > 2 && (net < -60 || net > 60)) problems.Add($"y{year}m{m}: net per resident £{net:F0}");
+            }
+            eventsHeld += c.Events.HeldTotal - evBefore;
+            if (year == 10) c = Phase5Gate.Reload(c);
+            var last = c.Council.History[^1];
+            double netRes = (last.Income - last.Spending) / Math.Max(1, c.Pop.Count);
+            var f = c.Football;
+            seasons = f.SeasonNo;
+            Console.WriteLine($"      {year,4}  {c.Pop.Count,6:N0}  {c.UnemploymentRate * 100,4:F1}%  £{c.Council.Funds / 1e6,5:F1}m  £{netRes,5:F0}  {c.Life.AvgHappiness,5:F0}  {c.Council.Approval,8:F0}  {c.Tourism.Score,7:F0}  {c.Tourism.VisitorsLastMonth,8}  {c.Events.HeldTotal - evBefore,6}  {f.DivisionName,-28} {f.Position,3}  {f.HighestCrowd,5}");
+            if (c.Pop.Count < startPop * 0.8 || c.Pop.Count > startPop * 1.5) problems.Add($"y{year}: population {c.Pop.Count}");
+            if (c.Life.AvgHappiness < 45 || c.Life.AvgHappiness > 85) problems.Add($"y{year}: happiness {c.Life.AvgHappiness:F0}");
+            if (c.Council.Funds > 150e6) problems.Add($"y{year}: funds piling up £{c.Council.Funds / 1e6:F0}m");
+            if (c.Tourism.Score < 20) problems.Add($"y{year}: tourism score {c.Tourism.Score:F0}");
+        }
+        Console.WriteLine($"      20 years in {sw.Elapsed.TotalMinutes:F1} min; funds ranged £{minFunds / 1e6:F1}m to £{maxFunds / 1e6:F1}m; {seasons} football seasons, {eventsHeld} events held");
+        foreach (var p in problems.Take(12)) Console.WriteLine("      problem: " + p);
+        Assert.True(problems.Count == 0, $"{problems.Count} out-of-range readings (first: {problems.FirstOrDefault()})");
+        Assert.True(seasons >= 19, $"the club played every season ({seasons})");
+        Assert.True(eventsHeld >= 20 * 20, $"events kept happening ({eventsHeld})");
     }
 }

@@ -17,7 +17,7 @@ public static class StartingMapTests
         Assert.Equal(0, c.Zones.Buildings.Count(b => b.Alive), "no buildings");
         Assert.Equal(0, c.Zones.Lots.Count(l => l.Alive), "no lots");
         Assert.Equal(0, c.Pop.Count, "nobody lives here yet");
-        Assert.True(Math.Abs(c.Council.Funds - new Economy.Council().Funds) < 0.01, "the road in cost the council nothing");
+        Assert.True(Math.Abs(c.Council.Funds - StartingMap.StartFunds) < 0.01, "the road in cost the council nothing");
         float size = c.Terrain.Size;
         var ends = c.Roads.Nodes.Where(n => n.Alive && n.Segs.Count == 1).Select(n => n.Pos).ToList();
         Assert.True(ends.Any(p => size - p.Y < 20), "the road reaches the map edge");

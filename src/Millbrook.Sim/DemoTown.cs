@@ -120,7 +120,7 @@ public static class DemoTown
         if (opt.Transport) PlaceTransport(city);
         if (opt.City) PlaceCity(city, opt.Transport);
         if (opt.Services && opt.Society) PlaceSociety(city, opt.City);
-        if (opt.Services && opt.Leisure) PlaceLeisure(city);
+        if (opt.Services && opt.Leisure) PlaceLeisure(city, opt.City);
         city.Pop._settling = false;
         city.Settle();
 
@@ -346,20 +346,37 @@ public static class DemoTown
         foreach (var (x, y) in new[] { (1350f, 262f), (1600f, 262f), (900f, 300f), (900f, 460f) }) Svc(c, ServiceType.CctvCamera, x, y + 8);
     }
 
-    static void PlaceLeisure(City c)
+    static void PlaceLeisure(City c, bool city)
     {
-        Road(c, V(1640, 999), null, V(1642, 690), RoadType.Street);
-        Road(c, V(1960, 999), null, V(1958, 690), RoadType.Street);
-        Road(c, V(1330, 742), V(1640, 738), V(1958, 735), RoadType.Street);
-        c.RefreshNetwork();
-        Svc(c, ServiceType.Stadium, 1800, 815);
-        Svc(c, ServiceType.LeisureCentre, 1570, 785);
-        Svc(c, ServiceType.PlayingFields, 1470, 690);
-        Svc(c, ServiceType.Hotel, 1600, 705);
-        Svc(c, ServiceType.VisitorCentre, 1680, 712);
-        Svc(c, ServiceType.Park, 1765, 695);
-        Svc(c, ServiceType.Museum, 1880, 702);
-        Svc(c, ServiceType.MarketSquare, 1200, 1325);
+        if (city)
+        {
+            // the city fills the town's north side, so its leisure quarter sits west of it, between the town and the river
+            Road(c, V(470, 1332), null, V(475, 1990), RoadType.Street);
+            c.RefreshNetwork();
+            Svc(c, ServiceType.Stadium, 380, 1700);
+            Svc(c, ServiceType.Park, 400, 1470);
+            Svc(c, ServiceType.PlayingFields, 390, 1880);
+            Svc(c, ServiceType.LeisureCentre, 535, 1560);
+            Svc(c, ServiceType.Hotel, 535, 1420);
+            Svc(c, ServiceType.VisitorCentre, 535, 1480);
+            Svc(c, ServiceType.Museum, 535, 1660);
+            Svc(c, ServiceType.MarketSquare, 535, 1760);
+        }
+        else
+        {
+            Road(c, V(1640, 999), null, V(1642, 690), RoadType.Street);
+            Road(c, V(1960, 999), null, V(1958, 690), RoadType.Street);
+            Road(c, V(1330, 742), V(1640, 738), V(1958, 735), RoadType.Street);
+            c.RefreshNetwork();
+            Svc(c, ServiceType.Stadium, 1800, 815);
+            Svc(c, ServiceType.LeisureCentre, 1570, 785);
+            Svc(c, ServiceType.PlayingFields, 1470, 690);
+            Svc(c, ServiceType.Hotel, 1600, 705);
+            Svc(c, ServiceType.VisitorCentre, 1680, 712);
+            Svc(c, ServiceType.Park, 1765, 695);
+            Svc(c, ServiceType.Museum, 1880, 702);
+            Svc(c, ServiceType.MarketSquare, 1200, 1325);
+        }
         // the demo's club starts a season straight away (a new town's club waits for August)
         c.GrowNow();
         if (c.Football.Active) c.Football.StartSeason(c.Clock.Day);

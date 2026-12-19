@@ -275,7 +275,7 @@ public static class Phase5Gate
 {
     /// <summary>Saves and loads in its own method, so nothing of the old city lingers in the caller's frame.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    static City Reload(City c)
+    internal static City Reload(City c)
     {
         var ms = new MemoryStream();
         SaveGame.Save(c, ms);

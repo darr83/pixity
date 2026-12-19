@@ -12,6 +12,10 @@ public sealed class Council
     public double RoadUpkeepPerMetre = 0.12; // per month
     public double TaxRate = 1.0;             // council tax multiplier (0.5–1.5)
     public double GrantPerResident = 18;     // central government grant per resident per month
+    /// <summary>Social care, libraries, planning, highways admin and the town hall, per resident per month.
+    /// It grows with the town: a big town has more care homes, more paperwork and more of everything,
+    /// so a city can't simply print money from council tax.</summary>
+    public static double CentralCostPerResident(int residents) { double k = residents / 1000.0; return 4 + 0.9 * k + 0.02 * k * k; }
     public double UtilityBillHome = 55, UtilityBillPerJob = 6;
     /// <summary>Budget multiplier per service category (Education, Health, Emergency, Death care, Utilities).</summary>
     public readonly double[] Budget = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
@@ -47,9 +51,9 @@ public sealed class Council
         public double Benefits, WelfareGrant, PolicyCosts, PolicyIncome, LoanIn, LoanRepayments, CtReduction;
         public double[] ServiceUpkeep = new double[Categories];
         // Phase 6: leisure fees and the football ground's rent, events, and tourism (tourist tax, hotel rates, tours)
-        public double LeisureIncome, EventIncome, EventCosts, TourismIncome;
+        public double LeisureIncome, EventIncome, EventCosts, TourismIncome, CentralCosts;
         public double Income => CouncilTax + SocialRents + BusinessRates + LotSales + Grants + UtilityBills + Fares + ParkingFees + TaxiLicences + WelfareGrant + PolicyIncome + LoanIn + LeisureIncome + EventIncome + TourismIncome;
-        public double Spending => RoadBuilding + SocialUpkeep + RoadUpkeep + ServiceBuilding + ServiceUpkeep.Sum() + Funerals + Concessions + FleetCosts + Benefits + PolicyCosts + LoanRepayments + EventCosts;
+        public double Spending => RoadBuilding + SocialUpkeep + RoadUpkeep + ServiceBuilding + ServiceUpkeep.Sum() + Funerals + Concessions + FleetCosts + Benefits + PolicyCosts + LoanRepayments + EventCosts + CentralCosts;
     }
     public Month Current = new();
     public readonly List<Month> History = new();
@@ -108,6 +112,7 @@ public sealed class Council
         }
         m.RoadUpkeep += roadMetres * RoadUpkeepPerMetre;
         m.Grants += residents * GrantPerResident;
+        m.CentralCosts += residents * CentralCostPerResident(residents);
         for (int i = 0; i < serviceUpkeep.Length && i < Categories; i++) m.ServiceUpkeep[i] += serviceUpkeep[i];
         m.TaxiLicences += licensedCabs * TaxiLicenceFee;
         double extra = 0;
@@ -124,7 +129,7 @@ public sealed class Council
         m.LoanRepayments += repay;
         // fares, parking, concessions, fleet costs and retraining are paid as they happen
         Funds += m.CouncilTax + m.SocialRents + m.BusinessRates + m.Grants + m.UtilityBills + m.TaxiLicences + extra - repay
-               - m.SocialUpkeep - m.RoadUpkeep - m.ServiceUpkeep.Sum();
+               - m.SocialUpkeep - m.RoadUpkeep - m.ServiceUpkeep.Sum() - m.CentralCosts;
         History.Add(m);
         Current = new Month { Index = m.Index + 1 };
     }
