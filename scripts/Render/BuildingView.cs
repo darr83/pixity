@@ -55,6 +55,8 @@ public partial class BuildingView : Node3D
             if (lot.Building < 0) continue;
             var b = _city.Zones.Buildings[lot.Building];
             s = s * 31 + (int)b.State * 3 + (b.Households.Count > 0 ? 1 : 0) + (b.Alive ? 0 : 11);
+            var biz = _city.Market.Of(b);
+            if (biz != null) s = s * 7 + (int)biz.Kind * 2 + (biz.Open ? 1 : 0);
         }
         return s;
     }
@@ -257,49 +259,20 @@ public partial class BuildingView : Node3D
                 Homes.Tower(_kit.On(fp, g), lot, b, info.Floors, info.FloorHeight);
                 break;
             case Style.Shops:
-            {
-                var front = (seed % 5) switch { 0 => Pal.Teal, 1 => Pal.Navy, 2 => Pal.Mustard, 3 => Pal.Plum, _ => Pal.Bus };
-                var upper = (seed >> 3) % 2 == 0 ? Pal.Brick : Pal.Render;
-                mb.GableHouse(fp, g, wallH, 2.4f, upper, upper.Darkened(0.18f), Pal.Slate, Pal.SlateD);
-                // shop front and awning on the street side
-                var inside = centre;
-                var a = fp[0]; var c = fp[1];
-                mb.Wall(Off(a, c, inside, 0.06f).Item1, Off(a, c, inside, 0.06f).Item2, g, g + 2.9f, inside, front);
-                WindowBand(mb, a, c, inside, g + 0.5f, 1.8f, 1.0f, seed, 0.1f, Pal.Glass);
-                var d = Geo.Norm(c - a); var outN = OutNormal(a, c, inside);
-                mb.Box((a + c) * 0.5f + outN * 0.7f, d, SV2.Distance(a, c) * 0.48f, 0.7f, g + 2.9f, g + 3.1f, front.Lightened(0.15f), front.Lightened(0.15f));
-                Windows(mb, fp[0], fp[1], centre, g + info.FloorHeight, info, 1, seed, 1);
+                Work.Shop(_kit.On(fp, g), lot, b, _city.Market.Of(b), info.Floors, info.FloorHeight);
                 break;
-            }
             case Style.Offices:
-            {
-                var col = (seed % 2) == 0 ? Pal.Concrete : Pal.Stone;
-                mb.Prism(fp, g, g + wallH, col, col.Darkened(0.2f), Pal.RoofFlat);
-                Parapet(mb, fp, g + wallH);
-                for (int f = 0; f < info.Floors; f++)
-                    for (int side = 0; side < 4; side++)
-                        WindowBand(mb, fp[side], fp[(side + 1) % 4], centre, g + f * info.FloorHeight + 0.9f, 1.7f, 0.6f, seed + (uint)(f * 4 + side), 0.4f);
-                // roof plant
-                var rc = centre;
-                mb.Box(rc, Geo.Norm(fp[1] - fp[0]), 2.5f, 1.8f, g + wallH, g + wallH + 1.8f, Pal.Rock, Pal.RoofFlat);
+                Work.Offices(_kit.On(fp, g), lot, b, _city.Market.Of(b), info.Floors, info.FloorHeight);
                 break;
-            }
+            case Style.OfficeTower:
+                Work.OfficeTower(_kit.On(fp, g), lot, b, info.Floors, info.FloorHeight);
+                break;
             case Style.Factory:
-            {
-                var col = (seed % 2) == 0 ? Pal.Navy.Lightened(0.25f) : Pal.Teal.Darkened(0.1f);
-                // ridge runs back to front on factories: rotate footprint order
-                var rot = new[] { fp[1], fp[2], fp[3], fp[0] };
-                mb.GableHouse(rot, g, wallH, 2.2f, col, col.Darkened(0.2f), Pal.RoofFlat, Pal.RoofFlat.Darkened(0.15f));
-                Door(mb, fp[0], fp[1], centre, g, 0.3f, 5.5f, 5f, Pal.PaveD);
-                mb.Box(fp[2] + Geo.Norm(fp[0] - fp[2]) * 4, new SV2(1, 0), 0.8f, 0.8f, g, g + wallH + 7, Pal.BrickD, Pal.BrickD); // chimney stack
+                Work.Factory(_kit.On(fp, g), lot, b, _city.Market.Of(b), wallH);
                 break;
-            }
             default:
-            {
-                mb.Prism(fp, g, g + wallH, Pal.Concrete, Pal.Concrete.Darkened(0.2f), Pal.RoofFlat);
-                for (int k = 0; k < 3; k++) Door(mb, fp[0], fp[1], centre, g, 0.25f + k * 0.25f, 4.5f, 4f, Pal.PaveD);
+                Work.Warehouse(_kit.On(fp, g), lot, b, wallH);
                 break;
-            }
         }
     }
 

@@ -32,9 +32,6 @@ public partial class ArtShots : Node
         if (c.Clock.Seconds < goal) c.RunFor(goal - c.Clock.Seconds);
         Game.Speed = 0;
         Plan();
-        var tmb = new MeshBuilder(); tmb.Box(SV2.Zero, new SV2(1, 0), 1, 1, 0, 1, new Color(1, 1, 1, 1), new Color(0.5f, 0.5f, 0.5f, 0.3f));
-        var tm = tmb.Commit(); var ca = tm.SurfaceGetArrays(0)[(int)Mesh.ArrayType.Color].AsColorArray();
-        Log($"colour readback: {ca[0]} {ca[^1]} format {tm.SurfaceGetFormat(0)}");
         if (Only != null) _shots.RemoveAll(s => !Only.Any(o => s.name.Contains(o)));
         Log($"{_shots.Count} shots planned, {c.Pop.Count} people, {c.Traffic.Active} vehicles, {c.Travel.Peds.Active} walkers");
     }
