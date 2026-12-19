@@ -3,22 +3,23 @@ using Godot;
 namespace MillbrookGame.Render;
 
 /// <summary>
-/// Orthographic isometric camera. Rotates in 90° steps, zooms in fixed steps and snaps
-/// to whole low-res pixels so the pixel art never shimmers.
+/// Orthographic isometric camera. Rotates in 90° steps and zooms in fixed steps.
 /// </summary>
 public partial class IsoCamera : Node3D
 {
     public Camera3D Cam;
     public Vector3 Target = new(1300, 6, 1300);
     public int Yaw;                       // 0..3
-    public int ZoomIndex = 3;
-    public static readonly float[] Zooms = { 60, 100, 160, 260, 420, 680, 1000 };
+    public int ZoomIndex = 4;
+    public static readonly float[] Zooms = { 32, 60, 100, 160, 260, 420, 680, 1000 };
     public int LowResHeight = 450;
     public float Pitch = 30f;
     float _yawAnim;                       // smooth rotation, degrees
     public float PanSpeed = 1.0f;
 
     public float OrthoSize => Zooms[ZoomIndex];
+    /// <summary>How far the camera sits back from its target; just enough to see the ground at the bottom of the screen.</summary>
+    public float Distance => OrthoSize * 1.1f + 300;
 
     public override void _Ready()
     {
@@ -29,6 +30,8 @@ public partial class IsoCamera : Node3D
     }
 
     float YawDegrees => 45 + 90 * Yaw;
+    /// <summary>The current (animated) view direction in degrees.</summary>
+    public float YawNow => _yawAnim;
 
     public void Rotate(int dir) { Yaw = (Yaw + dir + 4) % 4; }
     public void Zoom(int dir) { ZoomIndex = Mathf.Clamp(ZoomIndex + dir, 0, Zooms.Length - 1); }
@@ -39,7 +42,7 @@ public partial class IsoCamera : Node3D
 
     public void Pan(Vector2 screenDelta)
     {
-        // screen pixels (low-res) to world metres
+        // screen pixels to world metres
         float ps = OrthoSize / LowResHeight;
         Target += ScreenRight * (-screenDelta.X * ps) + ScreenUp * (screenDelta.Y * ps / Mathf.Sin(Mathf.DegToRad(Pitch)));
     }
@@ -56,12 +59,6 @@ public partial class IsoCamera : Node3D
     {
         Cam.Size = OrthoSize;
         var basis = Basis.FromEuler(new Vector3(Mathf.DegToRad(-Pitch), Mathf.DegToRad(_yawAnim), 0));
-        var pos = Target + basis.Z * 1500;
-        // pixel snap in camera space
-        float ps = OrthoSize / LowResHeight;
-        var local = basis.Inverse() * pos;
-        local.X = Mathf.Round(local.X / ps) * ps;
-        local.Y = Mathf.Round(local.Y / ps) * ps;
-        Cam.GlobalTransform = new Transform3D(basis, basis * local);
+        Cam.GlobalTransform = new Transform3D(basis, Target + basis.Z * Distance);
     }
 }

@@ -9,7 +9,7 @@ using SV2 = System.Numerics.Vector2;
 namespace MillbrookGame;
 
 /// <summary>
-/// Boots the game: low-resolution 3D view scaled up with the pixel post shader, the HUD on top,
+/// Boots the game: the lit 3D view (sun, sky light, soft shadows) with the HUD on top,
 /// and the simulation stepped every frame within a time budget.
 /// </summary>
 public partial class Main : Node
@@ -21,7 +21,6 @@ public partial class Main : Node
     public readonly List<Tool> ToolList = new();
     public int Speed = 1;                 // 0 pause, 1..3
     public static readonly double[] SpeedFactor = { 0, 10, 60, 240 }; // game seconds per real second
-    public int PixelScale = 2;
     public bool MouseHover = true;
 
     SubViewportContainer _container;
@@ -35,7 +34,8 @@ public partial class Main : Node
     ServiceView _services;
     public DataOverlay Data;
     Overlay _overlay;
-    ShaderMaterial _toon, _post;
+    ShaderMaterial _world3d;
+    DirectionalLight3D _sun;
     Godot.Environment _env;
     double _simDebt;
     public double LastSimMs, LastViewMs;
@@ -55,26 +55,35 @@ public partial class Main : Node
         var args = OS.GetCmdlineUserArgs();
         GetWindow().Title = "Millbrook";
 
-        _container = new SubViewportContainer { Stretch = true, StretchShrink = PixelScale, TextureFilter = CanvasItem.TextureFilterEnum.Nearest };
+        _container = new SubViewportContainer { Stretch = true, StretchShrink = 1 };
         _container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _container.MouseFilter = Control.MouseFilterEnum.Ignore;
         AddChild(_container);
-        _vp = new SubViewport { Msaa3D = Viewport.Msaa.Disabled, HandleInputLocally = false };
+        _vp = new SubViewport { Msaa3D = Viewport.Msaa.Msaa4X, HandleInputLocally = false, PositionalShadowAtlasSize = 0 };
         _container.AddChild(_vp);
-        _post = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/pixel_post.gdshader") };
-        var pal = Pal.PostPalette();
-        _post.SetShaderParameter("palette", pal);
-        _post.SetShaderParameter("palette_size", pal.Length);
-        _container.Material = _post;
 
         _world = new Node3D { Name = "World" };
         _vp.AddChild(_world);
-        _env = new Godot.Environment { BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("8fb8d8"), TonemapMode = Godot.Environment.ToneMapper.Linear };
+        _env = new Godot.Environment
+        {
+            BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("cfe0ee"),
+            AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("c6d4e6"), AmbientLightEnergy = 0.5f, AmbientLightSkyContribution = 0,
+            TonemapMode = Godot.Environment.ToneMapper.Filmic, TonemapExposure = 1.0f, TonemapWhite = 6f,
+            SsaoEnabled = true, SsaoRadius = 1.6f, SsaoIntensity = 1.4f,
+            AdjustmentEnabled = true, AdjustmentSaturation = 1.08f, AdjustmentContrast = 1.04f,
+        };
         _world.AddChild(new WorldEnvironment { Environment = _env });
+        _sun = new DirectionalLight3D
+        {
+            Name = "Sun", LightEnergy = 1.25f, LightColor = new Color("fff1dc"), ShadowEnabled = true, ShadowBlur = 1.4f,
+            DirectionalShadowMode = DirectionalLight3D.ShadowMode.Parallel4Splits, ShadowBias = 0.06f, ShadowNormalBias = 1.2f,
+            RotationDegrees = new Vector3(-52, -118, 0),
+        };
+        _world.AddChild(_sun);
         Cam = new IsoCamera { Name = "Camera" };
         _world.AddChild(Cam);
 
-        _toon = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/toon.gdshader") };
+        _world3d = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/world.gdshader") };
         _terrain = new TerrainView(); _world.AddChild(_terrain);
         _roads = new RoadView(); _world.AddChild(_roads);
         _buildings = new BuildingView(); _world.AddChild(_buildings);
@@ -108,6 +117,13 @@ public partial class Main : Node
             var file = args.First(a => a.StartsWith("--benchmark")).Split('=').ElementAtOrDefault(1) ?? "user://benchmark.txt";
             int frames = int.TryParse(args.FirstOrDefault(a => a.StartsWith("--frames="))?.Split('=')[1], out int f) ? f : 600;
             AddChild(new Testing.Benchmark { Game = this, OutFile = file, Quit = args.Contains("--quit"), Frames = frames });
+        }
+        else if (args.Any(a => a.StartsWith("--artshots")))
+        {
+            var dir = args.First(a => a.StartsWith("--artshots")).Split('=').ElementAtOrDefault(1) ?? "user://artshots";
+            var only = args.FirstOrDefault(a => a.StartsWith("--only="))?.Split('=')[1].Split(',');
+            if (args.Contains("--big")) NewCity(true, big: true);
+            AddChild(new Testing.ArtShots { Game = this, OutDir = dir, Only = only });
         }
         else if (args.Any(a => a.StartsWith("--autotest")))
         {
@@ -144,13 +160,13 @@ public partial class Main : Node
     void AttachCity(City city)
     {
         City = city;
-        _terrain.Setup(city, _toon);
-        _roads.Setup(city, _toon);
-        _buildings.Setup(city, _toon);
-        _trees.Setup(city, _toon, _buildings);
+        _terrain.Setup(city, _world3d);
+        _roads.Setup(city, _world3d);
+        _buildings.Setup(city, _world3d);
+        _trees.Setup(city, _world3d, _buildings);
         _traffic.Setup(city);
-        _services.Setup(city, _toon);
-        _transport.Setup(city, _toon, _traffic.Mat);
+        _services.Setup(city, _world3d);
+        _transport.Setup(city, _world3d, _traffic.Mat);
         Data.Setup(city);
         _overlay.Setup(city);
         foreach (var t in ToolList) t.Cancel();
@@ -211,6 +227,8 @@ public partial class Main : Node
         LastSimMs = sw.Elapsed.TotalMilliseconds;
 
         Cam.LowResHeight = (int)(_vp.Size.Y);
+        // shadows cover what the camera can see at this zoom
+        _sun.DirectionalShadowMaxDistance = Cam.Distance + Cam.OrthoSize * 1.4f;
         KeyboardPan(delta);
         sw.Restart();
         _terrain.UpdateDirty();
@@ -249,14 +267,25 @@ public partial class Main : Node
         double h = City.Clock.TimeOfDay / 3600.0;
         // sunrise ~6:30, sunset ~19:30 in spring
         float day = Mathf.Clamp((float)Math.Min((h - 5.5) / 2, (20.5 - h) / 2), 0, 1);
-        var tint = new Vector3(0.32f, 0.36f, 0.62f).Lerp(new Vector3(1, 1, 1), day);
         var dusk = 1 - Mathf.Abs(day - 0.5f) * 2;
-        tint += new Vector3(0.12f, 0.03f, -0.05f) * dusk * 0.6f;
-        _toon.SetShaderParameter("tint", tint);
-        _toon.SetShaderParameter("night", 1 - day);
+        // the sun stays over the viewer's shoulder whichever way the camera faces, so fronts are always lit;
+        // it climbs through the day and drops low at dawn and dusk. The sky light turns blue at night.
+        float arc = Mathf.Clamp((float)((h - 6) / 14.0), 0, 1);
+        _sun.RotationDegrees = new Vector3(-(22 + 30 * Mathf.Sin(arc * Mathf.Pi)), Cam.YawNow + 35 - 30 * (arc - 0.5f), 0);
+        // at night the same light is a dim blue moon
+        _sun.LightEnergy = 1.6f * day + 0.3f * (1 - day);
+        _sun.LightColor = new Color("a4b0c8").Lerp(new Color("fff1dc"), day).Lerp(new Color("ffb070"), dusk * 0.6f);
+        _sun.ShadowEnabled = true;
+        _env.AmbientLightColor = new Color("4a5266").Lerp(new Color("c6d4e6"), day);
+        _env.AmbientLightEnergy = 0.55f - 0.05f * day;
+        var tint = new Vector3(0.82f, 0.85f, 0.94f).Lerp(new Vector3(1, 1, 1), day);
+        _world3d.SetShaderParameter("tint", tint);
+        _world3d.SetShaderParameter("night", 1 - day);
         _traffic.Mat.SetShaderParameter("tint", tint);
+        _traffic.Mat.SetShaderParameter("night", 1 - day);
         _terrain.WaterMat?.SetShaderParameter("tint", tint);
-        _env.BackgroundColor = new Color(0.56f * tint.X, 0.72f * tint.Y, 0.85f * tint.Z);
+        _roads.PoolMat.SetShaderParameter("night", 1 - day);
+        _env.BackgroundColor = new Color("1c2440").Lerp(new Color("cfe0ee"), day).Lerp(new Color("f0c8a0"), dusk * 0.35f);
     }
 
     // ---------------------------------------------------------------- input
@@ -265,7 +294,7 @@ public partial class Main : Node
     public bool ScreenToGround(Vector2 screen, out SV2 ground)
     {
         ground = default;
-        var vpPos = screen / PixelScale;
+        var vpPos = screen;
         var o = Cam.Cam.ProjectRayOrigin(vpPos);
         var d = Cam.Cam.ProjectRayNormal(vpPos);
         var t = City.Terrain;
@@ -309,7 +338,7 @@ public partial class Main : Node
         }
         else if (e is InputEventMouseMotion mm && _dragging)
         {
-            Cam.Pan((mm.Position - _dragFrom) / PixelScale);
+            Cam.Pan(mm.Position - _dragFrom);
             _dragFrom = mm.Position;
         }
         else if (e is InputEventKey k && k.Pressed && !k.Echo)
@@ -338,14 +367,9 @@ public partial class Main : Node
                 case Key.I: SetTool(ToolList[0]); break;
                 case Key.F5: SaveGame(); break;
                 case Key.F9: LoadGame(); break;
-                case Key.P: TogglePalette(); break;
-                case Key.F2: SetPixelScale(PixelScale == 2 ? 3 : PixelScale == 3 ? 4 : 2); break;
             }
         }
     }
 
-    bool _palette = true;
-    void TogglePalette() { _palette = !_palette; _post.SetShaderParameter("use_palette", _palette); Hud.Toast(_palette ? "Palette on" : "Palette off"); }
 
-    public void SetPixelScale(int s) { PixelScale = s; _container.StretchShrink = s; Hud.Toast($"Pixel size {s}x"); }
 }

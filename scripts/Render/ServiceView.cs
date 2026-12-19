@@ -33,7 +33,7 @@ public partial class ServiceView : Node3D
 
     MeshInstance3D Add()
     {
-        var mi = new MeshInstance3D { MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        var mi = new MeshInstance3D { MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
         AddChild(mi);
         return mi;
     }
@@ -101,18 +101,9 @@ public partial class ServiceView : Node3D
 
     static void Ground(MeshBuilder mb, SV2[] q, float g, Color c) => mb.GroundQuad(q[0], q[1], q[2], q[3], g, c);
 
-    /// <summary>Flat-roofed block with window bands on every floor; returns its roof height.</summary>
-    static float Block(MeshBuilder mb, SV2[] q, float g, int floors, Color wall, uint seed, float floorH = 3.4f, Color? roof = null, float spacing = 1.6f)
-    {
-        float top = g + floors * floorH;
-        mb.Prism(q, g, top, wall, wall.Darkened(0.18f), roof ?? Pal.RoofFlat);
-        BuildingView.Parapet(mb, q, top);
-        var c = Mid(q);
-        for (int f = 0; f < floors; f++)
-            for (int side = 0; side < 4; side++)
-                BuildingView.WindowBand(mb, q[side], q[(side + 1) % 4], c, g + f * floorH + 1.0f, 1.4f, spacing, seed + (uint)(f * 4 + side), 0.45f);
-        return top;
-    }
+    /// <summary>Flat-roofed block with framed windows on every floor; returns its roof height.</summary>
+    static float Block(MeshBuilder mb, SV2[] q, float g, int floors, Color wall, uint seed, float floorH = 3.4f, Color? roof = null, float spacing = 1.6f,
+        Civic.Gap gap = Civic.Gap.Centre) => Civic.Block(mb, q, g, floors, wall, seed, floorH, roof, spacing, Kit.Win.Modern, null, gap);
 
     static void Fence(MeshBuilder mb, SV2[] q, float g, Color col, float h = 1.4f, bool front = true)
     {
@@ -123,12 +114,7 @@ public partial class ServiceView : Node3D
         }
     }
 
-    static void Sign(MeshBuilder mb, Lot l, float u, float g, Color face)
-    {
-        var p = l.At(u, 0.04f);
-        mb.Box(p, Across(l), 1.6f, 0.15f, g + 0.4f, g + 1.6f, face, face);
-        mb.Box(p, Across(l), 0.08f, 0.08f, g, g + 0.4f, Pal.StoneD, Pal.StoneD);
-    }
+    static void Sign(MeshBuilder mb, Lot l, float u, float g, Color face) => Civic.Sign(mb, l.At(u, 0.04f), Across(l), g, face);
 
     static void Bay(MeshBuilder mb, Lot l, float u0, float v0, float u1, float v1, float g)
     {
@@ -159,7 +145,7 @@ public partial class ServiceView : Node3D
                 // hopscotch and a painted circle
                 for (int i = 0; i < 4; i++) Ground(mb, R(l, 0.2f + i * 0.04f, 0.72f, 0.23f + i * 0.04f, 0.76f), g + 0.04f, i % 2 == 0 ? Pal.Yellow : Pal.Mark);
                 mb.Cylinder(l.At(0.7f, 0.78f), 3, g + 0.03f, g + 0.05f, Pal.Teal, Pal.Teal, 10);
-                Fence(mb, yard, g, Pal.Navy, 1.6f);
+                Fence(mb, yard, g, new Color("2f6b4f"), 1.6f);
                 mb.Box(l.At(0.84f, 0.25f), Across(l), 2.2f, 1.4f, g, g + 2.4f, Pal.Mustard, Pal.Mustard.Darkened(0.2f)); // climbing frame
                 Sign(mb, l, 0.85f, g, Pal.Teal);
                 break;
@@ -194,10 +180,8 @@ public partial class ServiceView : Node3D
             {
                 Ground(mb, all, g, Pal.Lawn);
                 var q = R(l, 0.08f, 0.15f, 0.6f, 0.6f);
-                mb.GableHouse(q, g, 2 * 3.1f, 2.4f, Pal.Render, Pal.RenderD, Pal.Tile, Pal.TileD);
-                BuildingView.WindowBand(mb, q[0], q[1], Mid(q), g + 1.0f, 1.3f, 2f, seed);
-                BuildingView.WindowBand(mb, q[0], q[1], Mid(q), g + 4.1f, 1.3f, 2f, seed + 1);
-                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.5f, 2.3f, 1.8f, Pal.Glass);
+                Civic.Gabled(mb, q, g, 2 * 3.1f, 2.4f, Pal.Render, Pal.Tile, seed);
+                Civic.Door(mb, q, g, 0.5f, 2.3f, 1.8f, Pal.Glass);
                 Cross(mb, l.At(0.34f, 0.15f) - Back(l) * 0.12f, Across(l), g + 4.6f, Pal.LeafL);
                 Bay(mb, l, 0.64f, 0.08f, 0.95f, 0.95f, g);
                 break;
@@ -223,13 +207,10 @@ public partial class ServiceView : Node3D
             {
                 Ground(mb, all, g, Pal.Lawn);
                 var q = R(l, 0.08f, 0.12f, 0.75f, 0.45f);
-                mb.GableHouse(q, g, 2 * 3.0f, 2.8f, Pal.Buff, Pal.Buff.Darkened(0.15f), Pal.Slate, Pal.SlateD);
-                BuildingView.WindowBand(mb, q[0], q[1], Mid(q), g + 1.0f, 1.3f, 2.4f, seed);
-                BuildingView.WindowBand(mb, q[0], q[1], Mid(q), g + 4.0f, 1.3f, 2.4f, seed + 1);
-                BuildingView.WindowBand(mb, q[2], q[3], Mid(q), g + 1.0f, 1.3f, 2.4f, seed + 2);
-                mb.Prism(R(l, 0.3f, 0.45f, 0.55f, 0.55f), g, g + 2.6f, Pal.Glass, Pal.Glass.Darkened(0.1f), Pal.White); // conservatory
+                Civic.Gabled(mb, q, g, 2 * 3.0f, 2.8f, Pal.Buff, Pal.Slate, seed);
+                mb.Prism(R(l, 0.3f, 0.45f, 0.55f, 0.55f), g, g + 2.6f, Civic.Glass, Civic.Glass, Kit.White); // conservatory
                 Ground(mb, R(l, 0.15f, 0.62f, 0.85f, 0.9f), g + 0.02f, Pal.Path);
-                for (int i = 0; i < 4; i++) mb.Box(l.At(0.25f + i * 0.17f, 0.76f), Across(l), 0.8f, 0.3f, g, g + 0.5f, Pal.Trunk, Pal.Trunk); // benches
+                for (int i = 0; i < 4; i++) Models.Place(mb, "props", "prop_bench", l.At(0.25f + i * 0.17f, 0.76f), g, Across(l)); // benches
                 Ground(mb, R(l, 0.78f, 0.1f, 0.96f, 0.5f), g + 0.02f, Pal.AsphaltL);
                 break;
             }
@@ -237,13 +218,19 @@ public partial class ServiceView : Node3D
             {
                 Ground(mb, all, g, Pal.PaveD);
                 var q = R(l, 0.08f, 0.3f, 0.7f, 0.85f);
-                Block(mb, q, g, 2, Pal.Brick, seed, 4.2f);
-                for (int i = 0; i < 3; i++) BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.2f + i * 0.3f, 4f, 3.6f, Pal.Bus);
+                Block(mb, q, g, 2, Pal.Brick, seed, 4.2f, null, 1.6f, Civic.Gap.All);
+                for (int i = 0; i < 3; i++) Civic.Door(mb, q, g, 0.2f + i * 0.3f, 4f, 3.6f, Pal.Bus);
+                Civic.K(mb, q, g).OnWall(0, 0, Civic.K(mb, q, g).W, 4.5f, 5.3f, 0.04f, Pal.Bus);   // red fascia band
                 Ground(mb, R(l, 0.08f, 0f, 0.7f, 0.3f), g + 0.02f, Pal.Asphalt);
                 var tower = l.At(0.84f, 0.65f);
-                mb.Box(tower, Across(l), 2.2f, 2.2f, g, g + 16, Pal.BrickD, Pal.RoofFlat); // drill tower
-                BuildingView.WindowBand(mb, tower - Across(l) * 2.2f - Back(l) * 2.2f, tower + Across(l) * 2.2f - Back(l) * 2.2f, tower, g + 5, 1.5f, 2f, 1);
-                BuildingView.WindowBand(mb, tower - Across(l) * 2.2f - Back(l) * 2.2f, tower + Across(l) * 2.2f - Back(l) * 2.2f, tower, g + 10, 1.5f, 2f, 2);
+                {
+                    // the drill tower: open window holes on each floor for ladder drills
+                    var tk = new Kit(mb).At(tower - Across(l) * 2.2f - Back(l) * 2.2f, Across(l), g);
+                    tk.W = tk.D = 4.4f;
+                    tk.Box(0, 0, 0, 4.4f, 4.4f, 16, Pal.BrickD);
+                    tk.FlatRoof(0, 0, 4.4f, 4.4f, 16, Pal.RoofFlat, Kit.Coping, 0.6f);
+                    for (int f = 1; f < 5; f++) for (int sd = 0; sd < 4; sd++) tk.OnWall(sd, 1.4f, 3.0f, f * 3.2f, f * 3.2f + 1.8f, 0.03f, Pal.Ink);
+                }
                 break;
             }
             case ServiceType.PoliceStation:
@@ -251,7 +238,7 @@ public partial class ServiceView : Node3D
                 Ground(mb, all, g, Pal.Pave);
                 var q = R(l, 0.08f, 0.15f, 0.7f, 0.6f);
                 Block(mb, q, g, 3, Pal.Stone, seed, 3.4f);
-                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.5f, 2.6f, 2f, Pal.Navy);
+                Civic.Door(mb, q, g, 0.5f, 2.6f, 2f, Pal.Navy);
                 var lamp = l.At(0.39f, 0.15f) - Back(l) * 0.8f;
                 mb.Box(lamp, Across(l), 0.08f, 0.08f, g, g + 2.6f, Pal.Ink, Pal.Ink);
                 mb.Box(lamp, Across(l), 0.35f, 0.35f, g + 2.6f, g + 3.3f, Pal.Siren, Pal.White); // the blue lamp
@@ -263,8 +250,8 @@ public partial class ServiceView : Node3D
             {
                 Ground(mb, all, g, Pal.PaveD);
                 var q = R(l, 0.1f, 0.35f, 0.75f, 0.85f);
-                Block(mb, q, g, 1, Pal.Render, seed, 4.6f);
-                for (int i = 0; i < 4; i++) BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.15f + i * 0.23f, 3.6f, 3f, i % 2 == 0 ? Pal.LeafL : Pal.Yellow);
+                Block(mb, q, g, 1, Pal.Render, seed, 4.6f, null, 1.6f, Civic.Gap.All);
+                for (int i = 0; i < 4; i++) Civic.Door(mb, q, g, 0.15f + i * 0.23f, 3.6f, 3f, i % 2 == 0 ? Pal.LeafL : Pal.Yellow);
                 Ground(mb, R(l, 0.1f, 0f, 0.75f, 0.35f), g + 0.02f, Pal.Asphalt);
                 break;
             }
@@ -272,9 +259,8 @@ public partial class ServiceView : Node3D
             {
                 Ground(mb, all, g, Pal.Pave);
                 var q = R(l, 0.08f, 0.08f, 0.92f, 0.6f);
-                mb.GableHouse(q, g, 2 * 3.2f, 2.4f, Pal.StoneD, Pal.StoneD.Darkened(0.15f), Pal.Slate, Pal.SlateD);
+                Civic.Gabled(mb, q, g, 2 * 3.2f, 2.4f, Pal.StoneD, Pal.Slate, seed);
                 mb.Wall(q[0], q[1], g, g + 3.0f, Mid(q), Pal.Plum.Darkened(0.35f));
-                BuildingView.WindowBand(mb, q[0], q[1], Mid(q), g + 0.6f, 1.8f, 3f, seed, 0.6f);
                 Ground(mb, R(l, 0.08f, 0.66f, 0.92f, 0.95f), g + 0.02f, Pal.Asphalt);
                 break;
             }
@@ -286,7 +272,7 @@ public partial class ServiceView : Node3D
                 Ground(mb, R(l, 0.05f, 0.47f, 0.95f, 0.53f), g + 0.02f, Pal.Path);
                 var chapel = R(l, 0.38f, 0.04f, 0.62f, 0.2f);
                 var rot = new[] { chapel[1], chapel[2], chapel[3], chapel[0] };
-                mb.GableHouse(rot, g, 4.5f, 3.5f, Pal.Stone, Pal.StoneD, Pal.Slate, Pal.SlateD);
+                Civic.Gabled(mb, rot, g, 4.5f, 3.5f, Pal.Stone, Pal.Slate, seed);
                 var st = _city.Services.State(b);
                 int stones = 60 + st.Plots;
                 int perRow = 14, k = 0;
@@ -301,7 +287,7 @@ public partial class ServiceView : Node3D
                         mb.Box(l.At(u, v), Across(l), 0.4f, 0.12f, g, g + 0.7f + (h >> 12) % 3 * 0.15f, col2, col2.Lightened(0.1f));
                     }
                 foreach (var u in new[] { 0.03f, 0.97f })
-                    for (int i = 0; i < 6; i++) mb.Cone(l.At(u, 0.1f + i * 0.16f), 1.4f, 0.2f, g, g + 6, Pal.ForestD, 6);
+                    for (int i = 0; i < 6; i++) Models.Place(mb, "trees", "tree_conifer", l.At(u, 0.1f + i * 0.16f), g, Back(l), 0.8f);
                 Fence(mb, all, g, Pal.StoneD, 1.2f);
                 break;
             }
@@ -309,7 +295,7 @@ public partial class ServiceView : Node3D
             {
                 Ground(mb, all, g, Pal.Lawn);
                 var q = R(l, 0.15f, 0.12f, 0.75f, 0.5f);
-                mb.GableHouse(new[] { q[1], q[2], q[3], q[0] }, g, 5.5f, 3.8f, Pal.Buff, Pal.Buff.Darkened(0.15f), Pal.Slate, Pal.SlateD);
+                Civic.Gabled(mb, new[] { q[1], q[2], q[3], q[0] }, g, 5.5f, 3.8f, Pal.Buff, Pal.Slate, seed);
                 mb.Cylinder(l.At(0.8f, 0.4f), 1.3f, g, g + 18, Pal.BrickD, Pal.Ink, 8);
                 Ground(mb, R(l, 0.1f, 0.6f, 0.9f, 0.92f), g + 0.02f, Pal.Path);
                 for (int i = 0; i < 5; i++) mb.Box(l.At(0.18f + i * 0.16f, 0.76f), Across(l), 1.2f, 1.2f, g, g + 0.5f, Pal.Rape, Pal.Plum); // rose beds
@@ -351,8 +337,7 @@ public partial class ServiceView : Node3D
             {
                 Ground(mb, all, g, Pal.Lawn2);
                 var q = R(l, 0.12f, 0.15f, 0.62f, 0.55f);
-                mb.GableHouse(q, g, 8f, 4f, Pal.Brick, Pal.BrickD, Pal.Slate, Pal.SlateD);
-                BuildingView.WindowBand(mb, q[0], q[1], Mid(q), g + 2.5f, 4f, 2.6f, seed, 1.2f);
+                Civic.Gabled(mb, q, g, 8f, 4f, Pal.Brick, Pal.Slate, seed);
                 mb.Cylinder(l.At(0.75f, 0.3f), 1.2f, g, g + 24, Pal.BrickD, Pal.Ink, 8);
                 mb.Cylinder(l.At(0.78f, 0.72f), 5, g, g + 3, Pal.Concrete, Pal.WaterL, 12);
                 break;
@@ -384,8 +369,8 @@ public partial class ServiceView : Node3D
             {
                 Ground(mb, all, g, Pal.AsphaltL);
                 var shed = R(l, 0.1f, 0.35f, 0.75f, 0.9f);
-                mb.GableHouse(new[] { shed[1], shed[2], shed[3], shed[0] }, g, 8, 2, Pal.Teal.Darkened(0.15f), Pal.Teal.Darkened(0.3f), Pal.RoofFlat, Pal.RoofFlat.Darkened(0.15f));
-                for (int i = 0; i < 3; i++) BuildingView.Door(mb, shed[0], shed[1], Mid(shed), g, 0.2f + i * 0.3f, 5.5f, 4.5f, Pal.PaveD);
+                Civic.Shed(mb, shed, g, 8, 2, Pal.Teal.Darkened(0.15f), Pal.RoofFlat, seed);
+                for (int i = 0; i < 3; i++) Civic.Door(mb, shed, g, 0.2f + i * 0.3f, 5.5f, 4.5f, Pal.PaveD);
                 for (int i = 0; i < 4; i++) mb.Box(l.At(0.85f, 0.4f + i * 0.13f), Back(l), 1.8f, 1.1f, g, g + 1.4f, i % 2 == 0 ? Pal.Mustard : Pal.LeafL, Pal.Ink); // skips
                 break;
             }
@@ -395,9 +380,9 @@ public partial class ServiceView : Node3D
                 bool tram = b.Service == ServiceType.TramDepot;
                 Ground(mb, all, g, Pal.AsphaltL);
                 var shed = R(l, 0.08f, 0.42f, 0.92f, 0.95f);
-                mb.GableHouse(new[] { shed[1], shed[2], shed[3], shed[0] }, g, 8.5f, 2.5f, tram ? Pal.BrickD : Pal.Concrete, (tram ? Pal.BrickD : Pal.Concrete).Darkened(0.2f), Pal.RoofFlat, Pal.RoofFlat.Darkened(0.15f));
+                Civic.Shed(mb, shed, g, 8.5f, 2.5f, tram ? Pal.BrickD : new Color("8c9aa0"), Pal.RoofFlat, seed);
                 int doors = tram ? 3 : 4;
-                for (int i = 0; i < doors; i++) BuildingView.Door(mb, shed[0], shed[1], Mid(shed), g, (i + 0.5f) / doors, 5.5f, 4.8f, Pal.PaveD);
+                for (int i = 0; i < doors; i++) Civic.Door(mb, shed, g, (i + 0.5f) / doors, 5.5f, 4.8f, Pal.PaveD);
                 if (tram)
                     for (int i = 0; i < doors; i++)
                         foreach (var off in new[] { -0.72f, 0.72f })
@@ -413,7 +398,7 @@ public partial class ServiceView : Node3D
                     {
                         var p0 = l.At(0.12f + i * 0.14f, 0.12f + row * 0.15f);
                         var col = Pal.Lines[(k + (int)(seed % 8)) % Pal.Lines.Length];
-                        mb.Box(p0, Back(l), tram ? 7f : 5.6f, 1.25f, g, g + 3f, col, Pal.White);
+                        Models.Place(mb, "vehicles", tram ? "veh_tram" : (k % 3 == 2 ? "veh_dd" : "veh_bus"), p0 + Back(l) * (tram ? 7.2f : 5.7f), g, Back(l), 1f, col);
                     }
                 Sign(mb, l, 0.92f, g, tram ? Pal.Teal : Pal.Bus);
                 break;
@@ -426,7 +411,7 @@ public partial class ServiceView : Node3D
                 mb.Box(l.At(0.5f, 0.4f) - Back(l) * 0.15f, Across(l), 6f, 0.15f, g + 3.0f, g + 3.8f, Pal.Yellow, Pal.Yellow);
                 int idle = _city.Taxis.Cabs.Count(c => c.Firm == b.Id && c.State == Millbrook.Transport.CabState.Idle && c.Rank < 0);
                 for (int i = 0; i < Math.Min(idle, 6); i++)
-                    mb.Box(l.At(0.15f + i * 0.14f, 0.18f), Back(l), 2.2f, 0.9f, g, g + 1.5f, i % 2 == 0 ? Pal.Ink : Pal.Cars[i % Pal.Cars.Length], Pal.Ink);
+                    Models.Place(mb, "vehicles", i % 2 == 0 ? "veh_blackcab" : "veh_minicab", l.At(0.15f + i * 0.14f, 0.18f) + Back(l) * 2.3f, g, Back(l), 1f, i % 2 == 0 ? new Color(0.12f, 0.12f, 0.14f) : Pal.Cars[i % Pal.Cars.Length]);
                 break;
             }
             case ServiceType.CarPark:
@@ -468,7 +453,7 @@ public partial class ServiceView : Node3D
                 var q = R(l, 0.06f, 0.18f, 0.94f, 0.85f);
                 Block(mb, q, g, 2, Pal.Render, seed, 3.4f, null, 1.3f);
                 mb.Box(l.At(0.5f, 0.17f), Across(l), 6f, 0.25f, g + 3.0f, g + 4.0f, Pal.Teal, Pal.Teal); // fascia
-                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.5f, 3f, 2.4f, Pal.Teal);
+                Civic.Door(mb, q, g, 0.5f, 3f, 2.4f, Pal.Teal);
                 Sign(mb, l, 0.12f, g, Pal.Teal);
                 break;
             }
@@ -477,7 +462,7 @@ public partial class ServiceView : Node3D
                 Ground(mb, all, g, Pal.Lawn);
                 var q = R(l, 0.08f, 0.12f, 0.92f, 0.62f);
                 Block(mb, q, g, 3, Pal.Brick, seed, 3.0f, null, 1.2f);
-                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.3f, 1.6f, 2.2f, Pal.Navy);
+                Civic.Door(mb, q, g, 0.3f, 1.6f, 2.2f, Pal.Navy);
                 Ground(mb, R(l, 0.12f, 0.7f, 0.88f, 0.95f), g + 0.02f, Pal.Path);
                 Fence(mb, R(l, 0.04f, 0.66f, 0.96f, 0.98f), g, Pal.Hedge, 1.2f, false);
                 break;
@@ -487,8 +472,8 @@ public partial class ServiceView : Node3D
                 // a church-hall style building run by volunteers
                 Ground(mb, all, g, Pal.Pave);
                 var q = R(l, 0.1f, 0.15f, 0.9f, 0.85f);
-                mb.GableHouse(q, g, 3.6f, 2.4f, Pal.Buff, Pal.Buff.Darkened(0.18f), Pal.Slate, Pal.SlateD);
-                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.5f, 1.8f, 2.4f, Pal.Mustard);
+                Civic.Gabled(mb, q, g, 3.6f, 2.4f, Pal.Buff, Pal.Slate, seed);
+                Civic.Door(mb, q, g, 0.5f, 1.8f, 2.4f, Pal.Mustard);
                 for (int i = 0; i < 3; i++) mb.Box(l.At(0.25f + i * 0.25f, 0.08f), Across(l), 0.5f, 0.45f, g, g + 0.8f, Pal.Mustard, Pal.Mustard); // crates
                 break;
             }
@@ -531,7 +516,7 @@ public partial class ServiceView : Node3D
                 Ground(mb, all, g, Pal.Pave);
                 var q = R(l, 0.1f, 0.2f, 0.9f, 0.85f);
                 Block(mb, q, g, 2, Pal.Buff, seed, 3.2f, null, 1.4f);
-                BuildingView.Door(mb, q[0], q[1], Mid(q), g, 0.5f, 1.6f, 2.2f, Pal.Plum);
+                Civic.Door(mb, q, g, 0.5f, 1.6f, 2.2f, Pal.Plum);
                 Sign(mb, l, 0.15f, g, Pal.Plum);
                 break;
             }
@@ -577,12 +562,14 @@ public partial class ServiceView : Node3D
             mb.Quad(root + w0 - z, tip + w1 - z, tip - w1 - z, root - w0 - z, Pal.White.Darkened(0.12f));
         }
         var node = new Node3D { Position = hub, Rotation = new Vector3(0, Mathf.Atan2(facing.X, facing.Y), 0) };
-        node.AddChild(new MeshInstance3D { Mesh = mb.Commit(), MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        node.AddChild(new MeshInstance3D { Mesh = mb.Commit(), MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On });
         AddChild(node);
         _rotors.Add((node, seed % 100 / 16f));
     }
 
     // ---------------------------------------------------------------- dynamic: fires and bin bags
+
+    static readonly Color BinBag = new(0.13f, 0.14f, 0.16f, 0.9f);
 
     void BuildDynamic()
     {
@@ -603,10 +590,13 @@ public partial class ServiceView : Node3D
                 var p = SV2.Lerp(SV2.Lerp(fp[0], fp[1], (h % 100) / 100f), SV2.Lerp(fp[3], fp[2], (h % 100) / 100f), ((h >> 8) % 100) / 100f);
                 float flick = 0.6f + 0.4f * Mathf.Sin((float)_t * 9 + i * 1.7f);
                 float tall = (2.5f + (h >> 4) % 3) * flick * (0.5f + inc.Building % 3 * 0.1f + Math.Min(1, b.Damage * 3));
-                mb.Box(p, new SV2(1, 0), 0.9f, 0.9f, roof - 1, roof - 1 + tall, Pal.Bus, Pal.Mustard);
-                mb.Box(p, new SV2(0.7f, 0.7f), 0.5f, 0.5f, roof - 1 + tall * 0.4f, roof - 1 + tall * 1.25f, Pal.Yellow, Pal.Lit);
-                // smoke above
-                mb.Box(p + new SV2(1.5f, -1.5f) * (1 + i % 3), new SV2(1, 0), 1.2f, 1.2f, roof + tall + i * 1.6f, roof + tall + i * 1.6f + 1.8f, Pal.Rock.Darkened(0.3f), Pal.Rock);
+                // flames glow at night (vertex alpha below 0.5), with smoke drifting downwind
+                var flame = new Color(0.95f, 0.42f, 0.12f, 0.3f); var core = new Color(1f, 0.82f, 0.3f, 0.3f);
+                mb.Cone(p, 0.9f, 0.05f, roof - 1, roof - 1 + tall, flame, 6);
+                mb.Cone(p, 0.5f, 0.05f, roof - 1, roof - 1 + tall * 0.7f, core, 6);
+                var smoke = new Color(0.36f, 0.37f, 0.39f).Lerp(new Color(0.62f, 0.63f, 0.65f), i / 7f);
+                float sz = 0.9f + i * 0.25f;
+                mb.Cylinder(p + new SV2(1.2f, -1.2f) * (1 + i * 0.7f), sz, roof + tall + i * 1.4f, roof + tall + i * 1.4f + sz * 1.3f, smoke, smoke.Lightened(0.08f), 8);
             }
         }
         // bin bags piling up outside homes that missed their collection
@@ -619,7 +609,9 @@ public partial class ServiceView : Node3D
             for (int i = 0; i < bags; i++)
             {
                 var p = lot.At(0.12f + (i % 4) * 0.05f, 0.05f) + across * 0.2f * (i / 4);
-                mb.Box(p, across, 0.35f, 0.35f, lot.Ground, lot.Ground + 0.55f + (i / 4) * 0.4f, Pal.Ink, Pal.Ink.Lightened(0.15f));
+                float z = lot.Ground + (i / 4) * 0.45f;
+                mb.Cone(p, 0.34f, 0.14f, z, z + 0.55f, BinBag, 6);
+                mb.Cone(p, 0.12f, 0.03f, z + 0.55f, z + 0.72f, BinBag, 4);   // the tied neck
             }
         }
         _dynamic.Mesh = mb.Commit(_dynamic.Mesh as ArrayMesh);

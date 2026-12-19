@@ -2,49 +2,31 @@ using Godot;
 
 namespace MillbrookGame.Render;
 
-/// <summary>The fixed modern pixel palette. Meshes use these as vertex colours; the post shader snaps to them.</summary>
+/// <summary>The clean-style colour set (sRGB). Meshes use these as vertex colours; the scene's lights do the shading.</summary>
 public static class Pal
 {
     static Color C(int r, int g, int b) => new(r / 255f, g / 255f, b / 255f);
+    static Color H(string hex) => new(hex);
 
-    public static readonly Color Grass = C(104, 168, 76), GrassL = C(126, 186, 88), GrassD = C(84, 146, 70), GrassDD = C(60, 112, 62);
-    public static readonly Color Forest = C(46, 96, 64), ForestD = C(34, 74, 56);
-    public static readonly Color Water = C(58, 128, 204), WaterL = C(110, 180, 236), WaterD = C(42, 98, 176);
-    public static readonly Color Sand = C(214, 198, 146), Mud = C(150, 128, 92), Rock = C(140, 136, 128);
-    public static readonly Color Asphalt = C(74, 80, 98), AsphaltL = C(92, 98, 118), Pave = C(178, 182, 190), PaveD = C(150, 154, 166);
-    public static readonly Color Mark = C(240, 236, 222), Yellow = C(244, 196, 64);
-    public static readonly Color Lawn = C(140, 200, 96), Lawn2 = C(128, 190, 88), Hedge = C(56, 112, 64), Drive = C(198, 186, 166), Path = C(214, 204, 186);
-    public static readonly Color Dirt = C(196, 160, 112), DirtD = C(170, 136, 96);
-    public static readonly Color Brick = C(184, 86, 66), BrickD = C(140, 62, 54), Render = C(234, 228, 216), RenderD = C(192, 186, 178);
-    public static readonly Color Buff = C(214, 190, 150), Slate = C(100, 108, 136), SlateD = C(76, 84, 110), Tile = C(196, 104, 76), TileD = C(150, 74, 60);
-    public static readonly Color Stone = C(196, 190, 176), StoneD = C(152, 146, 136), Concrete = C(210, 206, 198), RoofFlat = C(120, 126, 140);
-    public static readonly Color Glass = C(156, 206, 236), Lit = C(255, 224, 140), Door = C(52, 44, 52);
-    public static readonly Color Trunk = C(108, 78, 58), Leaf = C(62, 140, 72), LeafL = C(96, 172, 82), LeafD = C(40, 102, 60);
-    public static readonly Color Rape = C(236, 210, 70), Wheat = C(214, 186, 112), Plough = C(150, 112, 80);
-    public static readonly Color Bus = C(214, 50, 52), Zone = C(80, 230, 140), White = C(250, 250, 250), Ink = C(24, 28, 40);
-    public static readonly Color Teal = C(56, 160, 150), Navy = C(60, 80, 130), Mustard = C(224, 172, 64), Plum = C(150, 72, 112), Scaffold = C(196, 150, 70);
-    public static readonly Color Siren = C(70, 120, 255), Hivis = C(220, 240, 60), Flame = C(255, 120, 40);
+    public static readonly Color Grass = H("8cb369"), GrassL = H("9cc078"), GrassD = H("7aa35c"), GrassDD = H("5f8a4c");
+    public static readonly Color Forest = H("4f7a4a"), ForestD = H("3f6840");
+    public static readonly Color Water = H("4d8cb8"), WaterL = H("84b4d4"), WaterD = H("3a6f96");
+    public static readonly Color Sand = H("d9cba0"), Mud = H("8f7f66"), Rock = H("9a968e");
+    public static readonly Color Asphalt = H("55595f"), AsphaltL = H("686c72"), Pave = H("d4d0c8"), PaveD = H("b9b6af");
+    public static readonly Color Mark = H("f2f2ee"), Yellow = H("e8c34a");
+    public static readonly Color Lawn = H("82ad5a"), Lawn2 = H("78a052"), Hedge = H("4f7a43"), Drive = H("c4bcae"), Path = H("d8d2c4");
+    public static readonly Color Dirt = H("b99a74"), DirtD = H("9c7f5e");
+    public static readonly Color Brick = H("b5654a"), BrickD = H("8f4e3e"), Render = H("f0ebe1"), RenderD = H("d8d0c2");
+    public static readonly Color Buff = H("d9b48a"), Slate = H("4a5260"), SlateD = H("3e4552"), Tile = H("b4573c"), TileD = H("8f4530");
+    public static readonly Color Stone = H("cfc8ba"), StoneD = H("a9a297"), Concrete = H("d6d3cc"), RoofFlat = H("9a9c9f");
+    public static readonly Color Glass = H("3a4c60"), Lit = H("ffe08a"), Door = H("3a3d42");
+    public static readonly Color Trunk = H("6b5240"), Leaf = H("5e8a45"), LeafL = H("86a85a"), LeafD = H("4f7a43");
+    public static readonly Color Rape = H("e8cf52"), Wheat = H("d8c08a"), Plough = H("9a7a5c");
+    public static readonly Color Bus = H("c8382e"), Zone = H("50e68c"), White = H("f4f4f0"), Ink = H("1d1f24");
+    public static readonly Color Teal = H("3d8f86"), Navy = H("2f4a73"), Mustard = H("e0b040"), Plum = H("7b3b5b"), Scaffold = H("c9a25a");
+    public static readonly Color Siren = H("3a6cff"), Hivis = H("e6e94a"), Flame = H("ff7828");
     /// <summary>Line colours for buses and trams, by Line.Color.</summary>
     public static readonly Color[] Lines = { C(42, 160, 150), C(210, 52, 60), C(236, 178, 40), C(46, 70, 140), C(150, 72, 112), C(90, 180, 70), C(240, 120, 40), C(70, 120, 255) };
 
-    public static readonly Color[] Cars = { C(230, 230, 236), C(50, 60, 80), C(200, 60, 60), C(60, 120, 200), C(236, 190, 60), C(120, 130, 140), C(40, 150, 130), C(150, 60, 110) };
-
-    /// <summary>The palette sent to the post shader: each base colour at the toon light bands.</summary>
-    public static Vector3[] PostPalette()
-    {
-        var bases = new[] { Grass, GrassL, GrassD, GrassDD, Forest, ForestD, Water, WaterL, WaterD, Sand, Mud, Rock, Asphalt, Pave, Mark, Yellow,
-                            Lawn, Hedge, Drive, Dirt, Brick, Render, Buff, Slate, Tile, Stone, Concrete, RoofFlat, Glass, Lit, Door, Trunk, Leaf, LeafL,
-                            Rape, Wheat, Plough, Bus, Zone, White, Ink, Teal, Navy, Mustard, Plum, Scaffold, Siren, Hivis, Flame, Lines[0], Lines[1], Lines[2], Lines[3], Lines[5], Lines[6] };
-        var list = new List<Vector3>();
-        foreach (var b in bases)
-        {
-            foreach (var k in new[] { 1.0f, 0.86f, 0.72f })
-            {
-                if (list.Count >= 192) break;
-                if (k < 1 && (b == White || b == Ink || b == Lit || b == Zone || b == Siren || b == Flame)) continue;
-                list.Add(new Vector3(b.R * k, b.G * k, b.B * k));
-            }
-        }
-        return list.ToArray();
-    }
+    public static readonly Color[] Cars = { H("e9e9e6"), H("2a2c30"), H("d9443a"), H("2c5ea8"), H("8f979e"), H("4f9a72"), H("e0b23a"), H("a7aeb4"), H("c9cdd2"), H("7a2a30"), H("5f93cc"), H("b8a48a") };
 }

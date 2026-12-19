@@ -3,7 +3,7 @@ using SV2 = System.Numerics.Vector2;
 
 namespace MillbrookGame.Render;
 
-/// <summary>Collects flat-shaded, vertex-coloured triangles and turns them into an ArrayMesh.</summary>
+/// <summary>Collects flat-shaded, vertex-coloured triangles (lit by the scene's sun, so no baked shading) and turns them into an ArrayMesh.</summary>
 public sealed class MeshBuilder
 {
     readonly List<Vector3> _v = new();
@@ -22,6 +22,25 @@ public sealed class MeshBuilder
         // Godot uses clockwise front faces; we always pass counter-clockwise seen from outside, so flip
         _v.Add(a); _v.Add(c); _v.Add(b);
         _n.Add(n); _n.Add(n); _n.Add(n);
+        _c.Add(col); _c.Add(col); _c.Add(col);
+    }
+
+    /// <summary>A triangle with a colour per corner (smooth terrain colouring), counter-clockwise seen from the front.</summary>
+    public void Tri(Vector3 a, Vector3 b, Vector3 c, Color ca, Color cb, Color cc)
+    {
+        var n = (b - a).Cross(c - a);
+        if (n.LengthSquared() < 1e-12f) return;
+        n = n.Normalized();
+        _v.Add(a); _v.Add(c); _v.Add(b);
+        _n.Add(n); _n.Add(n); _n.Add(n);
+        _c.Add(ca); _c.Add(cc); _c.Add(cb);
+    }
+
+    /// <summary>A triangle already in Godot's winding, with its own vertex normals (imported models).</summary>
+    public void Raw(Vector3 a, Vector3 b, Vector3 c, Vector3 na, Vector3 nb, Vector3 nc, Color col)
+    {
+        _v.Add(a); _v.Add(b); _v.Add(c);
+        _n.Add(na); _n.Add(nb); _n.Add(nc);
         _c.Add(col); _c.Add(col); _c.Add(col);
     }
 
@@ -73,7 +92,7 @@ public sealed class MeshBuilder
             // faces turned toward the sun side get the light colour
             var nrm = new SV2(e.Y, -e.X);
             if (SV2.Dot(nrm, (a + b) * 0.5f - c) < 0) nrm = -nrm;
-            Wall(a, b, h0, h1, c, -0.45f * nrm.X - 0.35f * nrm.Y > 0 ? wall : wallDark);
+            Wall(a, b, h0, h1, c, wall);
         }
         GroundPoly(fp, h1, top);
     }
@@ -87,11 +106,11 @@ public sealed class MeshBuilder
         var R0 = P(r0, top + roofH); var R1 = P(r1, top + roofH);
         // two roof slopes
         Quad(P(fp[0], top), P(fp[1], top), R1, R0, roof);
-        Quad(P(fp[2], top), P(fp[3], top), R0, R1, roofDark);
+        Quad(P(fp[2], top), P(fp[3], top), R0, R1, roof);
         // gable ends
         var cen = (fp[0] + fp[1] + fp[2] + fp[3]) * 0.25f;
         GableEnd(fp[3], fp[0], r0, top, roofH, cen, wall);
-        GableEnd(fp[1], fp[2], r1, top, roofH, cen, wallDark);
+        GableEnd(fp[1], fp[2], r1, top, roofH, cen, wall);
     }
 
     void GableEnd(SV2 a, SV2 b, SV2 r, float top, float roofH, SV2 inside, Color col)
@@ -107,7 +126,7 @@ public sealed class MeshBuilder
     {
         var n = new SV2(d.Y, -d.X);
         var fp = new[] { c - d * halfLen - n * halfWid, c + d * halfLen - n * halfWid, c + d * halfLen + n * halfWid, c - d * halfLen + n * halfWid };
-        Prism(fp, h0, h1, side, side.Darkened(0.15f), top);
+        Prism(fp, h0, h1, side, side, top);
     }
 
     /// <summary>An upright n-sided prism (tanks, chimneys, masts).</summary>
@@ -115,7 +134,7 @@ public sealed class MeshBuilder
     {
         var fp = new SV2[n];
         for (int i = 0; i < n; i++) { float a = Mathf.Tau * (i + 0.5f) / n; fp[i] = c + r * new SV2(Mathf.Cos(a), Mathf.Sin(a)); }
-        Prism(fp, h0, h1, side, side.Darkened(0.15f), top);
+        Prism(fp, h0, h1, side, side, top);
     }
 
     /// <summary>A tapering upright prism (wind turbine mast, chimney stack).</summary>
@@ -125,7 +144,7 @@ public sealed class MeshBuilder
         {
             float a0 = Mathf.Tau * i / n, a1 = Mathf.Tau * (i + 1) / n;
             var d0 = new SV2(Mathf.Cos(a0), Mathf.Sin(a0)); var d1 = new SV2(Mathf.Cos(a1), Mathf.Sin(a1));
-            var col = -0.45f * (d0.X + d1.X) - 0.35f * (d0.Y + d1.Y) > 0 ? side : side.Darkened(0.15f);
+            var col = side;
             Quad(P(c + d0 * r0, h0), P(c + d1 * r0, h0), P(c + d1 * r1, h1), P(c + d0 * r1, h1), col);
             Quad(P(c + d0 * r0, h0), P(c + d0 * r1, h1), P(c + d1 * r1, h1), P(c + d1 * r0, h0), col); // both sides: no gaps whichever way round
         }

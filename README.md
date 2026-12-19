@@ -1,6 +1,6 @@
 # Millbrook – Phases 1 to 5
 
-A free-form pixel city builder for **Godot 4.8 .NET** (C#, .NET 10).
+A free-form city builder for **Godot 4.8 .NET** (C#, .NET 10), drawn in a clean, modern low-poly style.
 This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people), Phase 3 (life and services), Phase 4 (getting around) and Phase 5 (economy and society).
 
 ## Opening it
@@ -30,13 +30,12 @@ Keep the whole folder together: the game project references the simulation libra
 | Overlays | Buttons at the bottom right: power, water, bins, health, schools, happiness, police, fire cover, bus & tram coverage, parking, land value, crime, jobs, money |
 | Inspect | Click a car, bus, tram, cab, van, lorry, walker, stop or building (shops and firms show their accounts); double-click or `F` follows a vehicle or walker |
 | Save / load | `F5` / `F9` (saved to Godot's user folder) |
-| Look | `P` toggles the palette snap, `F2` changes pixel size (2×, 3×, 4×) |
 
 ## What's in it
 
 **Phase 1 – foundations**
 - Generated valley: hills, hedged patchwork fields, woodland, a river and a lake.
-- Pixel renderer: the 3D scene renders at low resolution, is scaled up with nearest-neighbour, gets a 1-pixel outline and is snapped to a fixed modern palette. The camera is orthographic isometric, rotates in 90° steps and snaps to whole pixels.
+- Renderer: an orthographic isometric camera that rotates in 90° steps, lit by a sun that tracks the time of day (see *Art style* below; the original pixel filter was replaced by the clean look).
 - Free-draw roads: straight or curved (Bézier), 5 road types plus roundabouts. Crossing roads split into junctions automatically. Bridges form over water; the ground is shaped under roads.
 - Lanes on the left (UK). Roundabouts flow clockwise. Junctions are give-way, traffic lights (major/major) or roundabout, each set automatically.
 - Traffic: Intelligent Driver Model car following, lane changes, reserved junction paths (no blocking the box), lights, give-way rules, roundabout capacity control, and detours when the road ahead is full.
@@ -49,7 +48,7 @@ Keep the whole folder together: the game project references the simulation libra
 - Demand-driven construction (pegged plots, then scaffolding, then houses), monthly council finances, binary saves.
 
 **Phase 3 – life and services**
-- 19 council buildings in five groups, each with its own pixel model: primary and secondary schools, sixth form college; GP surgery, hospital (A&E, wards, maternity, helipad), care home; fire, police and ambulance stations; funeral director, cemetery (headstones fill up as plots are used), crematorium; gas power station, wind turbines (turning), substations, water pumping station, water towers, sewage works and waste depot.
+- 19 council buildings in five groups, each with its own model: primary and secondary schools, sixth form college; GP surgery, hospital (A&E, wards, maternity, helipad), care home; fire, police and ambulance stations; funeral director, cemetery (headstones fill up as plots are used), crematorium; gas power station, wind turbines (turning), substations, water pumping station, water towers, sewage works and waste depot.
 - Services need staff: they hire qualified locals, and recruit from private-sector jobs when the town is short. Staffing and budget set quality.
 - **Life cycle**: babies are born (in hospital when there is one), start primary at 4, secondary at 11, take GCSEs at 16 and A-levels at 18 (results depend on years of attainment, school quality and parents), may go to university and come back with a degree, find work, retire, leave home, move in together, get ill and die. Each sim keeps a life story you can read in the inspector.
 - **Health**: health drifts with age and living conditions; illness rolls (worse in winter); GP lists and appointment queues; referrals and hospital waiting lists; beds; 999 calls; care homes for frail older people.
@@ -119,6 +118,32 @@ There is also an in-game end-to-end check that builds the town, drives every too
 godot --path . -- --autotest=/path/for/screenshots
 ```
 
+## Art style (clean look)
+
+The game is drawn in a clean, modern style: soft sunlight with shadows, ambient occlusion, a sky that turns from dawn to dusk to night, and nothing pixelated. Every building is generated from a seed, so no two look the same.
+
+- **Homes** (`scripts/Render/Homes.cs`): terraces share brick and slate along the row and semis share a roof across the pair, then each house picks its own door colour, windows (sash, casement, Georgian or modern uPVC), bay, porch, chimney, roof light, solar panels or satellite dish. Detached houses can be gabled, hipped or have a front wing and garage. Gardens get patios, fences, sheds and wheelie bins; front boundaries are hedges, walls, railings or open.
+- **Work** (`scripts/Render/Work.cs`): shopfronts in each business's colours with fascias, awnings and things outside (café tables, florist's crates, pub signs, a pharmacy cross), and a "to let" look when a shop closes. Offices, glass office towers, factories that show their trade (silos, chimneys, timber) and warehouses with loading docks.
+- **Council buildings** (`scripts/Render/Civic.cs` and `ServiceView.cs`): all 32 are built from the same kit, with framed windows, entrance canopies, appliance-bay shutters, totem signs and proper depot sheds.
+- **Streets**: kerbs, lamp posts every 32 m that light the road at night, stop lines at traffic lights, give-way lines where a smaller road meets a bigger one, glass bus shelters, flames and smoke on fires, bin bags when collections are missed, and scaffolding with boards and netting on building sites.
+- **Models made in Blender**: cars (hatchback, saloon, estate, SUV, MPV), the fire engine, police car, ambulance, hearse, bin lorry, single and double-decker buses, two-car trams, black cabs, minicabs, vans, lorries, 12 kinds of people (adults, children, teens, older people, pupils in their school's colours, and police, paramedics, fire crews, nurses and bin crews in uniform), five kinds of tree and street furniture.
+
+The Blender models are generated by a script, so they can be changed and rebuilt:
+
+```
+pip install bpy            # Blender as a Python module (Python 3.13)
+python art/blender/build_assets.py              # writes assets/models/*.glb
+python art/blender/build_assets.py -- cars      # one group only
+```
+
+Godot imports the `.glb` files; the game flattens each model into vertex colours, where a material's name says which parts take the car's paint, the person's clothes, skin or hair, or glow at night.
+
+To take the art screenshots (a town at the morning rush, each building type, evening and night):
+
+```
+godot --path . -- --artshots=/path/for/screenshots [--only=06_,svc_]
+```
+
 ## Layout
 
 ```
@@ -141,4 +166,7 @@ project.godot         Godot project (top folder): Millbrook.csproj, scenes, scri
 - Anyone mid-journey when you save (including bus and tram riders) arrives instantly on load; buses and trams start again from their depots.
 - Cars on the road when you save arrive instantly on load.
 - Sims are stored as classes for now; moving them to struct arrays is an optimisation for later if needed.
+- Art: a detached house's front wing leaves a small gap where it meets the main roof, seen from behind.
+- Art: lamp light pools are flat discs, so on a steep hill part of a pool can dip under the road.
+- Art: traffic lights show one lamp (red or green) rather than a full three-aspect head.
 - Speeds are time-lapse: cars drive at real speeds and the clock runs at real time, so ×60 makes them move very fast on screen.

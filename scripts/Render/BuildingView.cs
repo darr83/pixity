@@ -1,3 +1,4 @@
+using System;
 using Godot;
 using Millbrook;
 using Millbrook.Core;
@@ -55,6 +56,8 @@ public partial class BuildingView : Node3D
             if (lot.Building < 0) continue;
             var b = _city.Zones.Buildings[lot.Building];
             s = s * 31 + (int)b.State * 3 + (b.Households.Count > 0 ? 1 : 0) + (b.Alive ? 0 : 11);
+            var biz = _city.Market.Of(b);
+            if (biz != null) s = s * 7 + (int)biz.Kind * 2 + (biz.Open ? 1 : 0);
         }
         return s;
     }
@@ -64,7 +67,7 @@ public partial class BuildingView : Node3D
         var z = _city.Zones.Zones[zid];
         if (!_zoneMeshes.TryGetValue(zid, out var mi))
         {
-            mi = new MeshInstance3D { MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            mi = new MeshInstance3D { MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.On };
             AddChild(mi);
             _zoneMeshes[zid] = mi;
         }
@@ -131,7 +134,7 @@ public partial class BuildingView : Node3D
             case Style.Terrace:
                 mb.GroundQuad(q[0], q[1], q[2], q[3], g, Pal.Lawn);
                 mb.GroundQuad(lot.At(0.35f, 0), lot.At(0.65f, 0), lot.At(0.65f, info.Setback / lot.Depth), lot.At(0.35f, info.Setback / lot.Depth), g + 0.02f, Pal.Path);
-                Hedges(mb, lot, g, back: true, sides: false, front: true);
+                Hedges(mb, lot, g, back: false, sides: false, front: true);
                 break;
             case Style.Semi:
             case Style.Detached:
@@ -144,7 +147,7 @@ public partial class BuildingView : Node3D
                 if (b.Style == Style.Detached) { u0 = 0.7f; u1 = 0.96f; }
                 float vd = (info.Setback + info.HouseDepth * 0.8f) / lot.Depth;
                 mb.GroundQuad(lot.At(u0, 0), lot.At(u1, 0), lot.At(u1, vd), lot.At(u0, vd), g + 0.02f, Pal.Drive);
-                Hedges(mb, lot, g, back: true, sides: true, front: false);
+                FrontBoundary(mb, lot, g, seed, u0, u1);
                 break;
             }
             case Style.Flats:
@@ -167,6 +170,34 @@ public partial class BuildingView : Node3D
         DrawBuilding(mb, lot, b, info, g);
     }
 
+    /// <summary>Front hedge, low wall, railings or nothing, leaving gaps for the drive and the path.</summary>
+    void FrontBoundary(MeshBuilder mb, Lot lot, float g, uint seed, float driveU0, float driveU1)
+    {
+        var r = new Kit.Dice(seed ^ 0x5EEDu);
+        int kind = r.Int(5);   // 0-1 hedge, 2 wall, 3 railings, 4 open
+        if (kind == 4) return;
+        var wallCol = r.Pick(Kit.Bricks);
+        var segs = new List<(float, float)>();
+        float a = 0.02f;
+        foreach (var (g0, g1) in new[] { (driveU0 - 0.02f, driveU1 + 0.02f) }.OrderBy(t => t.Item1))
+        {
+            if (g0 > a + 0.05f) segs.Add((a, g0));
+            a = Math.Max(a, g1);
+        }
+        if (a < 0.98f) segs.Add((a, 0.98f));
+        foreach (var (u0, u1) in segs)
+        {
+            // leave a gap for the front path in the middle of the longest run
+            var p0 = lot.At(u0, 0.03f); var p1 = lot.At(u1, 0.03f);
+            switch (kind)
+            {
+                case 0: case 1: Edge(mb, p0, p1, g, 0.95f, 0.6f, Pal.Hedge); break;
+                case 2: Edge(mb, p0, p1, g, 0.7f, 0.25f, wallCol); Edge(mb, p0, p1, g + 0.7f, 0.08f, 0.32f, Kit.Coping); break;
+                default: Edge(mb, p0, p1, g, 0.95f, 0.06f, Kit.Anthracite); break;
+            }
+        }
+    }
+
     void Hedges(MeshBuilder mb, Lot lot, float g, bool back, bool sides, bool front)
     {
         const float w = 0.35f, h = 0.9f;
@@ -182,21 +213,36 @@ public partial class BuildingView : Node3D
         mb.Box((a + b) * 0.5f, d, SV2.Distance(a, b) * 0.5f, w * 0.5f, g, g + h, col, col.Lightened(0.08f));
     }
 
+    /// <summary>Scaffolding round a building going up: standards every couple of metres, ledgers and
+    /// timber boards at each lift, and green debris netting on the top lift.</summary>
     internal static void Scaffold(MeshBuilder mb, SV2[] fp, float g, float top)
     {
-        foreach (var c in fp) mb.Box(c, new SV2(1, 0), 0.2f, 0.2f, g, top, Pal.Scaffold, Pal.Scaffold);
+        var tube = Pal.Scaffold; var board = new Color("c4a073"); var net = new Color(0.36f, 0.55f, 0.38f, 0.9f);
+        var c = (fp[0] + fp[1] + fp[2] + fp[3]) * 0.25f;
         for (int i = 0; i < 4; i++)
         {
-            var a = fp[i]; var b = fp[(i + 1) % 4];
-            mb.Box((a + b) * 0.5f, Geo.Norm(b - a), SV2.Distance(a, b) * 0.5f, 0.15f, top - 0.3f, top, Pal.Scaffold, Pal.Scaffold);
-            mb.Box((a + b) * 0.5f, Geo.Norm(b - a), SV2.Distance(a, b) * 0.5f, 0.15f, g + (top - g) * 0.5f, g + (top - g) * 0.5f + 0.25f, Pal.Scaffold, Pal.Scaffold);
+            // set the scaffold 1 m out from the wall
+            var a = fp[i] + Geo.Norm(fp[i] - c) * 1.2f; var b = fp[(i + 1) % 4] + Geo.Norm(fp[(i + 1) % 4] - c) * 1.2f;
+            float len = SV2.Distance(a, b);
+            var d = Geo.Norm(b - a);
+            int n = Math.Max(1, (int)(len / 2.4f));
+            for (int k = 0; k <= n; k++) mb.Box(SV2.Lerp(a, b, k / (float)n), d, 0.05f, 0.05f, g, top + 1.0f, tube, tube);
+            for (float z = g + 2f; z < top + 0.5f; z += 2f)
+            {
+                mb.Box((a + b) * 0.5f, d, len * 0.5f, 0.04f, z, z + 0.06f, tube, tube);
+                mb.Box((a + b) * 0.5f - Geo.Left(d) * 0f, d, len * 0.5f, 0.35f, z - 0.05f, z, board, board);
+            }
+            mb.Box((a + b) * 0.5f, d, len * 0.5f, 0.02f, Math.Max(g, top - 1.8f), top + 0.9f, net, net);
         }
     }
 
     // ---------------------------------------------------------------- buildings
 
+    Kit _kit;
+
     void DrawBuilding(MeshBuilder mb, Lot lot, Building b, StyleInfo info, float g)
     {
+        if (_kit == null || _kit.Mb != mb) _kit = new Kit(mb);
         var fp = b.Footprint;
         uint seed = b.Seed;
         float wallH = info.Floors * info.FloorHeight;
@@ -204,114 +250,42 @@ public partial class BuildingView : Node3D
         switch (b.Style)
         {
             case Style.Terrace:
-            {
-                // shared walls: alternate brick shades, slate roofs, ridge parallel to the street
-                var wall = (lot.Index % 3) switch { 0 => Pal.Brick, 1 => Pal.Brick.Darkened(0.06f), _ => Pal.Brick.Lightened(0.05f) };
-                mb.GableHouse(fp, g, wallH, 2.6f, wall, Pal.BrickD, Pal.Slate, Pal.SlateD);
-                Windows(mb, fp[0], fp[1], centre, g, info, 1, seed);
-                Windows(mb, fp[2], fp[3], centre, g, info, 1, seed >> 3);
-                Door(mb, fp[0], fp[1], centre, g, 0.7f);
-                Chimney(mb, fp, g + wallH + 2.6f);
-                break;
-            }
             case Style.Semi:
             case Style.Detached:
             {
-                int pick = (int)(seed % 3);
-                var (wall, wallD) = pick switch { 0 => (Pal.Render, Pal.RenderD), 1 => (Pal.Brick.Lightened(0.08f), Pal.BrickD), _ => (Pal.Buff, Pal.Buff.Darkened(0.15f)) };
-                var (roof, roofD) = (seed >> 4) % 2 == 0 ? (Pal.Tile, Pal.TileD) : (Pal.Slate, Pal.SlateD);
-                mb.GableHouse(fp, g, wallH, 3.0f, wall, wallD, roof, roofD);
-                Windows(mb, fp[0], fp[1], centre, g, info, 2, seed);
-                Windows(mb, fp[2], fp[3], centre, g, info, 2, seed >> 5);
-                Door(mb, fp[0], fp[1], centre, g, b.Style == Style.Semi ? 0.8f : 0.5f);
+                var k = _kit.On(fp, g);
+                float door = b.Style switch
+                {
+                    Style.Terrace => Homes.Terrace(k, lot, b),
+                    Style.Semi => Homes.Semi(k, lot, b),
+                    _ => Homes.Detached(k, lot, b),
+                };
+                var lk = new Kit(mb).On(lot.Corners, g);
+                float off = SV2.Dot(fp[0] - lot.Corners[0], lk.X);
+                Homes.Garden(lk, lot, b, info.Setback, info.HouseDepth, door + off);
                 break;
             }
             case Style.Flats:
-            {
-                var col = (seed % 3) switch { 0 => Pal.Concrete, 1 => Pal.Buff, _ => Pal.Brick.Lightened(0.1f) };
-                mb.Prism(fp, g, g + wallH, col, col.Darkened(0.18f), Pal.RoofFlat);
-                Parapet(mb, fp, g + wallH);
-                for (int f = 0; f < info.Floors; f++)
-                {
-                    WindowBand(mb, fp[0], fp[1], centre, g + f * info.FloorHeight + 1.0f, 1.3f, 2.2f, seed + (uint)f);
-                    WindowBand(mb, fp[2], fp[3], centre, g + f * info.FloorHeight + 1.0f, 1.3f, 2.2f, seed + 9 + (uint)f);
-                }
-                Door(mb, fp[0], fp[1], centre, g, 0.5f, 2.2f);
+                Homes.Flats(_kit.On(fp, g), lot, b, info.Floors);
                 break;
-            }
             case Style.Tower:
-            {
-                // 1960s council tower: concrete with coloured balcony panels and a lift motor room on top
-                var col = (seed % 2) == 0 ? Pal.Concrete : Pal.Stone;
-                var panel = ((seed >> 3) % 4) switch { 0 => Pal.Teal, 1 => Pal.Mustard, 2 => Pal.Bus, _ => Pal.Navy.Lightened(0.3f) };
-                mb.Prism(fp, g, g + wallH, col, col.Darkened(0.2f), Pal.RoofFlat);
-                Parapet(mb, fp, g + wallH);
-                for (int f = 0; f < info.Floors; f++)
-                    for (int side = 0; side < 4; side++)
-                        WindowBand(mb, fp[side], fp[(side + 1) % 4], centre, g + f * info.FloorHeight + 0.9f, 1.3f, 2.0f, seed + (uint)(f * 4 + side), 0.55f);
-                var dir = Geo.Norm(fp[1] - fp[0]);
-                var outN = OutNormal(fp[0], fp[1], centre);
-                for (int f = 1; f < info.Floors; f += 1)
-                    mb.Box((fp[0] + fp[1]) * 0.5f + outN * 0.5f, dir, SV2.Distance(fp[0], fp[1]) * 0.18f, 0.5f, g + f * info.FloorHeight, g + f * info.FloorHeight + 1.0f, panel, panel.Darkened(0.1f));
-                mb.Box(centre, dir, 3f, 2.5f, g + wallH, g + wallH + 3f, col.Darkened(0.1f), Pal.RoofFlat);
-                Door(mb, fp[0], fp[1], centre, g, 0.5f, 2.4f, 2.2f);
+                Homes.Tower(_kit.On(fp, g), lot, b, info.Floors, info.FloorHeight);
                 break;
-            }
-            case Style.OfficeTower:
-            {
-                var glass = (seed % 3) switch { 0 => Pal.Glass, 1 => Pal.Teal.Darkened(0.2f), _ => Pal.Navy.Lightened(0.2f) };
-                mb.Prism(fp, g, g + wallH, glass, glass.Darkened(0.2f), Pal.RoofFlat);
-                for (int f = 0; f < info.Floors; f++)
-                    for (int side = 0; side < 4; side++)
-                        BuildingView.Edge(mb, fp[side], fp[(side + 1) % 4], g + f * info.FloorHeight, 0.35f, 0.15f, Pal.Concrete);
-                Parapet(mb, fp, g + wallH);
-                mb.Box(centre, Geo.Norm(fp[1] - fp[0]), 4f, 3f, g + wallH, g + wallH + 2.5f, Pal.Rock, Pal.RoofFlat);
-                break;
-            }
             case Style.Shops:
-            {
-                var front = (seed % 5) switch { 0 => Pal.Teal, 1 => Pal.Navy, 2 => Pal.Mustard, 3 => Pal.Plum, _ => Pal.Bus };
-                var upper = (seed >> 3) % 2 == 0 ? Pal.Brick : Pal.Render;
-                mb.GableHouse(fp, g, wallH, 2.4f, upper, upper.Darkened(0.18f), Pal.Slate, Pal.SlateD);
-                // shop front and awning on the street side
-                var inside = centre;
-                var a = fp[0]; var c = fp[1];
-                mb.Wall(Off(a, c, inside, 0.06f).Item1, Off(a, c, inside, 0.06f).Item2, g, g + 2.9f, inside, front);
-                WindowBand(mb, a, c, inside, g + 0.5f, 1.8f, 1.0f, seed, 0.1f, Pal.Glass);
-                var d = Geo.Norm(c - a); var outN = OutNormal(a, c, inside);
-                mb.Box((a + c) * 0.5f + outN * 0.7f, d, SV2.Distance(a, c) * 0.48f, 0.7f, g + 2.9f, g + 3.1f, front.Lightened(0.15f), front.Lightened(0.15f));
-                Windows(mb, fp[0], fp[1], centre, g + info.FloorHeight, info, 1, seed, 1);
+                Work.Shop(_kit.On(fp, g), lot, b, _city.Market.Of(b), info.Floors, info.FloorHeight);
                 break;
-            }
             case Style.Offices:
-            {
-                var col = (seed % 2) == 0 ? Pal.Concrete : Pal.Stone;
-                mb.Prism(fp, g, g + wallH, col, col.Darkened(0.2f), Pal.RoofFlat);
-                Parapet(mb, fp, g + wallH);
-                for (int f = 0; f < info.Floors; f++)
-                    for (int side = 0; side < 4; side++)
-                        WindowBand(mb, fp[side], fp[(side + 1) % 4], centre, g + f * info.FloorHeight + 0.9f, 1.7f, 0.6f, seed + (uint)(f * 4 + side), 0.4f);
-                // roof plant
-                var rc = centre;
-                mb.Box(rc, Geo.Norm(fp[1] - fp[0]), 2.5f, 1.8f, g + wallH, g + wallH + 1.8f, Pal.Rock, Pal.RoofFlat);
+                Work.Offices(_kit.On(fp, g), lot, b, _city.Market.Of(b), info.Floors, info.FloorHeight);
                 break;
-            }
+            case Style.OfficeTower:
+                Work.OfficeTower(_kit.On(fp, g), lot, b, info.Floors, info.FloorHeight);
+                break;
             case Style.Factory:
-            {
-                var col = (seed % 2) == 0 ? Pal.Navy.Lightened(0.25f) : Pal.Teal.Darkened(0.1f);
-                // ridge runs back to front on factories: rotate footprint order
-                var rot = new[] { fp[1], fp[2], fp[3], fp[0] };
-                mb.GableHouse(rot, g, wallH, 2.2f, col, col.Darkened(0.2f), Pal.RoofFlat, Pal.RoofFlat.Darkened(0.15f));
-                Door(mb, fp[0], fp[1], centre, g, 0.3f, 5.5f, 5f, Pal.PaveD);
-                mb.Box(fp[2] + Geo.Norm(fp[0] - fp[2]) * 4, new SV2(1, 0), 0.8f, 0.8f, g, g + wallH + 7, Pal.BrickD, Pal.BrickD); // chimney stack
+                Work.Factory(_kit.On(fp, g), lot, b, _city.Market.Of(b), wallH);
                 break;
-            }
             default:
-            {
-                mb.Prism(fp, g, g + wallH, Pal.Concrete, Pal.Concrete.Darkened(0.2f), Pal.RoofFlat);
-                for (int k = 0; k < 3; k++) Door(mb, fp[0], fp[1], centre, g, 0.25f + k * 0.25f, 4.5f, 4f, Pal.PaveD);
+                Work.Warehouse(_kit.On(fp, g), lot, b, wallH);
                 break;
-            }
         }
     }
 
