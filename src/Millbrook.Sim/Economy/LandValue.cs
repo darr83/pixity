@@ -106,7 +106,7 @@ public sealed class LandValue
             foreach (var id in _c.Roads.QueryPoint(p, 60))
             {
                 var sg = _c.Roads.Segments[id];
-                if (sg.Type is RoadType.ARoad or RoadType.DualCarriageway) { nu += 0.05f; break; }
+                if (sg.Type is RoadType.ARoad or RoadType.DualCarriageway or RoadType.Avenue) { nu += 0.05f; break; }
             }
             Nuisance[i] = nu;
             float homes = MathF.Max(8, homesCell[i]);

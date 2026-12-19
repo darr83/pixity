@@ -112,6 +112,7 @@ public sealed class Household
     public readonly List<int> Members = new();
     public bool HasCar;
     public int CarAt = -1;      // building where the car is parked, -1 while in use
+    public int CarBay = -1;     // road whose marked bay the car is in (not saved: bays empty on loading)
     public bool CarCounted;     // the car is taking a space we count (car park, workplace)
     public float Savings;
     public int MovedInDay;

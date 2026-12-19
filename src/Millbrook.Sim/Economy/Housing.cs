@@ -86,7 +86,7 @@ public sealed class Housing
         hh.Home = to.Id;
         if (!to.IsService) to.Households.Add(hh.Id);
         else to.Households.Add(hh.Id);
-        if (hh.CarAt == old || hh.CarAt < 0) hh.CarAt = to.Id;
+        if (hh.CarAt == old || hh.CarAt < 0) { hh.CarAt = to.Id; if (hh.CarBay >= 0) { _c.Parking.ReleaseBay(hh.CarBay); hh.CarBay = -1; } }
         foreach (var m in hh.Members)
         {
             var p = _c.Pop.Persons[m];

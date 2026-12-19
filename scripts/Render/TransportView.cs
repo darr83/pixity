@@ -100,7 +100,7 @@ public partial class TransportView : Node3D
             var c = s.Center.PointAt(st.S);
             var dir = s.Center.DirAt(st.S);
             float h = s.HeightAtS(st.S);
-            float off = s.RT.HalfWidth + s.RT.Pavement * 0.6f;
+            float off = s.PavementOffset + s.PavementWidth * 0.05f;
             switch (st.Kind)
             {
                 case StopKind.Bus:
@@ -114,7 +114,7 @@ public partial class TransportView : Node3D
                     // yellow "BUS STOP" box marked on the road
                     foreach (int side in new[] { 1, -1 })
                     {
-                        var p = c + Geo.Left(dir) * (s.RT.HalfWidth - 1.6f) * side;
+                        var p = c + Geo.Left(dir) * (s.HalfWidth - 1.6f) * side;
                         BoxOutline(mb, p, dir, 7f, 1.4f, h + 0.06f, Pal.Yellow);
                     }
                     break;
@@ -130,7 +130,7 @@ public partial class TransportView : Node3D
                     break;
                 default:
                 {
-                    var p = c + Geo.Left(dir) * (s.RT.HalfWidth - 1.3f);
+                    var p = c + Geo.Left(dir) * (s.HalfWidth - 1.3f);
                     BoxOutline(mb, p, dir, 12f, 1.2f, h + 0.06f, Pal.Yellow);
                     Flag(mb, c + Geo.Left(dir) * off + dir * 6f, h, Pal.Ink);
                     break;
@@ -151,7 +151,7 @@ public partial class TransportView : Node3D
         {
             if (rt.OneWay && dir < 0) continue;
             // the tram runs in the kerbside lane
-            float lane = rt.OneWay ? 0 : (lanesPerDir - 0.5f) * rt.LaneWidth;
+            float lane = rt.OneWay ? 0 : rt.Median * 0.5f + (lanesPerDir - 0.5f) * rt.LaneWidth;
             foreach (float g in new[] { -0.72f, 0.72f })
             {
                 float o = (lane + g) * -dir; // left of travel is the left of A→B for dir +1 (UK)

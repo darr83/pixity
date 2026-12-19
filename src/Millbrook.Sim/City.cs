@@ -143,22 +143,108 @@ public sealed class City
 
     // ---------------------------------------------------------------- commands
 
-    public float RoadCost(Vector2 a, Vector2? c, Vector2 b, int type)
+    public float RoadCost(Vector2 a, Vector2? c, Vector2 b, int type) => RoadCost(a, c, b, RoadSpec.Default(type));
+
+    public float RoadCost(Vector2 a, Vector2? c, Vector2 b, RoadSpec spec)
     {
         var curve = c.HasValue ? CubicBezier.Quadratic(a, c.Value, b) : CubicBezier.Line(a, b);
-        return curve.ApproxLength() * RoadType.Get(type).CostPerMetre;
+        return curve.ApproxLength() * spec.CostPerMetre;
     }
 
-    public bool BuildRoad(Vector2 a, Vector2? ctrl, Vector2 b, int type)
+    public bool BuildRoad(Vector2 a, Vector2? ctrl, Vector2 b, int type) => BuildRoad(a, ctrl, b, RoadSpec.Default(type));
+
+    /// <summary>Builds a road with its parking and bike-lane options. checkAngles refuses junctions
+    /// sharper than 20° (the road tool asks for this; generated estates don't need it).</summary>
+    public bool BuildRoad(Vector2 a, Vector2? ctrl, Vector2 b, RoadSpec spec, bool checkAngles = false)
     {
-        float cost = RoadCost(a, ctrl, b, type);
+        if (!spec.RT.Buildable) { LastMessage = "Can't build that road type"; return false; }
+        float cost = RoadCost(a, ctrl, b, spec);
         if (!Settings.FreeBuilding && !Council.CanAfford(cost)) { LastMessage = "Not enough money"; return false; }
-        var made = Roads.AddRoad(a, ctrl, b, type, out var err);
+        if (checkAngles && Roads.CheckRoad(a, ctrl, b, spec.Type) is string bad) { LastMessage = bad; return false; }
+        var made = Roads.AddRoad(a, ctrl, b, spec, out var err);
         if (made.Count == 0) { LastMessage = err ?? "Can't build there"; return false; }
         if (!Settings.FreeBuilding) Council.SpendOnRoads(cost);
         AfterRoadChange();
-        LastMessage = $"Built {RoadType.Get(type).Name.ToLower()} (£{cost:N0})";
+        LastMessage = $"Built {spec.RT.Name.ToLower()} (£{cost:N0})";
         return true;
+    }
+
+    /// <summary>
+    /// Changes roads in place (type, parking, bike lanes). Where buildings line the road the
+    /// pavements narrow to make room (down to 1.2 m), then front gardens get shorter (keeping at
+    /// least 0.6 m); lots whose building would still be in the way are cleared.
+    /// </summary>
+    public bool UpgradeRoads(IReadOnlyList<int> segs, RoadSpec spec)
+    {
+        float cost = segs.Sum(id => Roads.UpgradeCost(id, spec));
+        if (cost <= 0) { LastMessage = "No change"; return false; }
+        if (!Settings.FreeBuilding && !Council.CanAfford(cost)) { LastMessage = $"Not enough money (£{cost:N0})"; return false; }
+        var (clear, trim) = FrontageAfterUpgrade(segs, spec);
+        int done = 0; string err = null;
+        foreach (var id in segs)
+        {
+            var e = Roads.Upgrade(id, spec, HasFrontage(id));
+            if (e == null) done++; else if (e != "No change") err = e;
+        }
+        if (done == 0) { LastMessage = err ?? "No change"; return false; }
+        if (!Settings.FreeBuilding) Council.SpendOnRoads(cost);
+        foreach (var (lotId, by) in trim)
+        {
+            var lot = Zones.Lots[lotId];
+            if (!lot.Alive || !Roads.Segments[lot.Seg].Alive) continue;
+            var back = Geo.Norm((lot.Corners[2] + lot.Corners[3]) * 0.5f - lot.FrontMid);
+            lot.Corners[0] += back * by; lot.Corners[1] += back * by;
+        }
+        if (trim.Count > 0) Zones.Version++;
+        foreach (var lot in clear) if (Zones.Lots[lot].Alive) DemolishLot(lot);
+        AfterRoadChange();
+        LastMessage = $"Upgraded {done} road{(done == 1 ? "" : "s")} to {Describe(spec)} (£{cost:N0})" +
+                      (trim.Count > 0 ? $"; {trim.Count} front gardens made shorter" : "") +
+                      (clear.Count > 0 ? $"; {clear.Count} lots cleared" : "");
+        return true;
+    }
+
+    bool HasFrontage(int seg) => Zones.Lots.Any(l => l.Alive && l.Seg == seg);
+
+    /// <summary>Lots that would be cleared if these roads became 'spec' (for the upgrade preview).</summary>
+    public List<int> LotsHitByUpgrade(IReadOnlyList<int> segs, RoadSpec spec) => FrontageAfterUpgrade(segs, spec).clear;
+
+    /// <summary>For an upgrade: lots to clear, and lots whose front edge moves back (and by how much).</summary>
+    public (List<int> clear, List<(int lot, float by)> trim) FrontageAfterUpgrade(IReadOnlyList<int> segs, RoadSpec spec)
+    {
+        var clear = new List<int>(); var trim = new List<(int, float)>();
+        var outer = new Dictionary<int, float>();
+        foreach (var id in segs) outer[id] = Roads.OuterAfterUpgrade(id, spec, HasFrontage(id));
+        foreach (var lot in Zones.Lots)
+        {
+            if (!lot.Alive || !outer.TryGetValue(lot.Seg, out float hwp)) continue;
+            var s = Roads.Segments[lot.Seg];
+            if (hwp <= s.HalfWidthWithPavement + 0.01f) continue;
+            float front = s.Center.Closest(lot.FrontMid, out _);
+            float need = hwp + 0.4f - front;   // lots start 0.4 m behind the pavement
+            if (need <= 0.05f) continue;
+            float setback = lot.Building >= 0 && Zones.Buildings[lot.Building].Alive ? StyleInfo.Get(Zones.Buildings[lot.Building].Style).Setback : 3f;
+            if (need <= setback - 0.6f + 0.01f) trim.Add((lot.Id, need)); else clear.Add(lot.Id);
+        }
+        return (clear, trim);
+    }
+
+    /// <summary>Turns one-way roads round.</summary>
+    public bool ReverseRoads(IReadOnlyList<int> segs)
+    {
+        int n = segs.Count(id => Roads.Reverse(id));
+        if (n == 0) { LastMessage = "Only one-way streets can be turned round"; return false; }
+        AfterRoadChange();
+        LastMessage = "One-way direction reversed";
+        return true;
+    }
+
+    public static string Describe(RoadSpec spec)
+    {
+        var parts = new List<string> { spec.RT.Name.ToLower() };
+        if (spec.Kerb != Kerbside.Unmarked) parts.Add(RoadType.KerbName(spec.Kerb).ToLower());
+        if (spec.Bike != BikeLane.None) parts.Add(RoadType.BikeName(spec.Bike).ToLower());
+        return string.Join(", ", parts);
     }
 
     public bool BuildRoundabout(Vector2 c, float radius)
@@ -323,8 +409,8 @@ public sealed class City
         // and back again: one-way roads (roundabouts) need rails for the return trip too
         var back = Router.Route(sb, s1, sa, s0, out _) ?? Array.Empty<int>();
         var segs = route.Concat(back).Select(LaneGraph.SegOf).Distinct().Where(x => !Roads.Segments[x].Tram).ToList();
-        if (Roads.Segments[sa].Type == RoadType.RoundaboutRing || segs.Any(x => Roads.Segments[x].Type == RoadType.DualCarriageway))
-        { LastMessage = "Trams can't run on dual carriageways"; return 0; }
+        if (Roads.Segments[sa].Type == RoadType.RoundaboutRing || segs.Any(x => !Roads.Segments[x].RT.Trams))
+        { LastMessage = "Trams can't run on dual carriageways or one-way streets"; return 0; }
         float cost = segs.Sum(x => Roads.Segments[x].Length) * TramTrackCostPerMetre;
         if (!Settings.FreeBuilding && !Council.CanAfford(cost)) { LastMessage = $"Not enough money (£{cost:N0})"; return 0; }
         foreach (var x in segs) Roads.Segments[x].Tram = true;
@@ -530,7 +616,8 @@ public sealed class City
             _lastDay = day;
             Prof.Time("Pop.NewDay", () => Pop.NewDay(day));
             Transit.NewDay(); Taxis.NewDay(); Travel.NewDay(); Freight.NewDay();
-            Parking.OnStreetToday = 0;
+            Parking.OnStreetToday = 0; Parking.BaysToday = 0;
+            Parking.RecountBays();
             Prof.Time("Education.Returns", () => Education.Returns(day));
             Prof.Time("Life.Daily", () => Life.Daily(day));
             Prof.Time("Education.Daily", () => Education.Daily(day));

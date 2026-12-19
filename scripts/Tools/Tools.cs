@@ -34,92 +34,263 @@ public sealed class RoadTool : Tool
 {
     public override string Name => "Roads";
     public int Type = RoadType.Street;
+    public Kerbside Kerb = Kerbside.Unmarked;
+    public BikeLane Bike = BikeLane.None;
     public bool Curve;
-    RoadNetwork.SnapResult? _start;
+    /// <summary>Upgrade mode: click roads to change them to the chosen type, parking and bike lanes.</summary>
+    public bool Upgrade;
+    DrawSnap? _start;
     SV2? _ctrl;
+    List<int> _upgradeSegs = new();
+    string _upgradeKey = "";
+    (List<int> clear, List<(int lot, float by)> trim) _upgradePreview;
 
-    public override string Hint => _start == null ? "Click to start a road" :
-        Curve && _ctrl == null ? "Click to set the bend" : "Click to finish · right-click to stop · Shift snaps to 15°";
+    public RoadSpec Spec => new(Type, Kerb, Bike);
 
-    SV2 Snapped(SV2 p)
+    static readonly Kerbside[] KerbCycle = { Kerbside.Unmarked, Kerbside.Bays, Kerbside.PayAndDisplay, Kerbside.SingleYellow, Kerbside.DoubleYellow };
+    static readonly BikeLane[] BikeCycle = { BikeLane.None, BikeLane.Painted, BikeLane.Track };
+
+    public override string Hint => Upgrade
+        ? "Click a road to change it · Shift-click for the whole street · one-way: click again to turn it round"
+        : _start == null ? "Click to start a road (snaps to road ends and roads)" :
+          Curve && _ctrl == null && AutoBend(SnapAt(Hover)) == null ? "Click to set the bend · Alt frees the bend from the road end" :
+          "Click to finish · right-click to stop · Shift snaps angles to 15°";
+
+    /// <summary>How far the cursor reaches to grab a road, in metres: about 14 pixels at any zoom.</summary>
+    float Reach => Mathf.Max(3f, Game.Cam.OrthoSize * 0.016f);
+
+    DrawSnap SnapAt(SV2 p) => City.Roads.SnapDraw(p, Reach, _start, Input.IsKeyPressed(Key.Shift));
+
+    /// <summary>The bend point for a curve: on a road end's tangent line (smooth), unless Alt is held.</summary>
+    SV2 BendAt(SV2 p)
     {
-        var s = City.Roads.Snap(p, RoadType.Get(Type).HalfWidth + 3);
-        if (s.Node >= 0 || s.Seg >= 0) return s.Pos;
-        if (Input.IsKeyPressed(Key.Shift) && _start != null)
+        if (_start?.Tangent is SV2 t && !Input.IsKeyPressed(Key.Alt))
         {
-            var from = _ctrl ?? _start.Value.Pos;
-            var d = p - from;
-            float a = Mathf.Round(Mathf.Atan2(d.Y, d.X) / (Mathf.Pi / 12)) * (Mathf.Pi / 12);
-            float len = Mathf.Round(d.Length());
-            return from + len * new SV2(Mathf.Cos(a), Mathf.Sin(a));
+            float along = SV2.Dot(p - _start.Value.Pos, t);
+            return _start.Value.Pos + t * Mathf.Max(4f, along);
         }
         return p;
+    }
+
+    /// <summary>When a curve starts at a road end and the cursor is on another road end, the bend that joins them smoothly.</summary>
+    SV2? AutoBend(DrawSnap end)
+    {
+        if (!Curve || _ctrl != null || _start?.Tangent is not SV2 ta || end.Tangent is not SV2 tb) return null;
+        return City.Roads.SmoothJoin(_start.Value.Pos, ta, end.Pos, tb);
     }
 
     public override void OnClick(SV2 p, MouseButton button, bool dbl)
     {
         if (button == MouseButton.Right) { Cancel(); return; }
         if (button != MouseButton.Left) return;
-        if (_start == null) { _start = City.Roads.Snap(p, RoadType.Get(Type).HalfWidth + 3); return; }
-        if (Curve && _ctrl == null) { _ctrl = p; return; }
-        var end = Snapped(p);
-        if (City.BuildRoad(_start.Value.Pos, _ctrl, end, Type))
+        if (Upgrade) { ClickUpgrade(p); return; }
+        if (_start == null)
         {
-            _start = City.Roads.Snap(end, 4);
+            var s = City.Roads.SnapDraw(p, Reach);
+            _start = s; return;
+        }
+        var end = SnapAt(p);
+        var auto = AutoBend(end);
+        if (Curve && _ctrl == null && auto == null) { _ctrl = BendAt(p); return; }
+        var ctrl = auto ?? _ctrl;
+        if (City.BuildRoad(_start.Value.Pos, ctrl, end.Pos, Spec, checkAngles: true))
+        {
+            // carry on from the end just built (it is now a road end, so the next piece continues smoothly)
+            _start = City.Roads.SnapDraw(end.Pos, 1f);
             _ctrl = null;
         }
         Say(City.LastMessage);
+    }
+
+    void ClickUpgrade(SV2 p)
+    {
+        var segs = HoverSegs(p);
+        if (segs.Count == 0) return;
+        var s = City.Roads.Segments[segs[0]];
+        if (s.Spec == Spec && s.RT.OneWay) City.ReverseRoads(segs);
+        else City.UpgradeRoads(segs, Spec);
+        _upgradeKey = "";
+        Say(City.LastMessage);
+    }
+
+    List<int> HoverSegs(SV2 p)
+    {
+        int seg = City.Roads.NearestSegment(p, Reach, out _);
+        if (seg < 0 || City.Roads.Segments[seg].Type == RoadType.RoundaboutRing) return new List<int>();
+        return Input.IsKeyPressed(Key.Shift) ? City.Roads.StreetOf(seg) : new List<int> { seg };
     }
 
     public override void Cancel() { _start = null; _ctrl = null; }
 
     public override bool OnKey(Key key, bool shift)
     {
-        if (key >= Key.Key1 && key <= Key.Key5) { Type = (int)(key - Key.Key1); Game.Hud.RefreshOptions(); return true; }
+        if (key >= Key.Key1 && key <= Key.Key9)
+        {
+            int i = (int)(key - Key.Key1);
+            if (i < RoadType.Menu.Length) SetType(RoadType.Menu[i]);
+            return true;
+        }
         if (key == Key.C) { Curve = !Curve; _ctrl = null; Game.Hud.RefreshOptions(); return true; }
+        if (key == Key.U) { Upgrade = !Upgrade; Cancel(); Game.Hud.RefreshOptions(); return true; }
+        if (key == Key.K) { Kerb = KerbCycle[(Array.IndexOf(KerbCycle, Kerb) + 1) % KerbCycle.Length]; Game.Hud.RefreshOptions(); return true; }
+        if (key == Key.G) { Bike = BikeCycle[(Array.IndexOf(BikeCycle, Bike) + 1) % BikeCycle.Length]; Game.Hud.RefreshOptions(); return true; }
+        if (key == Key.Backspace && _ctrl != null) { _ctrl = null; return true; }
         return false;
     }
 
+    /// <summary>For the screenshot runs: pick a road type as the buttons do.</summary>
+    public void SetTypeForShots(int type) => SetType(type);
+
+    void SetType(int type)
+    {
+        Type = type;
+        var rt = RoadType.Get(type);
+        Kerb = rt.DefaultKerb; Bike = rt.DefaultBike;
+        Game.Hud.RefreshOptions();
+    }
+
+    static readonly Color Ok = new(0.31f, 0.9f, 0.55f, 0.45f), Bad = new(1, 0.3f, 0.3f, 0.45f), SnapCol = new(1, 1, 1, 0.95f), GuideCol = new(0.45f, 0.75f, 1f, 0.8f);
+
     public override void Draw(Overlay o)
     {
-        var rt = RoadType.Get(Type);
-        var snap = City.Roads.Snap(Hover, rt.HalfWidth + 3);
-        if (snap.Node >= 0 || snap.Seg >= 0) o.Marker(snap.Pos, 2.5f, new Color(1, 1, 1, 0.9f));
-        if (_start == null) { o.Marker(Hover, 1.5f, new Color(0.3f, 0.9f, 0.55f, 0.8f)); return; }
+        if (Upgrade) { DrawUpgrade(o); return; }
+        var spec = Spec;
+        var snap = SnapAt(Hover);
+        DrawSnapMarker(o, snap);
+        if (_start == null) { if (!snap.Snapped) o.Marker(Hover, 1.5f, new Color(0.3f, 0.9f, 0.55f, 0.8f)); Game.Hud.SetCursorText(snap.Label); return; }
         var a = _start.Value.Pos;
-        if (Curve && _ctrl == null)
+        DrawSnapMarker(o, _start.Value);
+        if (Curve && _ctrl == null && AutoBend(snap) == null)
         {
-            o.Line(a, Hover, 0.6f, new Color(1, 1, 1, 0.6f));
+            var bend = BendAt(Hover);
+            o.Line(a, bend, 0.6f, new Color(1, 1, 1, 0.6f));
+            o.Marker(bend, 1.2f, new Color(1, 0.85f, 0.3f, 0.9f));
+            Game.Hud.SetCursorText(_start.Value.Tangent.HasValue ? "bend follows the road end (Alt frees it)" : "set the bend");
             return;
         }
-        var b = Snapped(Hover);
-        var curve = _ctrl.HasValue ? CubicBezier.Quadratic(a, _ctrl.Value, b) : CubicBezier.Line(a, b);
+        var ctrl = AutoBend(snap) ?? _ctrl;
+        var b = snap.Pos;
+        var curve = ctrl.HasValue ? CubicBezier.Quadratic(a, ctrl.Value, b) : CubicBezier.Line(a, b);
         var pl = curve.Flatten(2f);
-        bool afford = City.Council.CanAfford(City.RoadCost(a, _ctrl, b, Type));
+        float cost = City.RoadCost(a, ctrl, b, spec);
+        string problem = SV2.Distance(a, b) < 8 ? "too short" : City.Roads.CheckRoad(a, ctrl, b, Type);
+        bool afford = City.Settings.FreeBuilding || City.Council.CanAfford(cost);
+        bool good = afford && problem == null;
         bool water = pl.P.Any(p => City.Terrain.IsWater(p));
-        o.Ribbon(pl.P, rt.HalfWidthWithPavement, afford ? new Color(0.31f, 0.9f, 0.55f, 0.45f) : new Color(1, 0.3f, 0.3f, 0.45f));
+        if (snap.Kind == SnapKind.Guide) o.Line(snap.GuideFrom, snap.GuideFrom + (b - snap.GuideFrom) * 1.6f, 0.3f, GuideCol);
+        o.Ribbon(pl.P, spec.HalfWidthWithPavement, good ? Ok : Bad);
+        o.Ribbon(pl.P, spec.HalfWidth, good ? new Color(0.2f, 0.6f, 0.4f, 0.35f) : new Color(0.7f, 0.2f, 0.2f, 0.35f));
         o.Ribbon(pl.P, 0.35f, new Color(1, 1, 1, 0.8f));
-        if (_ctrl.HasValue) o.Marker(_ctrl.Value, 1.5f, new Color(1, 0.85f, 0.3f, 0.9f));
-        Game.Hud.SetCursorText($"{pl.Length:F0} m · £{City.RoadCost(a, _ctrl, b, Type):N0}{(water ? " · bridge" : "")}");
+        if (spec.RT.OneWay) DrawArrows(o, pl, 1);
+        if (ctrl.HasValue) o.Marker(ctrl.Value, 1.5f, new Color(1, 0.85f, 0.3f, 0.9f));
+        string what = problem ?? (afford ? null : "not enough money");
+        Game.Hud.SetCursorText($"{pl.Length:F0} m · £{cost:N0}{(water ? " · bridge" : "")}{(snap.Label != null ? " · " + snap.Label : "")}{(what != null ? " · " + what : "")}");
+    }
+
+    void DrawSnapMarker(Overlay o, DrawSnap s)
+    {
+        switch (s.Kind)
+        {
+            case SnapKind.End: o.Ring(s.Pos, 3.2f, 0.7f, SnapCol); o.Marker(s.Pos, 1.2f, SnapCol); break;
+            case SnapKind.Junction: o.Ring(s.Pos, 3.2f, 0.7f, new Color(1, 0.85f, 0.3f, 0.95f)); break;
+            case SnapKind.Road: o.Marker(s.Pos, 2.0f, SnapCol); break;
+            case SnapKind.Guide: o.Marker(s.Pos, 1.4f, GuideCol); break;
+        }
+    }
+
+    static void DrawArrows(Overlay o, Polyline pl, int dir)
+    {
+        for (float x = 6; x < pl.Length - 4; x += 14)
+        {
+            var d = pl.DirAt(x) * dir; var l = Geo.Left(d); var c = pl.PointAt(x);
+            o.Line(c - d * 1.5f, c + d * 1.2f, 0.4f, new Color(1, 1, 1, 0.9f));
+            o.Line(c + d * 1.6f, c + d * 0.4f + l * 1.0f, 0.4f, new Color(1, 1, 1, 0.9f));
+            o.Line(c + d * 1.6f, c + d * 0.4f - l * 1.0f, 0.4f, new Color(1, 1, 1, 0.9f));
+        }
+    }
+
+    void DrawUpgrade(Overlay o)
+    {
+        var segs = HoverSegs(Hover);
+        if (segs.Count == 0) { Game.Hud.SetCursorText("pick a road"); _upgradeKey = ""; return; }
+        var spec = Spec;
+        var first = City.Roads.Segments[segs[0]];
+        bool flip = first.Spec == spec && first.RT.OneWay;
+        string key = string.Join(",", segs) + spec + City.Roads.Version;
+        if (key != _upgradeKey) { _upgradeKey = key; _upgradePreview = City.FrontageAfterUpgrade(segs, spec); _upgradeSegs = segs; }
+        float cost = segs.Sum(id => City.Roads.UpgradeCost(id, spec));
+        foreach (var id in segs)
+        {
+            var s = City.Roads.Segments[id];
+            float outer = City.Roads.OuterAfterUpgrade(id, spec, true);
+            o.Ribbon(s.Center.P, Mathf.Max(outer, s.HalfWidthWithPavement), new Color(0.35f, 0.66f, 0.94f, 0.4f));
+            if (spec.RT.OneWay) DrawArrows(o, s.Center, flip ? -s.OneWayDir : s.Flip ? -1 : 1);
+        }
+        foreach (var lot in _upgradePreview.clear) o.Fill(City.Zones.Lots[lot].Corners, new Color(1, 0.25f, 0.2f, 0.5f));
+        foreach (var (lot, _) in _upgradePreview.trim) o.Outline(City.Zones.Lots[lot].Corners, 0.4f, new Color(1, 0.85f, 0.3f, 0.8f));
+        float len = segs.Sum(id => City.Roads.Segments[id].Length);
+        string now = Millbrook.City.Describe(first.Spec);
+        Game.Hud.SetCursorText(flip ? $"{len:F0} m · turn the one-way round" :
+            cost <= 0 ? $"{now} · no change" :
+            $"{len:F0} m: {now} → {Millbrook.City.Describe(spec)} · £{cost:N0}" +
+            (_upgradePreview.trim.Count > 0 ? $" · {_upgradePreview.trim.Count} front gardens shorter" : "") +
+            (_upgradePreview.clear.Count > 0 ? $" · clears {_upgradePreview.clear.Count} lots" : ""));
     }
 
     public override void BuildOptions(VBoxContainer box)
     {
         UiKit.Title(box, "Roads");
+        var mode = new HBoxContainer(); box.AddChild(mode);
+        UiKit.Button(mode, "Build", () => { Upgrade = false; Cancel(); Game.Hud.RefreshOptions(); }, !Upgrade, 110);
+        UiKit.Button(mode, "Upgrade (U)", () => { Upgrade = true; Cancel(); Game.Hud.RefreshOptions(); }, Upgrade, 110);
         var grid = new GridContainer { Columns = 2 };
         box.AddChild(grid);
-        for (int i = 0; i <= RoadType.DualCarriageway; i++)
+        for (int i = 0; i < RoadType.Menu.Length; i++)
         {
-            int t = i;
-            var rt = RoadType.Get(i);
-            UiKit.Button(grid, $"{i + 1} {rt.Name}", () => { Type = t; Game.Hud.RefreshOptions(); }, Type == i, 150);
+            int t = RoadType.Menu[i];
+            var rt = RoadType.Get(t);
+            UiKit.Button(grid, $"{i + 1} {rt.Name}", () => SetType(t), Type == t, 150);
         }
-        var row = new HBoxContainer();
-        box.AddChild(row);
-        UiKit.Button(row, "Straight", () => { Curve = false; Game.Hud.RefreshOptions(); }, !Curve, 110);
-        UiKit.Button(row, "Curved (C)", () => { Curve = true; Game.Hud.RefreshOptions(); }, Curve, 110);
         var rtSel = RoadType.Get(Type);
-        UiKit.Small(box, $"{rtSel.Lanes} lanes · {rtSel.SpeedMph} mph · £{rtSel.CostPerMetre}/m");
+        UiKit.Small(box, $"{rtSel.Blurb}\n{rtSel.Lanes} lanes{(rtSel.OneWay ? ", one way" : "")} · {rtSel.SpeedMph} mph · £{Spec.CostPerMetre:N0}/m");
+        if (!Upgrade)
+        {
+            var row = new HBoxContainer(); box.AddChild(row);
+            UiKit.Button(row, "Straight", () => { Curve = false; Game.Hud.RefreshOptions(); }, !Curve, 110);
+            UiKit.Button(row, "Curved (C)", () => { Curve = true; Game.Hud.RefreshOptions(); }, Curve, 110);
+        }
+        UiKit.Small(box, "KERBSIDE (K)");
+        var kerb = new HFlowContainer(); box.AddChild(kerb);
+        foreach (var k in KerbCycle)
+        {
+            var kk = k;
+            UiKit.Button(kerb, RoadType.KerbName(k), () => { Kerb = kk; Game.Hud.RefreshOptions(); }, Kerb == k, 0);
+        }
+        UiKit.Small(box, Kerb switch
+        {
+            Kerbside.Bays => "Marked bays on both sides (adds 2 m each side).\nShoppers and visitors park here free.",
+            Kerbside.PayAndDisplay => "Marked bays that charge the parking tariff.\nThe money goes to the council.",
+            Kerbside.SingleYellow => "No parking 8:00–18:30. Terraced homes\ncan only park outside in the evening.",
+            Kerbside.DoubleYellow => "No parking at any time. Keeps the road clear;\nterraced homes must park elsewhere.",
+            _ => "No markings: residents park outside their homes.",
+        });
+        UiKit.Small(box, "CYCLING (G)");
+        var bike = new HBoxContainer(); box.AddChild(bike);
+        foreach (var bl in BikeCycle)
+        {
+            var bb = bl;
+            UiKit.Button(bike, RoadType.BikeName(bl), () => { Bike = bb; Game.Hud.RefreshOptions(); }, Bike == bl, 0);
+        }
+        UiKit.Small(box, Bike switch
+        {
+            BikeLane.Painted => "A 1.5 m lane painted beside the traffic.\nMore people cycle where lanes join up.",
+            BikeLane.Track => "A 2 m kerbed track behind the kerb. Safest,\nso the most people cycle; can run beside dual carriageways.",
+            _ => "Only keen cyclists ride here.",
+        });
+        var roads = City.Roads;
+        UiKit.Small(box, $"Town: {roads.BikeLaneMetres / 1000:F1} km of bike lanes · {City.Parking.BaysInUse:N0} of {City.Parking.BaysTotal:N0} bays in use");
+        UiKit.Small(box, Upgrade ? "Shift-click changes the whole street. Wider roads\nnarrow the pavement first, then front gardens." :
+                                   "Starts and ends snap to road ends (white ring),\njunctions (amber) and roads. Blue lines are guides.");
     }
 }
 
