@@ -138,6 +138,9 @@ public sealed class RoadTool : Tool
         return false;
     }
 
+    /// <summary>For the screenshot runs: pick a road type as the buttons do.</summary>
+    public void SetTypeForShots(int type) => SetType(type);
+
     void SetType(int type)
     {
         Type = type;

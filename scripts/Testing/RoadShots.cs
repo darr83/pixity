@@ -55,15 +55,15 @@ public partial class RoadShots : Node
         for (float x = 200; x < 2400; x += 40)
         {
             bool ok = true; float lo = float.MaxValue, hi = float.MinValue;
-            for (float v = -20; v <= 440 && ok; v += 20)
-            for (float u = -60; u <= 440 && ok; u += 20)
+            for (float v = -20; v <= 280 && ok; v += 20)
+            for (float u = -20; u <= 400 && ok; u += 20)
             {
                 var p = new SV2(x + u, y + v);
-                if (!t.InBounds(p, 10) || t.IsWater(p) || C.Roads.NearRoad(p, 12)) ok = false;
+                if (!t.InBounds(p, 10) || t.HeightAt(p) < t.WaterLevel + 1f || C.Roads.NearRoad(p, 12)) ok = false;
                 else { float h = t.HeightAt(p); lo = Math.Min(lo, h); hi = Math.Max(hi, h); }
             }
             if (!ok || hi - lo > 10) continue;
-            float score = SV2.Distance(new SV2(x + 180, y + 200), new SV2(1300, 1330)) + (hi - lo) * 30;
+            float score = SV2.Distance(new SV2(x + 180, y + 130), new SV2(1300, 1330)) + (hi - lo) * 30;
             if (score < bestScore) { bestScore = score; best = new SV2(x, y); }
         }
         _o = best;
@@ -72,15 +72,14 @@ public partial class RoadShots : Node
         Road(P(0, 0), null, P(360, 0), RoadSpec.Default(RoadType.Avenue));
         Road(P(70, 0), null, P(70, 220), RoadSpec.Default(RoadType.OneWayStreet));
         Road(P(140, 220), null, P(140, 0), RoadSpec.Default(RoadType.OneWayStreet));
-        Road(P(0, 220), null, P(360, 220), new RoadSpec(RoadType.Street, Kerbside.Bays, BikeLane.Painted));
+        Road(P(0, 220), null, P(210, 220), new RoadSpec(RoadType.Street, Kerbside.Bays, BikeLane.Painted));
         Road(P(210, 0), null, P(210, 220), new RoadSpec(RoadType.Street, Kerbside.PayAndDisplay, BikeLane.Track));
-        Road(P(290, 0), null, P(290, 220), RoadSpec.Default(RoadType.IndustrialRoad));
+        Road(P(290, 0), null, P(290, 200), RoadSpec.Default(RoadType.IndustrialRoad));
         Road(P(140, 110), null, P(210, 110), new RoadSpec(RoadType.Close, Kerbside.SingleYellow, BikeLane.None));
-        Road(P(360, 220), P(420, 300), P(300, 330), RoadSpec.Default(RoadType.CountryLane));
         Road(P(0, 110), null, P(70, 110), new RoadSpec(RoadType.HighStreet, Kerbside.DoubleYellow, BikeLane.None));
-        // two loose road ends for the snapping shots
-        Road(P(-40, 300), null, P(40, 300), RoadSpec.Default(RoadType.Street));
-        Road(P(160, 420), null, P(160, 360), RoadSpec.Default(RoadType.Street));
+        Road(P(210, 220), P(260, 262), P(330, 240), RoadSpec.Default(RoadType.CountryLane));
+        // a loose road end for the smooth-join shot
+        Road(P(370, 130), null, P(370, 180), RoadSpec.Default(RoadType.Street));
         Log(C.LastMessage);
     }
 
@@ -97,24 +96,26 @@ public partial class RoadShots : Node
         _shots.Add(("road_06_snap_guide", () =>
         {
             Game.SetTool(Roads); Roads.Upgrade = false; Roads.Curve = false; Roads.Cancel();
-            Roads.OnHover(P(44, 303)); Roads.OnClick(P(44, 303), MouseButton.Left, false);    // grab the road end
-            Roads.OnHover(P(110, 306));                                                     // nearly straight on
-            Game.Hud.RefreshOptions();
-            View(P(60, 300), 2, 0);
+            Roads.OnHover(P(332, 240)); Roads.OnClick(P(332, 240), MouseButton.Left, false);  // grab the country lane's end
+            Roads.SetTypeForShots(RoadType.CountryLane);
+            var end = C.Roads.SnapDraw(P(330, 240), 4f);
+            var ahead = end.Pos + (end.Tangent ?? new SV2(1, 0)) * 60 + new SV2(0, 2.5f);
+            Roads.OnHover(ahead);                                                           // nearly straight on
+            View(P(350, 235), 2, 0);
         }));
         _shots.Add(("road_07_snap_square_t", () =>
         {
-            Roads.Cancel();
-            Roads.OnHover(P(250, 300)); Roads.OnClick(P(250, 300), MouseButton.Left, false);
-            Roads.OnHover(P(257, 226));                                                     // snaps square onto the street
-            View(P(250, 260), 2, 0);
+            Roads.Cancel(); Roads.SetTypeForShots(RoadType.Street);
+            Roads.OnHover(P(240, 130)); Roads.OnClick(P(240, 130), MouseButton.Left, false);
+            Roads.OnHover(P(287, 137));                                                     // snaps square onto the industrial road
+            View(P(265, 130), 1, 0);
         }));
         _shots.Add(("road_08_smooth_join", () =>
         {
             Roads.Cancel(); Roads.Curve = true; Game.Hud.RefreshOptions();
-            Roads.OnHover(P(42, 301)); Roads.OnClick(P(42, 301), MouseButton.Left, false);    // one road end
-            Roads.OnHover(P(162, 356));                                                     // the other
-            View(P(110, 330), 2, 0);
+            Roads.OnHover(P(332, 241)); Roads.OnClick(P(332, 241), MouseButton.Left, false);  // the country lane's end
+            Roads.OnHover(P(371, 182));                                                     // the street's end
+            View(P(345, 215), 1, 0);
         }));
 
         // the town
@@ -141,6 +142,10 @@ public partial class RoadShots : Node
             var h = C.Roads.Segments.Where(s => s.Alive && s.Type == RoadType.HighStreet).Select(s => s.Id).ToList();
             C.UpgradeRoads(h, new RoadSpec(RoadType.HighStreet, Kerbside.PayAndDisplay, BikeLane.None));
             Log(C.LastMessage);
+            // painted bike lanes along the main roads, for the morning's cyclists
+            var main = C.Roads.Segments.Where(s => s.Alive && s.Type == RoadType.ARoad).Select(s => s.Id).ToList();
+            C.UpgradeRoads(main, new RoadSpec(RoadType.ARoad, Kerbside.Unmarked, BikeLane.Painted));
+            Log(C.LastMessage);
             View(b.Centre, 1, 1);
         }));
         _shots.Add(("road_11_cyclists", () =>
@@ -161,8 +166,8 @@ public partial class RoadShots : Node
         {
             C.RunFor(Millbrook.Core.GameClock.At(C.Clock.Day, 12) - C.Clock.Seconds);
             Log($"bays in use {C.Parking.BaysInUse} of {C.Parking.BaysTotal}; {C.Parking.BaysToday} parked in bays today; parking fees this month £{C.Council.Current.ParkingFees:F0}");
-            var b = First(x => x.Style == Style.Shops, 6);
-            if (b != null) View(b.Centre, 1, 0);
+            var seg = C.Roads.Segments.Where(s => s.Alive && s.HasBays && s.Type == RoadType.HighStreet).OrderByDescending(s => C.Parking.BaysUsed(s.Id)).FirstOrDefault();
+            if (seg != null) View(seg.Center.PointAt(seg.Length * 0.5f), 1, 0);
         }));
     }
 
