@@ -101,14 +101,14 @@ public sealed class Travel
 
         // walking: fine for short hops, tiring beyond a mile or so
         double walkT = walkM / WalkNetwork.Speed;
-        double walkCost = walkT / 60 * vot * 1.2 + Math.Max(0, walkM - 1200) / 1000 * 2.0;
+        double walkCost = (walkT / 60 * vot * 1.2 + Math.Max(0, walkM - 1200) / 1000 * 2.0) * _c.Weather.WalkFactor;
         if (p.Age < 8 && walkM > 1200) walkCost += 3;
         opts.Add(new Option(TravelMode.Walk, walkCost, walkT, null));
 
         if (d < 8000 && d > 300 && CycleDiscomfort(p, from, to) is double bikeCost)
         {
             double t = d * 1.25 / CycleSpeed + 90;
-            opts.Add(new Option(TravelMode.Cycle, t / 60 * vot + bikeCost, t, null));
+            opts.Add(new Option(TravelMode.Cycle, (t / 60 * vot + bikeCost) * _c.Weather.CycleFactor, t, null));
         }
 
         bool canDrive = p.IsAdult && carNear && d > 300;

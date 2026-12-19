@@ -1,6 +1,6 @@
 namespace Millbrook.Services;
 
-public enum ServiceCategory : byte { Education, Health, Emergency, DeathCare, Utilities, Transport, Welfare, Justice }
+public enum ServiceCategory : byte { Education, Health, Emergency, DeathCare, Utilities, Transport, Welfare, Justice, Leisure, Tourism }
 
 public enum ServiceType : byte
 {
@@ -11,6 +11,8 @@ public enum ServiceType : byte
     GasPowerStation, WindTurbine, Substation, WaterPumping, WaterTower, SewageWorks, WasteDepot,
     BusDepot, TramDepot, TaxiOffice, CarPark, MultiStoreyCarPark,
     JobCentre, Hostel, FoodBank, MagistratesCourt, CrownCourt, Prison, ProbationOffice, CctvCamera,
+    // Phase 6: leisure, sport and tourism
+    Park, PlayingFields, LeisureCentre, Stadium, MarketSquare, Museum, Hotel, VisitorCentre,
     None = 255,
 }
 
@@ -33,6 +35,8 @@ public sealed class ServiceInfo
     public bool NearWater;          // must be built by a river or lake
     public bool AllDay;             // staffed around the clock (shift work)
     public string Blurb;
+    public bool Outdoor;            // events here depend on the weather
+    public bool Unique;             // only one may be built
 
     public static readonly ServiceInfo[] All =
     {
@@ -68,8 +72,18 @@ public sealed class ServiceInfo
         new() { Type = ServiceType.Prison,           Name = "Prison",             Category = ServiceCategory.Justice,   Width = 150, Depth = 120, Floors = 3, Jobs = 220, MinEdu = 1, Capacity = 400, Cost = 30_000_000, Upkeep = 260_000, AllDay = true, Blurb = "400 places. Without one, sentences are served out of town." },
         new() { Type = ServiceType.ProbationOffice,  Name = "Probation office",   Category = ServiceCategory.Justice,   Width = 26, Depth = 24,  Floors = 2, Jobs = 24,  MinEdu = 3, Capacity = 300,  Cost = 800_000,   Upkeep = 22_000, Blurb = "Supervises 300 offenders on probation or after release; cuts reoffending." },
         new() { Type = ServiceType.CctvCamera,       Name = "CCTV camera",        Category = ServiceCategory.Justice,   Width = 6,  Depth = 6,   Floors = 1, Jobs = 0,   MinEdu = 0, Cost = 25_000,    Upkeep = 300,    Radius = 160, Blurb = "Covers 160 m. Deters crime and helps detectives solve cases." },
+        // Phase 6: leisure, sport and tourism
+        new() { Type = ServiceType.Park,             Name = "Park",               Category = ServiceCategory.Leisure,   Width = 80, Depth = 70,  Floors = 1, Jobs = 3,   MinEdu = 0, Capacity = 400,  Cost = 450_000,   Upkeep = 4_000,  Outdoor = true, Blurb = "Lawns, paths, a play area and a bandstand. Joggers, dog walkers and the Saturday park run; hosts fairs and bonfire night." },
+        new() { Type = ServiceType.PlayingFields,    Name = "Playing fields",     Category = ServiceCategory.Leisure,   Width = 110, Depth = 80, Floors = 1, Jobs = 3,   MinEdu = 0, Capacity = 160,  Cost = 650_000,   Upkeep = 6_000,  Outdoor = true, Blurb = "Football and cricket pitches with changing rooms. Sunday league and cricket clubs form here." },
+        new() { Type = ServiceType.LeisureCentre,    Name = "Leisure centre",     Category = ServiceCategory.Leisure,   Width = 64, Depth = 52,  Floors = 2, Jobs = 32,  MinEdu = 1, Capacity = 700,  Cost = 6_000_000, Upkeep = 48_000, Blurb = "Pool, gym and sports hall. 700 visits a day at £4.50 each; keeps people healthy." },
+        new() { Type = ServiceType.Stadium,          Name = "Football ground",    Category = ServiceCategory.Leisure,   Width = 140, Depth = 115, Floors = 1, Jobs = 24, MinEdu = 0, Capacity = 2500, Cost = 7_500_000, Upkeep = 22_000, Unique = true, Outdoor = true, Blurb = "Home of Millbrook Town FC. Starts with 2,500 places; add stands to grow it. Also hosts concerts." },
+        new() { Type = ServiceType.MarketSquare,     Name = "Market square",      Category = ServiceCategory.Leisure,   Width = 56, Depth = 44,  Floors = 1, Jobs = 2,   MinEdu = 0, Capacity = 1500, Cost = 900_000,   Upkeep = 5_000,  Outdoor = true, Blurb = "Paved square with a clock and stalls. Weekly market, Christmas lights and New Year's Eve." },
+        new() { Type = ServiceType.Museum,           Name = "Museum",             Category = ServiceCategory.Tourism,   Width = 56, Depth = 44,  Floors = 2, FloorHeight = 4.4f, Jobs = 18, MinEdu = 3, Capacity = 900, Cost = 5_000_000, Upkeep = 28_000, Blurb = "Mill heritage museum. A big draw for visitors; residents like it too." },
+        new() { Type = ServiceType.Hotel,            Name = "Hotel",              Category = ServiceCategory.Tourism,   Width = 40, Depth = 34,  Floors = 5, FloorHeight = 3.2f, Jobs = 38, MinEdu = 0, Capacity = 120, Cost = 300_000, Upkeep = 0, Blurb = "A private hotel on a council site: 120 rooms so visitors stay the night. Pays business rates on rooms let." },
+        new() { Type = ServiceType.VisitorCentre,    Name = "Visitor centre",     Category = ServiceCategory.Tourism,   Width = 28, Depth = 24,  Floors = 1, Jobs = 6,   MinEdu = 2, Capacity = 400,  Cost = 600_000,   Upkeep = 7_000,  Blurb = "Maps, tours and souvenirs. Raises the town's appeal and runs a tour coach on busy days." },
     };
 
     public static ServiceInfo Get(ServiceType t) => All[(int)t];
+    static ServiceInfo() { for (int i = 0; i < All.Length; i++) if ((int)All[i].Type != i) throw new InvalidOperationException($"ServiceInfo row {i} is {All[i].Type}"); }
     public static IEnumerable<ServiceInfo> In(ServiceCategory c) => All.Where(a => a.Category == c);
 }

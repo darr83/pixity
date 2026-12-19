@@ -15,7 +15,7 @@ namespace Millbrook.Save;
 public static class SaveGame
 {
     const int Magic = 0x4D424B31; // "MBK1"
-    public const int Version = 5;
+    public const int Version = 6;
 
     public static void Save(City city, string path)
     {
@@ -114,7 +114,7 @@ public static class SaveGame
 
         // ---- version 2: services, life and health
         w.Write(c.TaxRate);
-        foreach (var b in c.Budget) w.Write(b);
+        w.Write(c.Budget.Length); foreach (var b in c.Budget) w.Write(b);
         foreach (var b in zm.Buildings) { w.Write((byte)b.Service); w.Write(b.Waste); w.Write(b.Damage); }
         foreach (var p in pop.Persons)
         {
@@ -170,6 +170,7 @@ public static class SaveGame
         // ---- version 4: economy and society
         SaveV4.Write(city, w);
         SaveV5.Write(city, w);
+        SaveV6.Write(city, w);
     }
 
     public static City Load(string path)
@@ -297,8 +298,8 @@ public static class SaveGame
         if (ver >= 2)
         {
             c.TaxRate = r.ReadDouble();
-            int nb = ver >= 4 ? c.Budget.Length : ver >= 3 ? 6 : 5;
-            for (int i = 0; i < nb; i++) c.Budget[i] = r.ReadDouble();
+            int nb = ver >= 6 ? r.ReadInt32() : ver >= 4 ? 8 : ver >= 3 ? 6 : 5;
+            for (int i = 0; i < nb; i++) { double v = r.ReadDouble(); if (i < c.Budget.Length) c.Budget[i] = v; }
             foreach (var b in zm.Buildings) { b.Service = (Services.ServiceType)r.ReadByte(); b.Waste = r.ReadSingle(); b.Damage = r.ReadSingle(); }
             foreach (var p in pop.Persons)
             {
@@ -367,6 +368,7 @@ public static class SaveGame
         }
         if (ver >= 4) SaveV4.Read(city, r);
         if (ver >= 5) SaveV5.Read(city, r); else SaveV5.Upgrade(city);
+        if (ver >= 6) SaveV6.Read(city, r);
 
         city.RefreshNetwork();
         city.SyncClockMarkers();

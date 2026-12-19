@@ -4,6 +4,7 @@ public enum PolicyId : byte
 {
     LivingWage, FreeSchoolMeals, RentControls, LateNightLicensing, Retraining, Rehabilitation,
     VictimSupport, NeighbourhoodPolicing, SmallBusinessRelief, FoodBankGrants,
+    TouristTax, FreeSwimming,
 }
 
 /// <summary>A policy card: what it does and what it costs each month.</summary>
@@ -25,6 +26,8 @@ public sealed class PolicyInfo
         new() { Id = PolicyId.NeighbourhoodPolicing, Name = "Neighbourhood policing", Effect = "Officers on foot patrol near every police station: better cover, less crime, more witnesses.", Cost = "£55,000 per police station a month" },
         new() { Id = PolicyId.SmallBusinessRelief, Name = "Small business rate relief", Effect = "High-street shops, cafés and pubs pay half business rates.", Cost = "Half the rates from shops" },
         new() { Id = PolicyId.FoodBankGrants,      Name = "Food bank grants",       Effect = "Charities run food banks (build them in Services) for households in debt.", Cost = "£6,000 per food bank a month" },
+        new() { Id = PolicyId.TouristTax,          Name = "Tourist tax",            Effect = "£2 a night on every hotel guest. A few visitors choose to stay elsewhere.", Cost = "Earns £2 per guest-night" },
+        new() { Id = PolicyId.FreeSwimming,        Name = "Free swimming",          Effect = "Children and pensioners swim free at leisure centres: more of them exercise and they're healthier.", Cost = "The fees they'd have paid" },
     };
     public static PolicyInfo Get(PolicyId id) => All[(int)id];
 }

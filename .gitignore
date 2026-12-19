@@ -2,3 +2,6 @@ bin/
 obj/
 .godot/
 *.user
+
+# local Godot download used for cloud screenshots
+godot.zip

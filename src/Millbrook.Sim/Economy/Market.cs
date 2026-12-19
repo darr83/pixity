@@ -225,6 +225,38 @@ public sealed class Market
         hh.Fares += 0; // (shopping comes out of the household's living costs)
     }
 
+    /// <summary>Money spent by visitors (tourists, fans, event crowds) in shops, cafés and pubs near a place.
+    /// Shared between the open businesses within 'radius', nearest first; returns what was actually spent.</summary>
+    public float VisitorSpend(Vector2 near, float amount, float radius, bool evening)
+    {
+        if (amount <= 0) return 0;
+        var near2 = new List<(Business x, float w)>();
+        foreach (var x in All)
+        {
+            if (!x.Open || x.Sector is not (Sector.Shop or Sector.Hospitality)) continue;
+            var b = _c.Zones.Buildings[x.Building];
+            if (!b.Alive || b.Business != x.Id) continue;
+            float d = Vector2.Distance(b.Centre, near);
+            if (d > radius) continue;
+            float w = (x.Sector == Sector.Hospitality || x.Info.Evening == evening ? 2f : 1f) * (1.2f - d / radius) * (0.5f + x.Reputation);
+            near2.Add((x, w));
+        }
+        if (near2.Count == 0) return 0;
+        float total = near2.Sum(t => t.w), spent = 0;
+        foreach (var (x, w) in near2)
+        {
+            float v = amount * w / total;
+            float need = x.Info.GoodsPerVisit * v / Math.Max(1, x.Info.Spend);
+            if (x.Stock < need) { v *= need > 0 ? x.Stock / need : 1; need = x.Stock; x.StockOuts++; }
+            x.Stock -= need;
+            x.Revenue += v; x.Customers += (int)(v / Math.Max(1, x.Info.Spend));
+            spent += v;
+        }
+        VisitorMonth += spent;
+        return spent;
+    }
+    public float VisitorMonth, VisitorLastMonth;
+
     // ---------------------------------------------------------------- goods
 
     /// <summary>06:00 each day: factories make goods, shops and warehouses order stock, factories export.</summary>
@@ -361,6 +393,7 @@ public sealed class Market
     /// <summary>Month end: pay wages, rent, business rates and energy; cut back or close if losing money; new firms move in.</summary>
     public void Monthly(int day)
     {
+        VisitorLastMonth = VisitorMonth; VisitorMonth = 0;
         var zm = _c.Zones;
         var lab = _c.Labour;
         float relief = _c.Policies.On(PolicyId.SmallBusinessRelief) ? 0.5f : 1f;

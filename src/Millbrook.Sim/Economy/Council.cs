@@ -14,9 +14,9 @@ public sealed class Council
     public double GrantPerResident = 18;     // central government grant per resident per month
     public double UtilityBillHome = 55, UtilityBillPerJob = 6;
     /// <summary>Budget multiplier per service category (Education, Health, Emergency, Death care, Utilities).</summary>
-    public readonly double[] Budget = { 1, 1, 1, 1, 1, 1, 1, 1 };
-    public static readonly string[] CategoryNames = { "Education", "Health", "Emergency", "Death care", "Utilities", "Transport", "Welfare", "Justice" };
-    public const int Categories = 8;
+    public readonly double[] Budget = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+    public static readonly string[] CategoryNames = { "Education", "Health", "Emergency", "Death care", "Utilities", "Transport", "Welfare", "Justice", "Leisure", "Tourism" };
+    public const int Categories = 10;
     // transport policy
     public double TaxiLicenceFee = 120;      // per licensed cab per month
     public int TaxiLicences = 30;            // most cabs the council will license
@@ -46,8 +46,10 @@ public sealed class Council
         public double Fares, ParkingFees, TaxiLicences, Concessions, FleetCosts;
         public double Benefits, WelfareGrant, PolicyCosts, PolicyIncome, LoanIn, LoanRepayments, CtReduction;
         public double[] ServiceUpkeep = new double[Categories];
-        public double Income => CouncilTax + SocialRents + BusinessRates + LotSales + Grants + UtilityBills + Fares + ParkingFees + TaxiLicences + WelfareGrant + PolicyIncome + LoanIn;
-        public double Spending => RoadBuilding + SocialUpkeep + RoadUpkeep + ServiceBuilding + ServiceUpkeep.Sum() + Funerals + Concessions + FleetCosts + Benefits + PolicyCosts + LoanRepayments;
+        // Phase 6: leisure fees and the football ground's rent, events, and tourism (tourist tax, hotel rates, tours)
+        public double LeisureIncome, EventIncome, EventCosts, TourismIncome;
+        public double Income => CouncilTax + SocialRents + BusinessRates + LotSales + Grants + UtilityBills + Fares + ParkingFees + TaxiLicences + WelfareGrant + PolicyIncome + LoanIn + LeisureIncome + EventIncome + TourismIncome;
+        public double Spending => RoadBuilding + SocialUpkeep + RoadUpkeep + ServiceBuilding + ServiceUpkeep.Sum() + Funerals + Concessions + FleetCosts + Benefits + PolicyCosts + LoanRepayments + EventCosts;
     }
     public Month Current = new();
     public readonly List<Month> History = new();
@@ -66,6 +68,10 @@ public sealed class Council
     public void TakeParking(double fee) { Funds += fee; Current.ParkingFees += fee; }
     public void PayFleet(double v) { Funds -= v; Current.FleetCosts += v; }
     public void SpendOnPolicy(double v) { Funds -= v; Current.PolicyCosts += v; }
+    public void TakeLeisure(double v) { Funds += v; Current.LeisureIncome += v; }
+    public void TakeEvent(double v) { Funds += v; Current.EventIncome += v; }
+    public void PayEvent(double v) { Funds -= v; Current.EventCosts += v; }
+    public void TakeTourism(double v) { Funds += v; Current.TourismIncome += v; }
 
     /// <summary>Borrows money over ten years at a fixed rate.</summary>
     public Loan TakeLoan(double amount)
