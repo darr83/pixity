@@ -67,7 +67,7 @@ public sealed class Freight
                 if (!sg.Alive || sg.Type == RoadType.Close) continue;
                 float d = MathF.Min(MathF.Min(n.Pos.X, n.Pos.Y), MathF.Min(size - n.Pos.X, size - n.Pos.Y));
                 float s = sg.A == i ? sg.TrimA + 3 : sg.Length - sg.TrimB - 3;
-                bool main = sg.Type is RoadType.ARoad or RoadType.DualCarriageway;
+                bool main = sg.Type is RoadType.ARoad or RoadType.DualCarriageway or RoadType.Avenue;
                 cand.Add((d - (main ? 200 : 0), new EdgeLink(sg.Id, s, n.Pos)));
             }
             _edges = cand.Where(c => c.d < 260).OrderBy(c => c.d).Select(c => c.e).ToList();

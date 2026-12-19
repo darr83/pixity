@@ -121,9 +121,27 @@ public partial class TrafficView : Node3D
         var zm = _city.Zones;
         var counts = new Dictionary<int, int>();
         var xs = new List<(Transform3D, Color, int)>();
+        var bayNext = new Dictionary<int, int>();
         foreach (var hh in _city.Pop.Households)
         {
             if (!hh.Alive || !hh.HasCar || hh.CarAt < 0) continue;
+            if (hh.CarBay >= 0)
+            {
+                // in a marked bay: spread along the road, alternating sides
+                var bs = _city.Roads.Segments[hh.CarBay];
+                if (!bs.Alive || !bs.HasBays) continue;
+                int k2 = bayNext.GetValueOrDefault(hh.CarBay); bayNext[hh.CarBay] = k2 + 1;
+                int perSide = Math.Max(1, bs.BayCount / 2);
+                if (k2 >= bs.BayCount) continue;
+                int stride = perSide % 7 != 0 ? 7 : perSide % 5 != 0 ? 5 : 1;
+                int slot = (k2 / 2 * stride + (int)(Millbrook.Core.Rng.Hash(hh.CarBay) % 97)) % perSide;
+                float side = k2 % 2 == 0 ? 1 : -1;
+                float x = bs.TrimA + 6 + (slot + 0.5f) * RoadType.BayLength;
+                var dir = bs.Center.DirAt(x);
+                var at = bs.Center.PointAt(x) + Millbrook.Core.Geo.Left(dir) * bs.BayOffset * side;
+                xs.Add((Xf(at, bs.HeightAtS(x) + 0.17f, dir * side), Pal.Cars[hh.Id % Pal.Cars.Length], Shape(hh.Id)));
+                continue;
+            }
             var b = zm.Buildings[hh.CarAt];
             if (!b.Alive) continue;
             int k = counts.GetValueOrDefault(b.Id); counts[b.Id] = k + 1;
@@ -142,8 +160,13 @@ public partial class TrafficView : Node3D
                     break;
                 }
                 case Style.Terrace:
-                    // parked at the kerb outside
-                    p = lot.At(0.5f, 0) - d * 3.3f; d = Millbrook.Core.Geo.Norm(lot.Corners[1] - lot.Corners[0]);
+                    // parked at the kerb outside (in the bay if there is one; not on yellow lines)
+                {
+                    var rs = b.Seg >= 0 ? _city.Roads.Segments[b.Seg] : null;
+                    if (rs != null && !_city.Parking.Free(b).Equals(int.MaxValue)) continue;
+                    float back = rs == null ? 3.3f : rs.Center.Closest(lot.FrontMid, out _) - (rs.HasBays ? rs.BayOffset : rs.HalfWidth - 0.8f);
+                    p = lot.At(0.5f, 0) - d * back; d = Millbrook.Core.Geo.Norm(lot.Corners[1] - lot.Corners[0]);
+                }
                     if (k > 0) continue;
                     break;
                 case Style.Service when Millbrook.Transport.Parking.IsCarPark(b):
@@ -200,7 +223,7 @@ public partial class TrafficView : Node3D
                 int sd = LaneGraph.SegDir(sid, inDir);
                 var into = net.EndDir(s, n.Id, true);
                 float trim = s.A == n.Id ? s.TrimA : s.TrimB;
-                var at = n.Pos - into * trim + Millbrook.Core.Geo.Left(into) * (s.RT.HalfWidth + 0.6f);
+                var at = n.Pos - into * trim + Millbrook.Core.Geo.Left(into) * (s.HalfWidth + 0.6f);
                 if (mm.InstanceCount <= i) mm.InstanceCount = i + 64;
                 mm.SetInstanceTransform(i, Xf(at, n.Height + 2.5f, into));
                 mm.SetInstanceColor(i, Colors.White); mm.SetInstanceCustomData(i, _city.Traffic.IsGreenPublic(n.Id, sd) ? new Color(0.3f, 1f, 0.4f, 2f) : new Color(1f, 0.25f, 0.2f, 2f));

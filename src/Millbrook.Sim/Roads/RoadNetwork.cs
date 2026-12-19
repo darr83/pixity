@@ -30,8 +30,34 @@ public sealed class RoadSegment
     public bool[] Bridge;       // per Center point
     public float TrimA, TrimB;  // metres cut back at each end for the junction box
     public bool Tram;           // tram rails laid in this road
+    public Kerbside Kerb;       // parking bays or yellow lines
+    public BikeLane Bike;       // cycle lanes
+    public bool Flip;           // one-way roads: traffic runs B to A
+    public float PavementCut;   // metres taken off each pavement to fit a wider road between existing buildings
 
     public RoadType RT => RoadType.Get(Type);
+    public RoadSpec Spec => new(Type, Kerb, Bike);
+    /// <summary>Kerb-to-kerb half width, including parking bays and painted bike lanes.</summary>
+    public float HalfWidth => Spec.HalfWidth;
+    /// <summary>Half width to the back of the pavement (includes a cycle track).</summary>
+    public float HalfWidthWithPavement => Spec.HalfWidthWithPavement - PavementCut;
+    public float PavementWidth => RT.Pavement - PavementCut;
+    public bool HasBays => Kerb is Kerbside.Bays or Kerbside.PayAndDisplay;
+    /// <summary>Distance from the centre line to the middle of the bike lane or track (0 if none).</summary>
+    public float BikeOffset => Bike switch
+    {
+        BikeLane.Painted => RT.HalfWidth + RoadType.PaintedBikeWidth * 0.5f,
+        BikeLane.Track => HalfWidth + 0.25f + RoadType.TrackWidth * 0.5f,
+        _ => 0,
+    };
+    /// <summary>Distance from the centre line to where people walk on the pavement.</summary>
+    public float PavementOffset => HalfWidth + (Bike == BikeLane.Track ? 0.25f + RoadType.TrackWidth : 0) + PavementWidth * 0.55f;
+    /// <summary>Distance from the centre line to the middle of the parking bays (0 if none).</summary>
+    public float BayOffset => HasBays ? HalfWidth - RoadType.BayWidth * 0.5f : 0;
+    /// <summary>Parking bays along both kerbs, kept clear of the junctions.</summary>
+    public int BayCount => HasBays ? 2 * Math.Max(0, (int)((Length - TrimA - TrimB - 12f) / RoadType.BayLength)) : 0;
+    /// <summary>The one-way direction of travel (+1 A to B, -1 B to A).</summary>
+    public int OneWayDir => Flip ? -1 : 1;
     public float Length => Center.Length;
     public int Other(int node) => node == A ? B : A;
 
@@ -61,7 +87,7 @@ public sealed class Roundabout
 /// Free-form road network: nodes joined by cubic Bézier segments. Crossing roads
 /// are split into junctions automatically. Lanes are derived separately (LaneGraph).
 /// </summary>
-public sealed class RoadNetwork
+public sealed partial class RoadNetwork
 {
     public readonly List<RoadNode> Nodes = new();
     public readonly List<RoadSegment> Segments = new();
@@ -99,9 +125,9 @@ public sealed class RoadNetwork
         return h < Terrain.WaterLevel + 0.4f ? Terrain.WaterLevel + 3f : h;
     }
 
-    RoadSegment NewSegment(int a, int b, CubicBezier c, int type)
+    RoadSegment NewSegment(int a, int b, CubicBezier c, RoadSpec spec, bool flip = false)
     {
-        var s = new RoadSegment { Id = Segments.Count, A = a, B = b, Curve = c, Type = type };
+        var s = new RoadSegment { Id = Segments.Count, A = a, B = b, Curve = c, Type = spec.Type, Kerb = spec.Kerb, Bike = spec.Bike, Flip = flip };
         s.Center = c.Flatten(2f);
         Segments.Add(s);
         Nodes[a].Segs.Add(s.Id);
@@ -116,9 +142,16 @@ public sealed class RoadNetwork
     /// Returns the ids of the new segments, or an empty list with an error.
     /// </summary>
     public List<int> AddRoad(Vector2 a, Vector2? ctrl, Vector2 b, int type, out string error)
+        => AddRoad(a, ctrl, b, RoadSpec.Default(type), out error);
+
+    /// <summary>
+    /// Draws a road from a to b with kerbside and cycling options. One-way roads run from a to b.
+    /// </summary>
+    public List<int> AddRoad(Vector2 a, Vector2? ctrl, Vector2 b, RoadSpec spec, out string error)
     {
         error = null;
         var made = new List<int>();
+        int type = spec.Type;
         var rt = RoadType.Get(type);
         var sa = Snap(a, rt.HalfWidth + 2);
         var sb = Snap(b, rt.HalfWidth + 2);
@@ -149,7 +182,7 @@ public sealed class RoadNetwork
             }
         }
 
-        if (rt.OneWay == false && hits.Any(h => Segments[h.seg].Type == RoadType.RoundaboutRing))
+        if (type != RoadType.RoundaboutRing && hits.Any(h => Segments[h.seg].Type == RoadType.RoundaboutRing))
         { error = "Use the roundabout's existing entries"; return made; }
 
         // Resolve endpoints (may split existing segments).
@@ -191,7 +224,7 @@ public sealed class RoadNetwork
             piece.P3 = Nodes[merged[i + 1].node].Pos;
             if (merged[i].node == merged[i + 1].node) continue;
             if (Vector2.Distance(piece.P0, piece.P3) < 1f) continue;
-            var seg = NewSegment(merged[i].node, merged[i + 1].node, piece, type);
+            var seg = NewSegment(merged[i].node, merged[i + 1].node, piece, spec);
             made.Add(seg.Id);
         }
         Finish();
@@ -264,8 +297,8 @@ public sealed class RoadNetwork
         float h = s.HeightAtS(s.Center.SAtT(t));
         var node = NewNode(c1.P3, h);
         KillSegment(s, false);
-        var s1 = NewSegment(s.A, node.Id, c1, s.Type);
-        var s2 = NewSegment(node.Id, s.B, c2, s.Type);
+        var s1 = NewSegment(s.A, node.Id, c1, s.Spec, s.Flip);
+        var s2 = NewSegment(node.Id, s.B, c2, s.Spec, s.Flip);
         s1.Tram = s2.Tram = s.Tram;
         SegmentSplit?.Invoke(segId, s1.Id, s2.Id, t);
         return node.Id;
@@ -390,7 +423,7 @@ public sealed class RoadNetwork
             var cur = full[i];
             var nxt = full[(i + 1) % full.Count];
             float a0 = cur.a, a1 = nxt.a <= a0 ? nxt.a + MathF.Tau : nxt.a;
-            NewSegment(cur.id, nxt.id, CubicBezier.Arc(c, radius, a0, a1), RoadType.RoundaboutRing);
+            NewSegment(cur.id, nxt.id, CubicBezier.Arc(c, radius, a0, a1), RoadSpec.Plain(RoadType.RoundaboutRing));
         }
         Finish();
         return ra2.Id;
@@ -452,8 +485,7 @@ public sealed class RoadNetwork
         h[0] = hA; h[n - 1] = hB;
         s.Heights = h;
         s.Bridge = bridge;
-        var rt = s.RT;
-        Terrain.FlattenAlong(s.Center, s.HeightAtS, rt.HalfWidthWithPavement + 0.5f);
+        Terrain.FlattenAlong(s.Center, s.HeightAtS, s.HalfWidthWithPavement + 0.5f);
     }
 
     // ---------------------------------------------------------------- junction data
@@ -491,14 +523,14 @@ public sealed class RoadNetwork
         if (deg <= 1) return 0;
         float otherHalf = 0;
         foreach (var id in n.Segs)
-            if (id != s.Id) otherHalf = MathF.Max(otherHalf, Segments[id].RT.HalfWidth);
+            if (id != s.Id) otherHalf = MathF.Max(otherHalf, Segments[id].HalfWidth);
         if (n.RoundaboutId >= 0)
             return s.Type == RoadType.RoundaboutRing ? (deg > 2 ? s.RT.HalfWidth + 2.5f : 1.5f) : otherHalf + 3.5f;
         if (deg == 2)
         {
             var other = Segments[n.Segs[0] == s.Id ? n.Segs[1] : n.Segs[0]];
             float turn = MathF.Abs(Geo.TurnAngle(EndDir(s, nodeId, true), -EndDir(other, nodeId, true)));
-            return turn > 0.35f ? MathF.Min(s.RT.HalfWidth, other.RT.HalfWidth) + 1f : 0.5f;
+            return turn > 0.35f ? MathF.Min(s.HalfWidth, other.HalfWidth) + 1f : 0.5f;
         }
         return otherHalf + 2.5f;
     }
@@ -519,7 +551,7 @@ public sealed class RoadNetwork
         foreach (var s in Segments)
         {
             if (!s.Alive) continue;
-            foreach (var key in CellsFor(s.Center.P, s.RT.HalfWidthWithPavement + 2)) Add(key, s.Id);
+            foreach (var key in CellsFor(s.Center.P, s.HalfWidthWithPavement + 2)) Add(key, s.Id);
         }
         _gridDirty = false;
 
@@ -572,7 +604,7 @@ public sealed class RoadNetwork
         {
             var s = Segments[id];
             float d = s.Center.Closest(p, out float sd);
-            if (d < bd && d <= maxDist + s.RT.HalfWidth) { bd = d; best = id; sAlong = sd; }
+            if (d < bd && d <= maxDist + s.HalfWidth) { bd = d; best = id; sAlong = sd; }
         }
         return best;
     }
@@ -583,7 +615,7 @@ public sealed class RoadNetwork
         foreach (var id in QueryPoint(p, extra + 12))
         {
             var s = Segments[id];
-            if (s.Center.Closest(p, out _) < s.RT.HalfWidthWithPavement + extra) return true;
+            if (s.Center.Closest(p, out _) < s.HalfWidthWithPavement + extra) return true;
         }
         return false;
     }

@@ -17,6 +17,7 @@ public sealed class Leg
     public double Seconds;        // abstract legs
     public double Fee;            // parking
     public bool OnStreet;
+    public int BaySeg = -1;       // parked in a marked bay on this road
 }
 
 /// <summary>
@@ -33,6 +34,8 @@ public sealed class Travel
 
     public const float Mu = 0.9f;         // logit scale (£): smaller = everyone picks the cheapest
     public const float CycleSpeed = 4.3f;
+    public const float BikeLaneBoost = 1.2f;
+    public double BikeLaneMetresToday;
     public long Choices, WalkRoutes;
     public Action<string> Debug;
     public readonly int[] ModeToday = new int[7];
@@ -54,6 +57,22 @@ public sealed class Travel
     // ---------------------------------------------------------------- choosing
 
     record struct Option(TravelMode Mode, double Cost, double Seconds, Journey Journey);
+
+    /// <summary>
+    /// The discomfort (£) of cycling this trip, or null if the person won't cycle. Keen cyclists
+    /// (about one in eight) always consider it and like bike lanes; as many again will cycle only
+    /// where bike lanes cover a good share of the roads at both ends.
+    /// </summary>
+    public double? CycleDiscomfort(Person p, Building from, Building to)
+    {
+        if (p.Age < 11 || p.Age > 70) return null;
+        int keen = p.Traits & 0x0F;
+        if (keen >= 4) return null;
+        float cover = _c.Roads.BikeLaneMetres > 0 ? (_c.Roads.BikeCover(from.Centre) + _c.Roads.BikeCover(to.Centre)) * 0.5f : 0;
+        if (keen < 2) return 0.8 - 0.4 * cover;
+        if (cover < 0.25f) return null;
+        return 0.8 + 1.2 * (1 - cover);
+    }
 
     static double ValueOfTime(Person p) => p.Age < 17 ? 0.08 : p.Retired ? 0.10 : 0.17; // £ per minute
 
@@ -86,10 +105,10 @@ public sealed class Travel
         if (p.Age < 8 && walkM > 1200) walkCost += 3;
         opts.Add(new Option(TravelMode.Walk, walkCost, walkT, null));
 
-        if (p.Cyclist && d < 8000 && d > 300)
+        if (d < 8000 && d > 300 && CycleDiscomfort(p, from, to) is double bikeCost)
         {
             double t = d * 1.25 / CycleSpeed + 90;
-            opts.Add(new Option(TravelMode.Cycle, t / 60 * vot + 0.8, t, null));
+            opts.Add(new Option(TravelMode.Cycle, t / 60 * vot + bikeCost, t, null));
         }
 
         bool canDrive = p.IsAdult && carNear && d > 300;
@@ -98,7 +117,7 @@ public sealed class Travel
             var car = _c.Zones.Buildings[hh.CarAt];
             double t = d * 1.35 / 8.5 + 30;
             if (car.Id != from.Id) t += Vector2.Distance(car.Centre, from.Centre) * 1.3 / WalkNetwork.Speed;
-            var (ps, money) = _c.Parking.Expect(to);
+            var (ps, money) = _c.Parking.Expect(to, hh.Id);
             t += ps;
             money += d * 1.35 / 1000 * 0.18; // fuel and wear
             opts.Add(new Option(TravelMode.Car, t / 60 * vot + money, t, null));
@@ -173,7 +192,7 @@ public sealed class Travel
         bool car = hh.HasCar && p.IsAdult && (hh.CarAt == from.Id || hh.CarAt < 0 || hh.CarAt == hh.Home);
         if (!p.IsAdult && p.Age < 11 && hh.HasCar && d > 500 && trip.Purpose == Purpose.School && rng.Chance(0.6)) { mode = TravelMode.Lift; secs = d * 1.35 / 8.5 + 90; }
         else if (d < 900) { mode = TravelMode.Walk; secs = d * 1.3 / WalkNetwork.Speed; }
-        else if (p.Cyclist && d < 5000 && rng.Chance(0.45)) { mode = TravelMode.Cycle; secs = d * 1.25 / CycleSpeed + 60; }
+        else if (d < 5000 && CycleDiscomfort(p, from, to) != null && rng.Chance(0.45)) { mode = TravelMode.Cycle; secs = d * 1.25 / CycleSpeed + 60; }
         else if (car && rng.Chance(0.85)) { mode = TravelMode.Car; secs = d * 1.35 / 8.5 + 90; _c.Pop.Today.CarTrips++; }
         else if (d > 800 && _c.Transit.Planner.HasService && _c.Transit.Covered(from.Centre) && _c.Transit.Covered(to.Centre))
         {
@@ -213,10 +232,16 @@ public sealed class Travel
     {
         var car = _c.Zones.Buildings[hh.CarAt >= 0 ? hh.CarAt : from.Id];
         if (car.Id != from.Id) trip.Legs.Add(new Leg { Kind = LegKind.Walk, From = fromDoor, To = _c.Walk.Door(car) });
-        int park = _c.Parking.Choose(to, out bool onStreet, out double fee);
+        int park = _c.Parking.Choose(to, out bool onStreet, out double fee, out int bay, hh.Id);
         if (!onStreet) _c.Parking.Take(park);
-        trip.Legs.Add(new Leg { Kind = LegKind.Drive, FromBuilding = car.Id, ToBuilding = park, OnStreet = onStreet, Fee = fee });
-        if (onStreet) trip.Legs.Add(new Leg { Kind = LegKind.Delay, Seconds = 120 + _c.Rng.Range(0, 300) }); // circling, then a short walk
+        trip.Legs.Add(new Leg { Kind = LegKind.Drive, FromBuilding = car.Id, ToBuilding = park, OnStreet = onStreet, Fee = fee, BaySeg = bay });
+        if (bay >= 0)
+        {
+            // a marked bay: park, then a short walk
+            float walk = _c.Roads.Segments[bay].Center.Closest(to.Centre, out _);
+            trip.Legs.Add(new Leg { Kind = LegKind.Delay, Seconds = 30 + walk * 1.3 / WalkNetwork.Speed });
+        }
+        else if (onStreet) trip.Legs.Add(new Leg { Kind = LegKind.Delay, Seconds = 120 + _c.Rng.Range(0, 300) }); // circling, then a short walk
         else if (park != to.Id) trip.Legs.Add(new Leg { Kind = LegKind.Walk, From = _c.Walk.Door(_c.Zones.Buildings[park]), To = toDoor });
     }
 
@@ -252,11 +277,15 @@ public sealed class Travel
             case LegKind.Cycle:
             {
                 WalkRoutes++;
-                var path = _c.Walk.Route(leg.From, leg.To, out float len);
-                float speed = leg.Kind == LegKind.Cycle ? CycleSpeed
+                bool bike = leg.Kind == LegKind.Cycle;
+                var path = _c.Walk.Route(leg.From, leg.To, out float len, bike, out float bikeM);
+                float speed = bike ? CycleSpeed
                             : WalkNetwork.Speed * (p == null ? 1 : p.Age < 12 ? 1.1f : p.Age > 75 ? 0.8f : 0.92f + (p.Traits & 7) * 0.025f);
-                if (p != null) trip.Walker = Peds.Add(path, now, speed * path.Length / Math.Max(1, len), trip.Person, (byte)(leg.Kind == LegKind.Cycle ? 255 : p.Traits % 12));
-                Schedule(now + len / speed, trip.Id, EvLegDone);
+                // bike lanes are quicker to ride: no weaving round parked cars or waiting behind traffic
+                float secs = bike ? (len - bikeM) / CycleSpeed + bikeM / (CycleSpeed * BikeLaneBoost) : len / speed;
+                if (bike) BikeLaneMetresToday += bikeM;
+                if (p != null) trip.Walker = Peds.Add(path, now, path.Length / Math.Max(1, secs), trip.Person, (byte)(bike ? 255 : p.Traits % 12));
+                Schedule(now + secs, trip.Id, EvLegDone);
                 break;
             }
             case LegKind.Drive: SpawnCar(trip, now); break;
@@ -295,6 +324,7 @@ public sealed class Travel
             return;
         }
         if (hh.CarCounted) { _c.Parking.Release(hh.CarAt); hh.CarCounted = false; }
+        if (hh.CarBay >= 0) { _c.Parking.ReleaseBay(hh.CarBay); hh.CarBay = -1; }
         hh.CarAt = -1;
         trip.Vehicle = vid;
         if (!trip.Ghost) _c.Pop.Today.CarTrips++;
@@ -305,6 +335,7 @@ public sealed class Travel
     {
         var leg = trip.Legs[trip.LegIdx];
         if (!leg.OnStreet) _c.Parking.Release(leg.ToBuilding);
+        if (leg.BaySeg >= 0) _c.Parking.ReleaseBay(leg.BaySeg);
         if (trip.Ghost) { _c.Pop.Trips.Remove(trip.Id); return; }
         // the car stays put; the person gets there another way
         trip.Legs.RemoveRange(trip.LegIdx, trip.Legs.Count - trip.LegIdx);
@@ -325,6 +356,7 @@ public sealed class Travel
         {
             // the car is parked where it stopped (a failed trip leaves it at the destination too)
             hh.CarAt = leg.ToBuilding;
+            hh.CarBay = leg.BaySeg;
             hh.CarCounted = !leg.OnStreet && _c.Zones.Buildings[leg.ToBuilding].Homes == 0;
             if (!hh.CarCounted && !leg.OnStreet) _c.Parking.Release(leg.ToBuilding);
             if (leg.Fee > 0) { _c.Council.TakeParking(leg.Fee); trip.Fare += leg.Fee; }
@@ -396,7 +428,7 @@ public sealed class Travel
         }
     }
 
-    public void NewDay() => Array.Clear(ModeToday);
+    public void NewDay() { Array.Clear(ModeToday); BikeLaneMetresToday = 0; }
 
     /// <summary>After loading a save nobody is mid-trip, so walkers and timers are cleared.</summary>
     public void Clear()

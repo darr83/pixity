@@ -57,7 +57,7 @@ public sealed class WalkNetwork
     public int Version;
     int _builtRoads = -1, _builtPaths = -1;
 
-    struct Edge { public int To; public float Len; public int Seg; public float S0, S1; public int Path; public bool Rev; }
+    struct Edge { public int To; public float Len; public int Seg; public float S0, S1; public int Path; public bool Rev; public bool Bike, CycleOnly; }
     readonly List<Vector2> _pos = new();
     readonly List<List<Edge>> _adj = new();
     int _roadNodes;
@@ -102,10 +102,14 @@ public sealed class WalkNetwork
         _roadNodes = net.Nodes.Count;
         foreach (var s in net.Segments)
         {
-            if (!s.Alive || s.Type == RoadType.DualCarriageway) continue; // no pavements beside dual carriageways
+            if (!s.Alive) continue;
+            // no pavements beside dual carriageways, but a cycle track there can be ridden
+            bool cycleOnly = s.Type == RoadType.DualCarriageway;
+            if (cycleOnly && s.Bike != BikeLane.Track) continue;
+            bool bike = s.Bike != BikeLane.None;
             float L = s.Length;
-            _adj[s.A].Add(new Edge { To = s.B, Len = L, Seg = s.Id, S0 = 0, S1 = L, Path = -1 });
-            _adj[s.B].Add(new Edge { To = s.A, Len = L, Seg = s.Id, S0 = L, S1 = 0, Path = -1 });
+            _adj[s.A].Add(new Edge { To = s.B, Len = L, Seg = s.Id, S0 = 0, S1 = L, Path = -1, Bike = bike, CycleOnly = cycleOnly });
+            _adj[s.B].Add(new Edge { To = s.A, Len = L, Seg = s.Id, S0 = L, S1 = 0, Path = -1, Bike = bike, CycleOnly = cycleOnly });
         }
         // footpaths: each end joins a nearby junction, the end of another path, or the pavement of the nearest road
         var ends = new List<(Vector2 p, int node)>();
@@ -143,9 +147,16 @@ public sealed class WalkNetwork
     }
 
     /// <summary>Shortest walk between two spots by pavement and footpath. Returns null if there is no way.</summary>
-    public WalkPath Route(Spot from, Spot to, out float length)
+    public WalkPath Route(Spot from, Spot to, out float length) => Route(from, to, out length, false, out _);
+
+    /// <summary>
+    /// Shortest walk, or for cyclists (cycle = true) the best ride: bike lanes and tracks count as
+    /// shorter than they are, so riders go a little out of their way to use them, and ride in them.
+    /// bikeMetres is how much of the route is on bike lanes.
+    /// </summary>
+    public WalkPath Route(Spot from, Spot to, out float length, bool cycle, out float bikeMetres)
     {
-        length = 0;
+        length = 0; bikeMetres = 0;
         EnsureBuilt();
         var net = _c.Roads;
         if (from.Seg < 0 || to.Seg < 0 || !net.Segments[from.Seg].Alive || !net.Segments[to.Seg].Alive)
@@ -155,10 +166,11 @@ public sealed class WalkNetwork
         if (from.Seg == to.Seg)
         {
             var pts = new List<Vector2> { from.Pos };
-            AddPavement(pts, fs, from.S, to.S, SideOf(fs, from), SideOf(fs, to));
+            AddPavement(pts, fs, from.S, to.S, SideOf(fs, from), SideOf(fs, to), cycle);
             pts.Add(to.Pos);
             var wp = new WalkPath(pts);
             length = wp.Length;
+            if (fs.Bike != BikeLane.None) bikeMetres = MathF.Abs(to.S - from.S);
             return wp;
         }
 
@@ -180,7 +192,8 @@ public sealed class WalkNetwork
             if (u == ts.B && d + goalB < best) { best = d + goalB; bestEnd = u; }
             foreach (var e in _adj[u])
             {
-                float nd = d + e.Len;
+                if (e.CycleOnly && !cycle) continue;
+                float nd = d + (cycle && e.Bike ? e.Len * 0.75f : e.Len);
                 if (nd < dist[e.To]) { dist[e.To] = nd; prev[e.To] = u; prevEdge[e.To] = e; pq.Enqueue(e.To, nd); }
             }
         }
@@ -192,7 +205,8 @@ public sealed class WalkNetwork
         chain.Reverse();
         var outPts = new List<Vector2> { from.Pos };
         int first = chain[0];
-        AddPavement(outPts, fs, from.S, first == fs.A ? 0 : fs.Length, SideOf(fs, from), 0);
+        AddPavement(outPts, fs, from.S, first == fs.A ? 0 : fs.Length, SideOf(fs, from), 0, cycle);
+        if (fs.Bike != BikeLane.None) bikeMetres += first == fs.A ? from.S : fs.Length - from.S;
         for (int i = 1; i < chain.Count; i++)
         {
             var e = prevEdge[chain[i]];
@@ -201,10 +215,15 @@ public sealed class WalkNetwork
                 var line = Paths[e.Path].Line;
                 if (!e.Rev) outPts.AddRange(line.P); else for (int k = line.P.Length - 1; k >= 0; k--) outPts.Add(line.P[k]);
             }
-            else if (e.Seg >= 0) AddPavement(outPts, net.Segments[e.Seg], e.S0, e.S1, 0, 0);
+            else if (e.Seg >= 0)
+            {
+                AddPavement(outPts, net.Segments[e.Seg], e.S0, e.S1, 0, 0, cycle);
+                if (e.Bike) bikeMetres += MathF.Abs(e.S1 - e.S0);
+            }
             else outPts.Add(_pos[chain[i]]);
         }
-        AddPavement(outPts, ts, bestEnd == ts.A ? 0 : ts.Length, to.S, 0, SideOf(ts, to));
+        AddPavement(outPts, ts, bestEnd == ts.A ? 0 : ts.Length, to.S, 0, SideOf(ts, to), cycle);
+        if (ts.Bike != BikeLane.None) bikeMetres += bestEnd == ts.A ? to.S : ts.Length - to.S;
         outPts.Add(to.Pos);
         var path = new WalkPath(outPts);
         length = path.Length;
@@ -225,14 +244,16 @@ public sealed class WalkNetwork
         return Geo.Cross(s.Center.DirAt(p.S), p.Pos - c) < 0 ? 1 : -1; // Left(d) = (d.Y, -d.X): cross < 0 means left
     }
 
-    /// <summary>Adds a stretch of pavement from s0 to s1. Side 0 means "keep left of the way we walk".</summary>
-    static void AddPavement(List<Vector2> pts, RoadSegment s, float s0, float s1, int side0, int side1)
+    /// <summary>Adds a stretch of pavement from s0 to s1. Side 0 means "keep left of the way we walk".
+    /// Cyclists on a road with a bike lane or track ride in it, on the left.</summary>
+    static void AddPavement(List<Vector2> pts, RoadSegment s, float s0, float s1, int side0, int side1, bool cycle = false)
     {
-        var rt = s.RT;
-        float off = rt.HalfWidth + rt.Pavement * 0.55f;
+        bool lane = cycle && s.Bike != BikeLane.None;
+        float off = lane ? s.BikeOffset : s.PavementOffset;
         bool forward = s1 >= s0;
         int walkSide = forward ? 1 : -1; // left of travel
         int sideStart = side0 != 0 ? side0 : walkSide, sideEnd = side1 != 0 ? side1 : walkSide;
+        if (lane) sideStart = sideEnd = walkSide;
         float lo = Math.Min(s0, s1), hi = Math.Max(s0, s1);
         if (hi - lo < 0.5f)
         {
@@ -266,7 +287,7 @@ public sealed class WalkNetwork
     {
         var rs = _c.Roads.Segments[seg];
         var c = rs.Center.PointAt(s);
-        return new Spot(c + Geo.Left(rs.Center.DirAt(s)) * (rs.RT.HalfWidth + rs.RT.Pavement * 0.55f) * side, seg, s);
+        return new Spot(c + Geo.Left(rs.Center.DirAt(s)) * rs.PavementOffset * side, seg, s);
     }
 }
 

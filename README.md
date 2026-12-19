@@ -22,7 +22,8 @@ Keep the whole folder together: the game project references the simulation libra
 | Tools | `I` inspect, `R` roads, `O` roundabout, `Z` zoning, `V` services, `T` transport, `B` bulldoze, `Esc` back to inspect |
 | Transport | `1`–`8`: bus stop, tram stop, taxi rank, tram rails, footpath, new bus line, new tram line, remove. Lines: click stops in order, `Enter` or double-click to create, click the first stop again for a circular line |
 | Lines | `L` opens lines and timetables: vehicles, headways (peak, off-peak, evening, Sunday), fares, double-deckers, colour; taxi licences, fare cap and car park charge |
-| Roads | `1`–`5` road type, `C` straight/curved, `Shift` snaps to 15°, right-click stops |
+| Roads | `1`–`9` road type, `C` straight/curved, `K` kerbside (bays, pay & display, yellow lines), `G` bike lanes, `U` upgrade mode, `Shift` snaps angles to 15°, `Alt` frees a bend from the road end, right-click stops |
+| Upgrade roads | In upgrade mode (`U`) click a road to change it to the chosen type, kerbside and bike lanes; `Shift`-click changes the whole street; click a one-way street again to turn it round |
 | Roundabout | `[` `]` or Ctrl+wheel to resize |
 | Zoning | Click points, double-click or `Enter` to confirm, `Backspace` undo point |
 | Services | `Tab` changes group (education, health, emergency, death care, utilities, transport, welfare, justice), `1`–`9` or Ctrl+wheel picks the building, click beside a road to build |
@@ -36,7 +37,7 @@ Keep the whole folder together: the game project references the simulation libra
 **Phase 1 – foundations**
 - Generated valley: hills, hedged patchwork fields, woodland, a river and a lake.
 - Renderer: an orthographic isometric camera that rotates in 90° steps, lit by a sun that tracks the time of day (see *Art style* below; the original pixel filter was replaced by the clean look).
-- Free-draw roads: straight or curved (Bézier), 5 road types plus roundabouts. Crossing roads split into junctions automatically. Bridges form over water; the ground is shaped under roads.
+- Free-draw roads: straight or curved (Bézier), 9 road types plus roundabouts. Crossing roads split into junctions automatically. Bridges form over water; the ground is shaped under roads. (See *Road building* below.)
 - Lanes on the left (UK). Roundabouts flow clockwise. Junctions are give-way, traffic lights (major/major) or roundabout, each set automatically.
 - Traffic: Intelligent Driver Model car following, lane changes, reserved junction paths (no blocking the box), lights, give-way rules, roundabout capacity control, and detours when the road ahead is full.
 - Routing: A* with landmarks (ALT) over road directions, with live congestion feeding back into route costs.
@@ -80,6 +81,18 @@ Keep the whole folder together: the game project references the simulation libra
 - **Policies** (cards with a monthly cost): living wage, free school meals, rent controls, late-night licensing, adult retraining, rehabilitation, victim support, neighbourhood policing, small business rate relief and food bank grants. **Borrowing** (10-year loans), a monthly **approval rating** and local elections every four years (in sandbox, losing is a warning).
 - **Fast-forward** mode for headless runs: journeys are timed rather than driven, so 20 years of the 54,000-person city take about 18 minutes. Slots of people who left long ago are reused, so memory doesn't grow.
 - The demo town gains a Job Centre, hostel, food bank, magistrates' court, probation office, CCTV and a distribution park; the city adds a business park, crown court and prison.
+
+## Road building
+
+- **Snapping.** The start and end of a road snap to **road ends** (white ring, grabbed from about twice as far as anything else), **junctions** (amber ring) and **onto roads** (a T-junction). A point within a few metres of a junction joins the junction instead of leaving a sliver of road. Snapping reaches about 14 pixels at any zoom.
+- **Guides.** Drawing from a road end, the cursor locks onto blue guide lines straight on, at 90° and at 45°; drawing towards a road, the end snaps to the square T-junction. `Shift` snaps every angle to 15° (measured from the road you started on) and lengths to whole metres.
+- **Smooth curves.** In curved mode a road started at a road end bends away along that road's line, so the join has no kink (`Alt` frees it). Hovering over another road end then shows the one curve that meets both ends smoothly; one click builds it. After each piece the next one starts from its end, so a long road can be drawn in a chain.
+- **Checks.** Junctions and crossings sharper than 20° are refused, with the reason shown under the cursor before you click.
+- **Road types**: close, street, high street, A-road, dual carriageway, and new **country lane** (narrow, cheap, grass verges, no lights), **one-way street** (two lanes, flows the way you draw it, with arrows), **avenue** (two lanes each way with a tree-lined central reservation) and **industrial road** (wide lanes for lorries).
+- **Kerbside**: unmarked (residents park outside), **parking bays** (2 m each side; anyone visiting within about 200 m parks there free when their destination's spaces are full), **pay & display** (the same, charging the council's parking tariff, with a machine on the pavement), **single yellow** (no parking 8:00–18:30) and **double yellow** (no parking at any time). Terraced homes park on the street outside, so on yellow lines they have to find a bay, a car park or a space round the corner. High streets and industrial roads come with double yellow lines.
+- **Bike lanes**: a **painted lane** (1.5 m beside the traffic) or a kerbed **cycle track** (2 m between the kerb and the pavement, which can also run beside a dual carriageway). Cyclists ride in them, a fifth faster, and go a little out of their way to use them. Keen cyclists (about one in eight) ride anyway; as many again will cycle only where bike lanes cover a good share of the roads at both ends of their trip.
+- **Upgrades** (`U`): change any road's type, kerbside or bike lanes in place, one road at a time or a whole street with `Shift`. One-way streets turn round with a second click. A wider road takes room from the pavements first (down to 1.2 m) and then shortens front gardens (leaving at least 0.6 m), so homes stay; the preview outlines the gardens that get shorter and shows in red any lot that would have to go, with the cost.
+- Saves from before this update load with each road type's usual kerbside and no bike lanes.
 
 ## Tests
 
@@ -144,6 +157,12 @@ To take the art screenshots (a town at the morning rush, each building type, eve
 godot --path . -- --artshots=/path/for/screenshots [--only=06_,svc_]
 ```
 
+To take the road building screenshots (every road type, bays and yellow lines, bike lanes, the snapping and upgrade previews):
+
+```
+godot --path . -- --roadshots=/path/for/screenshots
+```
+
 ## Layout
 
 ```
@@ -162,6 +181,10 @@ project.godot         Godot project (top folder): Millbrook.csproj, scenes, scri
 - Fast-forward (used by the 20-year test) times journeys instead of driving them; it isn't offered in the game yet.
 - Community service tidies the streets (less litter) but the work parties aren't drawn yet.
 - The railway comes after version 1, as planned. No bus lanes, park and ride or bus stations yet.
+- Roads: parking bays, yellow lines and bike lanes are always on both sides of a road. Bike lanes stop at junctions (no marked crossings). Cyclists ride beside the traffic but cars don't slow for them.
+- Roads: which bays are taken isn't saved, so after loading the bays start empty and fill again as people drive.
+- Roads: an upgrade that widens a road along terraced houses can still clear them when the room runs out (terraces have short front gardens); the preview shows those lots in red before you click.
+- Roads: drawing a shops zone that straddles an existing road splits the road into many short pieces (this was already the case), which leaves fewer parking bays on it.
 - Walkers don't bump into each other and don't wait at crossings.
 - Anyone mid-journey when you save (including bus and tram riders) arrives instantly on load; buses and trams start again from their depots.
 - Cars on the road when you save arrive instantly on load.

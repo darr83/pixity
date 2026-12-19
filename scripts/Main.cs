@@ -125,6 +125,11 @@ public partial class Main : Node
             if (args.Contains("--big")) NewCity(true, big: true);
             AddChild(new Testing.ArtShots { Game = this, OutDir = dir, Only = only });
         }
+        else if (args.Any(a => a.StartsWith("--roadshots")))
+        {
+            var dir = args.First(a => a.StartsWith("--roadshots")).Split('=').ElementAtOrDefault(1) ?? "user://roadshots";
+            AddChild(new Testing.RoadShots { Game = this, OutDir = dir });
+        }
         else if (args.Any(a => a.StartsWith("--autotest")))
         {
             var dir = args.First(a => a.StartsWith("--autotest")).Split('=').ElementAtOrDefault(1) ?? "user://autotest";

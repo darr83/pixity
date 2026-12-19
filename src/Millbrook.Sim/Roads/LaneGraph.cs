@@ -75,9 +75,12 @@ public sealed class LaneGraph
             float s0 = s.TrimA, s1 = L - s.TrimB;
             if (s1 - s0 < 1f) { float m = L * 0.5f; s0 = m - 0.5f; s1 = m + 0.5f; }
             var core = s.Center.Slice(s0, s1);
-            AddDir(s, +1, rt.LanesFwd, core, s0, s1, rt);
-            if (!rt.OneWay && rt.LanesBack > 0)
-                AddDir(s, -1, rt.LanesBack, core, s0, s1, rt);
+            if (rt.OneWay) AddDir(s, s.OneWayDir, rt.LanesFwd, core, s0, s1, rt);
+            else
+            {
+                AddDir(s, +1, rt.LanesFwd, core, s0, s1, rt);
+                if (rt.LanesBack > 0) AddDir(s, -1, rt.LanesBack, core, s0, s1, rt);
+            }
         }
 
         foreach (var n in net.Nodes)
@@ -96,7 +99,7 @@ public sealed class LaneGraph
         {
             float off;
             if (rt.OneWay) off = ((count - 1) * 0.5f - i) * rt.LaneWidth;
-            else off = (i + 0.5f) * rt.LaneWidth; // keep left
+            else off = rt.Median * 0.5f + (i + 0.5f) * rt.LaneWidth; // keep left
             var lane = new Lane
             {
                 Id = Lanes.Count, Seg = s.Id, Dir = dir, Index = i,
