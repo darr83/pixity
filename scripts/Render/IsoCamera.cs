@@ -10,8 +10,8 @@ public partial class IsoCamera : Node3D
     public Camera3D Cam;
     public Vector3 Target = new(1300, 6, 1300);
     public int Yaw;                       // 0..3
-    public int ZoomIndex = 3;
-    public static readonly float[] Zooms = { 60, 100, 160, 260, 420, 680, 1000 };
+    public int ZoomIndex = 4;
+    public static readonly float[] Zooms = { 32, 60, 100, 160, 260, 420, 680, 1000 };
     public int LowResHeight = 450;
     public float Pitch = 30f;
     float _yawAnim;                       // smooth rotation, degrees

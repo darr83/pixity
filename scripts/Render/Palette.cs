@@ -28,5 +28,5 @@ public static class Pal
     /// <summary>Line colours for buses and trams, by Line.Color.</summary>
     public static readonly Color[] Lines = { C(42, 160, 150), C(210, 52, 60), C(236, 178, 40), C(46, 70, 140), C(150, 72, 112), C(90, 180, 70), C(240, 120, 40), C(70, 120, 255) };
 
-    public static readonly Color[] Cars = { H("e9e9e6"), H("2a2c30"), H("d9443a"), H("2c5ea8"), H("8f979e"), H("3d7a5c"), H("e0b23a"), H("6f3e8c"), H("c9cdd2"), H("7a2a30"), H("1f3a5f"), H("b8a48a") };
+    public static readonly Color[] Cars = { H("e9e9e6"), H("2a2c30"), H("d9443a"), H("2c5ea8"), H("8f979e"), H("4f9a72"), H("e0b23a"), H("a7aeb4"), H("c9cdd2"), H("7a2a30"), H("5f93cc"), H("b8a48a") };
 }

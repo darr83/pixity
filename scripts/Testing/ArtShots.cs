@@ -28,10 +28,19 @@ public partial class ArtShots : Node
         Game.MouseHover = false;
         var c = Game.City;
         // the morning rush: traffic, walkers and buses about
-        double goal = Millbrook.Core.GameClock.At(c.Clock.Day, 8.4);
+        // a new town's rush hour peaks just before seven: take the traffic shots then, the buildings at 08:24
+        double goal = Millbrook.Core.GameClock.At(c.Clock.Day, 6.85);
         if (c.Clock.Seconds < goal) c.RunFor(goal - c.Clock.Seconds);
         Game.Speed = 0;
         Plan();
+        var busy = _shots.Where(x => x.name.StartsWith("20_") || x.name.StartsWith("21_") || x.name.StartsWith("22_")).ToList();
+        var rest = _shots.Except(busy).Select(x => (x.name, (Action)(() =>
+        {
+            double at = Millbrook.Core.GameClock.At(c.Clock.Day, 8.4);
+            if (c.Clock.Seconds < at) c.RunFor(at - c.Clock.Seconds);
+            x.setup();
+        }))).ToList();
+        _shots.Clear(); _shots.AddRange(busy); _shots.AddRange(rest);
         if (Only != null) _shots.RemoveAll(s => !Only.Any(o => s.name.Contains(o)));
         Log($"{_shots.Count} shots planned, {c.Pop.Count} people, {c.Traffic.Active} vehicles, {c.Travel.Peds.Active} walkers");
     }
@@ -41,7 +50,7 @@ public partial class ArtShots : Node
     void View(SV2 p, int zoom, int yaw)
     {
         Game.Cam.Target = new Vector3(p.X, Game.City.Terrain.HeightAt(p), p.Y);
-        Game.Cam.ZoomIndex = zoom; Game.Cam.Yaw = yaw;
+        Game.Cam.ZoomIndex = zoom + 1; Game.Cam.Yaw = yaw;
     }
 
     Building First(Func<Building, bool> f, int skip = 0) =>
@@ -74,18 +83,26 @@ public partial class ArtShots : Node
         }
         _shots.Add(("20_traffic", () =>
         {
-            var v = c.Traffic.Vehicles.Where(v => v.Alive && v.Kind == 0).Skip(40).FirstOrDefault();
-            if (v != null) { c.Traffic.Pose(v, out var p, out _, out _); View(p, 0, 1); }
+            var v = c.Traffic.Vehicles.Where(v => v.Alive && v.Kind == 0).Skip(4).FirstOrDefault();
+            if (v != null) { c.Traffic.Pose(v, out var p, out _, out _); View(p, -1, 1); }
         }));
         _shots.Add(("21_buses_and_people", () =>
         {
+            var v = c.Traffic.Vehicles.FirstOrDefault(v => v.Alive && v.Kind is VehicleKind.Bus or VehicleKind.DoubleDecker);
             var st = c.Transit.Stops.Where(s => s.Alive).OrderByDescending(s => s.Waiting.Count).FirstOrDefault();
-            if (st != null) View(st.Pos, 0, 0);
+            if (v != null) { c.Traffic.Pose(v, out var p, out _, out _); View(p, -1, 0); }
+            else if (st != null) View(st.Pos, -1, 0);
         }));
-        _shots.Add(("22_service_vehicles", () =>
+        _shots.Add(("22_trams_and_taxis", () =>
         {
-            var v = c.Traffic.Vehicles.FirstOrDefault(v => v.Alive && v.Kind >= VehicleKind.FireEngine && v.Kind <= VehicleKind.BinLorry);
-            if (v != null) { c.Traffic.Pose(v, out var p, out _, out _); View(p, 0, 2); }
+            var v = c.Traffic.Vehicles.FirstOrDefault(v => v.Alive && v.Kind == VehicleKind.Tram)
+                 ?? c.Traffic.Vehicles.FirstOrDefault(v => v.Alive && v.Kind is VehicleKind.BlackCab or VehicleKind.Minicab);
+            if (v != null) { c.Traffic.Pose(v, out var p, out _, out _); View(p, -1, 2); }
+        }));
+        _shots.Add(("22_school_run", () =>
+        {
+            var w = c.Travel.Peds.All.FirstOrDefault(w => w.Alive && w.Person >= 0 && c.Pop.Persons[w.Person].School >= 0 && c.Pop.Persons[w.Person].Age < 17);
+            if (w != null) View(c.Travel.Peds.Where(w, c.Clock.Seconds, out _), -1, 3);
         }));
         _shots.Add(("23_evening", () =>
         {

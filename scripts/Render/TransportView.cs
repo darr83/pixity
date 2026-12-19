@@ -3,6 +3,8 @@ using Millbrook;
 using Millbrook.Core;
 using Millbrook.Roads;
 using Millbrook.Transport;
+using Millbrook.People;
+using Millbrook.Services;
 using SV2 = System.Numerics.Vector2;
 
 namespace MillbrookGame.Render;
@@ -16,7 +18,8 @@ public partial class TransportView : Node3D
 {
     City _city;
     MeshInstance3D _static, _routes;
-    MultiMeshInstance3D _people, _bikes;
+    MultiMeshInstance3D _bikes;
+    readonly MultiMeshInstance3D[] _people = new MultiMeshInstance3D[PedModels.Length];
     long _sig = long.MinValue;
     int _routesFor = -1;
     public bool ShowRoutes;
@@ -36,8 +39,8 @@ public partial class TransportView : Node3D
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.On,
             };
             AddChild(_routes);
-            _people = MakeMulti(PersonMesh(), vehicleMat);
-            _bikes = MakeMulti(BikeMesh(), vehicleMat);
+            for (int k = 0; k < PedModels.Length; k++) _people[k] = MakeMulti(Models.Mesh("people", PedModels[k]), vehicleMat);
+            _bikes = MakeMulti(Models.Mesh("people", "ped_cyclist"), vehicleMat);
         }
         _sig = long.MinValue; _routesFor = -1;
     }
@@ -248,15 +251,63 @@ public partial class TransportView : Node3D
 
     static readonly Color[] Clothes = { new("d65a50"), new("3c64b4"), new("f0c040"), new("50a050"), new("2c2c38"), new("e6e6ec"), new("a050a0"), new("40a8a0"), new("f08c3c"), new("6c7884"), new("b43c64"), new("8cb4dc") };
 
+    /// <summary>The people made in Blender. Clothes take the instance colour; the instance alpha picks skin and hair.</summary>
+    static readonly string[] PedModels = { "ped_adult", "ped_adult_skirt", "ped_teen", "ped_child", "ped_older", "ped_pupil",
+        "ped_police", "ped_paramedic", "ped_firefighter", "ped_nurse", "ped_bincrew" };
+    const int Adult = 0, Skirt = 1, Teen = 2, Child = 3, Older = 4, Pupil = 5, Police = 6, Paramedic = 7, Firefighter = 8, Nurse = 9, BinCrew = 10;
+    /// <summary>School blazer and jumper colours, one per school.</summary>
+    static readonly Color[] Blazers = { new("1f3a6b"), new("6b1f2a"), new("1f5a3a"), new("2a2c30"), new("5a2a6b"), new("8a1c1c"), new("1c4f7a") };
+
+    /// <summary>Which model, clothes and looks someone gets. Pupils wear their school's colour on the school run,
+    /// and police, fire crews, paramedics, nurses and bin crews wear their uniform.</summary>
+    (int model, Color col) Look(int person, int salt)
+    {
+        var pop = _city.Pop.Persons;
+        uint hsh = (uint)(person * 2654435761u + (uint)salt * 40503u);
+        float a = ((person < 0 ? hsh : (uint)person * 2246822519u) >> 8) % 30 / 30f + 0.5f / 30f;
+        var clothes = Clothes[(hsh >> 4) % (uint)Clothes.Length];
+        if (person < 0 || person >= pop.Count) return (Adult, new Color(clothes, a));
+        var p = pop[person];
+        if (p.School >= 0 && p.Age < 17 && p.Trip >= 0 && _city.Pop.Trips.TryGetValue(p.Trip, out var t) && (t.Purpose == Purpose.School || t.From == p.School))
+            return (Pupil, new Color(Blazers[p.School % Blazers.Length], a));
+        if (p.Age < 11) return (Child, new Color(clothes, a));
+        if (p.Age < 17) return (Teen, new Color(clothes, a));
+        if (p.Job >= 0 && p.Job < _city.Zones.Buildings.Count)
+        {
+            var job = _city.Zones.Buildings[p.Job];
+            if (job.IsService)
+                switch (job.Service)
+                {
+                    case ServiceType.PoliceStation: return (Police, new Color(1, 1, 1, a));
+                    case ServiceType.FireStation: return (Firefighter, new Color(1, 1, 1, a));
+                    case ServiceType.AmbulanceStation: return (Paramedic, new Color(1, 1, 1, a));
+                    case ServiceType.Hospital: return (Nurse, new Color(1, 1, 1, a));
+                    case ServiceType.WasteDepot: return (BinCrew, new Color(1, 1, 1, a));
+                }
+        }
+        if (p.Age >= 72) return (Older, new Color(clothes.Lerp(new Color("8a8478"), 0.4f), a));
+        return (p.Female && (hsh >> 12) % 3 == 0 ? Skirt : Adult, new Color(clothes, a));
+    }
+
     void UpdatePeople()
     {
         var peds = _city.Travel.Peds;
         double now = _city.Clock.Seconds;
-        var pm = _people.Multimesh; var bm = _bikes.Multimesh;
-        int np = 0, nb = 0;
+        var bm = _bikes.Multimesh;
+        var np = new int[PedModels.Length]; int nb = 0;
         int want = peds.Active + 400;
-        if (pm.InstanceCount < want || pm.InstanceCount > want * 3) pm.InstanceCount = want + 200;
+        foreach (var mmi in _people)
+        {
+            var pm = mmi.Multimesh;
+            if (pm.InstanceCount < 64 || pm.InstanceCount > want * 3) pm.InstanceCount = Math.Max(64, want / 4);
+        }
         if (bm.InstanceCount < 64) bm.InstanceCount = 256;
+        void Put(int k, Transform3D xf, Color c)
+        {
+            var pm = _people[k].Multimesh;
+            if (np[k] >= pm.InstanceCount) { if (pm.InstanceCount > want + 1000) return; pm.InstanceCount = np[k] + 256; }
+            pm.SetInstanceTransform(np[k], xf); pm.SetInstanceColor(np[k], Colors.White); pm.SetInstanceCustomData(np[k], c); np[k]++;
+        }
         foreach (var w in peds.All)
         {
             if (!w.Alive) continue;
@@ -267,12 +318,13 @@ public partial class TransportView : Node3D
             if (w.Look == 255)
             {
                 if (nb >= bm.InstanceCount) bm.InstanceCount = nb + 256;
-                bm.SetInstanceTransform(nb, xf); bm.SetInstanceColor(nb, Colors.White); bm.SetInstanceCustomData(nb, Clothes[w.Person % Clothes.Length]); nb++;
+                var (_, c) = Look(w.Person, w.Id);
+                bm.SetInstanceTransform(nb, xf); bm.SetInstanceColor(nb, Colors.White); bm.SetInstanceCustomData(nb, c); nb++;
             }
             else
             {
-                if (np >= pm.InstanceCount) break;
-                pm.SetInstanceTransform(np, xf); pm.SetInstanceColor(np, Colors.White); pm.SetInstanceCustomData(np, Clothes[w.Look % Clothes.Length]); np++;
+                var (k, c) = Look(w.Person, w.Look);
+                Put(k, xf, c);
             }
         }
         // riders waiting at stops stand around the shelter
@@ -281,40 +333,18 @@ public partial class TransportView : Node3D
             if (!st.Alive || st.Waiting.Count == 0) continue;
             float h = _city.Terrain.HeightAt(st.Pos) + 0.1f;
             int n = Math.Min(st.Waiting.Count, 14);
-            for (int i = 0; i < n && np < pm.InstanceCount; i++)
+            for (int i = 0; i < n; i++)
             {
                 uint hsh = (uint)(st.Id * 131 + i * 977);
                 var off = new SV2((hsh % 100) / 100f * 5f - 2.5f, ((hsh >> 8) % 100) / 100f * 2.4f - 1.2f);
                 var p = st.Pos + off;
                 var xf = new Transform3D(Basis.FromEuler(new Vector3(0, (hsh % 628) / 100f, 0)), new Vector3(p.X, h, p.Y));
-                pm.SetInstanceTransform(np, xf); pm.SetInstanceColor(np, Colors.White); pm.SetInstanceCustomData(np, Clothes[(st.Waiting[i] + i) % Clothes.Length]); np++;
+                int person = _city.Transit.Riders.TryGetValue(st.Waiting[i], out var r) ? r.Person : -1;
+                var (k, c) = Look(person, i);
+                Put(k, xf, c);
             }
         }
-        pm.VisibleInstanceCount = np;
+        for (int k = 0; k < PedModels.Length; k++) _people[k].Multimesh.VisibleInstanceCount = np[k];
         bm.VisibleInstanceCount = nb;
-    }
-
-    static Mesh PersonMesh()
-    {
-        var mb = new MeshBuilder();
-        var tint = new Color(1, 1, 1, 1);
-        var skin = new Color(0.86f, 0.7f, 0.58f, 0.9f);
-        var legs = new Color(0.2f, 0.22f, 0.3f, 0.9f);
-        mb.Box(SV2.Zero, new SV2(1, 0), 0.16f, 0.22f, 0, 0.8f, legs, legs);
-        mb.Box(SV2.Zero, new SV2(1, 0), 0.2f, 0.28f, 0.8f, 1.45f, tint, tint);
-        mb.Box(SV2.Zero, new SV2(1, 0), 0.13f, 0.13f, 1.45f, 1.75f, skin, skin);
-        return mb.Commit();
-    }
-
-    static Mesh BikeMesh()
-    {
-        var mb = new MeshBuilder();
-        var tint = new Color(1, 1, 1, 1);
-        var frame = new Color(0.15f, 0.15f, 0.2f, 0.9f);
-        var skin = new Color(0.86f, 0.7f, 0.58f, 0.9f);
-        mb.Box(SV2.Zero, new SV2(1, 0), 0.85f, 0.06f, 0.05f, 0.75f, frame, frame);
-        mb.Box(new SV2(-0.1f, 0), new SV2(1, 0), 0.22f, 0.22f, 0.75f, 1.45f, tint, tint);
-        mb.Box(new SV2(0.05f, 0), new SV2(1, 0), 0.13f, 0.13f, 1.45f, 1.72f, skin, skin);
-        return mb.Commit();
     }
 }

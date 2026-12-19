@@ -39,7 +39,7 @@ public partial class AutoTest : Node
     void View(float x, float z, int zoom, int yaw)
     {
         Game.Cam.Target = new Vector3(x, Game.City.Terrain.HeightAt(x, z), z);
-        Game.Cam.ZoomIndex = zoom; Game.Cam.Yaw = yaw;
+        Game.Cam.ZoomIndex = zoom + 1; Game.Cam.Yaw = yaw;
     }
 
     void View(SV2 p, int zoom, int yaw) => View(p.X, p.Y, zoom, yaw);

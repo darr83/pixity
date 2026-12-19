@@ -35,7 +35,7 @@ public partial class Benchmark : Node
                 _buildSec = sw.Elapsed.TotalSeconds;
                 Game.MouseHover = false;
                 Game.Cam.Target = new Vector3(1150, c.Terrain.HeightAt(1150, 600), 600);
-                Game.Cam.ZoomIndex = 4; Game.Cam.Yaw = 0;
+                Game.Cam.ZoomIndex = 5; Game.Cam.Yaw = 0;
                 Log($"city of {c.Pop.Count:N0} built and run to {c.Clock.Format()} in {_buildSec:F1} s");
                 Log($"renderer {RenderingServer.GetVideoAdapterName()} ({RenderingServer.GetVideoAdapterVendor()}), window {DisplayServer.WindowGetSize()}");
                 Game.Speed = 1;
