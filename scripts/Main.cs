@@ -274,16 +274,17 @@ public partial class Main : Node
         _sun.RotationDegrees = new Vector3(-(22 + 30 * Mathf.Sin(arc * Mathf.Pi)), Cam.YawNow + 35 - 30 * (arc - 0.5f), 0);
         // at night the same light is a dim blue moon
         _sun.LightEnergy = 1.6f * day + 0.3f * (1 - day);
-        _sun.LightColor = new Color("8aa0d8").Lerp(new Color("fff1dc"), day).Lerp(new Color("ffb070"), dusk * 0.6f);
+        _sun.LightColor = new Color("a4b0c8").Lerp(new Color("fff1dc"), day).Lerp(new Color("ffb070"), dusk * 0.6f);
         _sun.ShadowEnabled = true;
-        _env.AmbientLightColor = new Color("4a5a90").Lerp(new Color("c6d4e6"), day);
-        _env.AmbientLightEnergy = 0.6f - 0.1f * day;
-        var tint = new Vector3(0.8f, 0.85f, 1.0f).Lerp(new Vector3(1, 1, 1), day);
+        _env.AmbientLightColor = new Color("4a5266").Lerp(new Color("c6d4e6"), day);
+        _env.AmbientLightEnergy = 0.55f - 0.05f * day;
+        var tint = new Vector3(0.82f, 0.85f, 0.94f).Lerp(new Vector3(1, 1, 1), day);
         _world3d.SetShaderParameter("tint", tint);
         _world3d.SetShaderParameter("night", 1 - day);
         _traffic.Mat.SetShaderParameter("tint", tint);
         _traffic.Mat.SetShaderParameter("night", 1 - day);
         _terrain.WaterMat?.SetShaderParameter("tint", tint);
+        _roads.PoolMat.SetShaderParameter("night", 1 - day);
         _env.BackgroundColor = new Color("1c2440").Lerp(new Color("cfe0ee"), day).Lerp(new Color("f0c8a0"), dusk * 0.35f);
     }
 

@@ -108,7 +108,7 @@ public partial class TransportView : Node3D
                     foreach (int side in new[] { 1, -1 })
                     {
                         var p = c + Geo.Left(dir) * off * side;
-                        Shelter(mb, p, dir, h, Pal.Lines[0]);
+                        Shelter(mb, p, -dir * side, h, Kit.Anthracite);
                         Flag(mb, p + dir * 3.2f * side, h, Pal.Bus);
                     }
                     // yellow "BUS STOP" box marked on the road
@@ -124,7 +124,7 @@ public partial class TransportView : Node3D
                         var p = c + Geo.Left(dir) * (off + 0.4f) * side;
                         mb.Box(p, dir, 9f, 1.1f, h, h + 0.35f, Pal.Stone, Pal.Pave);           // raised platform
                         mb.Box(p - Geo.Left(dir) * 0.95f * side, dir, 9f, 0.12f, h + 0.35f, h + 0.37f, Pal.Yellow, Pal.Yellow);
-                        Shelter(mb, p + Geo.Left(dir) * 0.3f * side, dir, h + 0.35f, Pal.Teal);
+                        Shelter(mb, p + Geo.Left(dir) * 0.3f * side, -dir * side, h + 0.35f, Pal.Teal);
                         mb.Box(p + dir * 6f, dir, 0.3f, 0.3f, h + 0.35f, h + 1.9f, Pal.Teal, Pal.Mustard); // ticket machine
                     }
                     break;
@@ -182,19 +182,35 @@ public partial class TransportView : Node3D
         }
     }
 
-    static void Shelter(MeshBuilder mb, SV2 p, SV2 dir, float h, Color frame)
+    /// <summary>A modern glass shelter. <paramref name="along"/> is chosen so the kit's +y points away from the road:
+    /// the open side faces the kerb, the back panel and an advert panel (lit at night) face the pavement.</summary>
+    static void Shelter(MeshBuilder mb, SV2 p, SV2 along, float h, Color frame)
     {
-        mb.Box(p, dir, 1.6f, 0.6f, h + 2.2f, h + 2.35f, frame, frame);        // roof
-        mb.Box(p - Geo.Left(dir) * 0.55f, dir, 1.6f, 0.05f, h, h + 2.2f, Pal.Glass, Pal.Glass);
-        mb.Box(p + dir * 1.55f, dir, 0.05f, 0.6f, h, h + 2.2f, Pal.Glass, Pal.Glass);
-        mb.Box(p - dir * 1.55f, dir, 0.05f, 0.6f, h, h + 2.2f, Pal.Glass, Pal.Glass);
-        mb.Box(p, dir, 1.0f, 0.2f, h + 0.45f, h + 0.55f, Pal.Ink, Pal.Ink);    // bench
+        var k = new Kit(mb).At(p, along, h);
+        var glass = new Color(0.72f, 0.84f, 0.88f, 0.9f);
+        const float L = 1.7f, D = 0.75f, Ht = 2.35f;
+        foreach (float x in new[] { -L, L })
+            foreach (float y in new[] { -D * 0.6f, D })
+                k.Box(x - 0.05f, y - 0.05f, 0, x + 0.05f, y + 0.05f, Ht, frame);
+        k.Box(-L, D - 0.03f, 0.15f, L, D + 0.03f, Ht - 0.1f, glass);                     // back panel
+        k.Box(-L - 0.03f, -D * 0.6f, 0.15f, -L + 0.03f, D, Ht - 0.1f, glass);           // end screen
+        k.Box(L - 0.06f, -D * 0.6f, 0.15f, L + 0.06f, D, Ht - 0.1f, frame);            // advert panel
+        k.Box(L - 0.08f, -D * 0.5f, 0.35f, L + 0.08f, D - 0.1f, Ht - 0.3f, new Color(0.95f, 0.93f, 0.86f, 0.3f));
+        k.Box(-L - 0.25f, -D - 0.3f, Ht, L + 0.25f, D + 0.15f, Ht + 0.12f, frame);       // roof
+        k.Box(-L * 0.7f, D - 0.45f, 0.45f, L * 0.5f, D - 0.05f, 0.52f, H("8a6a4e"));    // perch seat
+        k.Box(-L * 0.68f, D - 0.2f, 0, -L * 0.68f + 0.06f, D - 0.1f, 0.45f, frame);
+        k.Box(L * 0.48f - 0.06f, D - 0.2f, 0, L * 0.48f, D - 0.1f, 0.45f, frame);
     }
+
+    static Color H(string hex) => new(hex);
 
     static void Flag(MeshBuilder mb, SV2 p, float h, Color c)
     {
-        mb.Box(p, new SV2(1, 0), 0.07f, 0.07f, h, h + 2.8f, Pal.Ink, Pal.Ink);
-        mb.Box(p, new SV2(1, 0), 0.35f, 0.05f, h + 2.3f, h + 2.9f, c, Pal.White);
+        // a pole with the round-topped flag and a timetable case
+        mb.Cylinder(p, 0.05f, h, h + 3.0f, Kit.Anthracite, Kit.Anthracite, 8);
+        mb.Box(p + new SV2(0.22f, 0), new SV2(1, 0), 0.22f, 0.03f, h + 2.35f, h + 2.95f, Pal.White, Pal.White);
+        mb.Box(p + new SV2(0.22f, 0), new SV2(1, 0), 0.16f, 0.04f, h + 2.6f, h + 2.85f, c, c);
+        mb.Box(p, new SV2(1, 0), 0.18f, 0.06f, h + 1.2f, h + 1.75f, H("e0b040"), H("e0b040"));
     }
 
     static void BoxOutline(MeshBuilder mb, SV2 c, SV2 dir, float len, float wid, float h, Color col)

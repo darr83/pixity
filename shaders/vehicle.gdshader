@@ -1,6 +1,7 @@
 // Vehicles, people and props drawn with MultiMeshes. Vertex alpha says which colour a part takes:
 // 1 = the instance colour (paint, line colour, clothes), 0.8 = skin, 0.7 = hair, 0.3 = glows at night,
-// 0.9 = its own fixed colour. The instance alpha picks a skin tone and hair colour for people.
+// 0.9 = its own fixed colour. The instance alpha picks a skin tone and hair colour for people;
+// an instance alpha of 2 makes the part glow (traffic-light lamps, blue lights).
 shader_type spatial;
 render_mode cull_back, diffuse_lambert_wrap, specular_schlick_ggx;
 
@@ -25,4 +26,6 @@ void fragment() {
 	ROUGHNESS = 0.6;
 	SPECULAR = 0.4;
 	if (vcol.a < 0.5) EMISSION = mix(c * 0.25, c * 2.5, night);
+	// instance alpha above 1.5 marks a signal lamp or a beacon: it glows, more so at night
+	if (inst.a > 1.5) EMISSION = c * (0.8 + 2.0 * night);
 }

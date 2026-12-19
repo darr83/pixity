@@ -94,6 +94,7 @@ public partial class TrafficView : Node3D
             {
                 if (bm.InstanceCount <= beacons) bm.InstanceCount = beacons + 16;
                 var on = k == 5 ? (flash ? Pal.Mustard : Pal.Mustard.Darkened(0.5f)) : flash ? Pal.Siren : Pal.White;
+                if (flash) on.A = 2f;
                 var fwd = new SV2(d.X, d.Y) * (k == 1 ? 3.5f : k == 3 ? 1.5f : k == 5 ? 3.1f : 0f);
                 bm.SetInstanceTransform(beacons, Xf(p + fwd, h + 0.17f + RoofH[k], d));
                 bm.SetInstanceColor(beacons, Colors.White); bm.SetInstanceCustomData(beacons, on);
@@ -202,7 +203,7 @@ public partial class TrafficView : Node3D
                 var at = n.Pos - into * trim + Millbrook.Core.Geo.Left(into) * (s.RT.HalfWidth + 0.6f);
                 if (mm.InstanceCount <= i) mm.InstanceCount = i + 64;
                 mm.SetInstanceTransform(i, Xf(at, n.Height + 2.5f, into));
-                mm.SetInstanceColor(i, Colors.White); mm.SetInstanceCustomData(i, _city.Traffic.IsGreenPublic(n.Id, sd) ? new Color(0.3f, 1f, 0.4f) : new Color(1f, 0.25f, 0.2f));
+                mm.SetInstanceColor(i, Colors.White); mm.SetInstanceCustomData(i, _city.Traffic.IsGreenPublic(n.Id, sd) ? new Color(0.3f, 1f, 0.4f, 2f) : new Color(1f, 0.25f, 0.2f, 2f));
                 i++;
             }
         }
@@ -232,8 +233,9 @@ public partial class TrafficView : Node3D
 
     static Mesh LightMesh()
     {
+        // the lit lamp, on the face of the signal head that looks at oncoming traffic
         var mb = new MeshBuilder();
-        mb.Box(SV2.Zero, new SV2(1, 0), 0.32f, 0.32f, 0, 0.6f, new Color(1, 1, 1, 1), new Color(1, 1, 1, 1));
+        mb.Box(new SV2(-0.17f, 0), new SV2(1, 0), 0.03f, 0.1f, 0.2f, 0.42f, new Color(1, 1, 1, 1), new Color(1, 1, 1, 1));
         return mb.Commit();
     }
 }

@@ -1,3 +1,4 @@
+using System;
 using Godot;
 using Millbrook;
 using Millbrook.Core;
@@ -212,14 +213,26 @@ public partial class BuildingView : Node3D
         mb.Box((a + b) * 0.5f, d, SV2.Distance(a, b) * 0.5f, w * 0.5f, g, g + h, col, col.Lightened(0.08f));
     }
 
+    /// <summary>Scaffolding round a building going up: standards every couple of metres, ledgers and
+    /// timber boards at each lift, and green debris netting on the top lift.</summary>
     internal static void Scaffold(MeshBuilder mb, SV2[] fp, float g, float top)
     {
-        foreach (var c in fp) mb.Box(c, new SV2(1, 0), 0.2f, 0.2f, g, top, Pal.Scaffold, Pal.Scaffold);
+        var tube = Pal.Scaffold; var board = new Color("c4a073"); var net = new Color(0.36f, 0.55f, 0.38f, 0.9f);
+        var c = (fp[0] + fp[1] + fp[2] + fp[3]) * 0.25f;
         for (int i = 0; i < 4; i++)
         {
-            var a = fp[i]; var b = fp[(i + 1) % 4];
-            mb.Box((a + b) * 0.5f, Geo.Norm(b - a), SV2.Distance(a, b) * 0.5f, 0.15f, top - 0.3f, top, Pal.Scaffold, Pal.Scaffold);
-            mb.Box((a + b) * 0.5f, Geo.Norm(b - a), SV2.Distance(a, b) * 0.5f, 0.15f, g + (top - g) * 0.5f, g + (top - g) * 0.5f + 0.25f, Pal.Scaffold, Pal.Scaffold);
+            // set the scaffold 1 m out from the wall
+            var a = fp[i] + Geo.Norm(fp[i] - c) * 1.2f; var b = fp[(i + 1) % 4] + Geo.Norm(fp[(i + 1) % 4] - c) * 1.2f;
+            float len = SV2.Distance(a, b);
+            var d = Geo.Norm(b - a);
+            int n = Math.Max(1, (int)(len / 2.4f));
+            for (int k = 0; k <= n; k++) mb.Box(SV2.Lerp(a, b, k / (float)n), d, 0.05f, 0.05f, g, top + 1.0f, tube, tube);
+            for (float z = g + 2f; z < top + 0.5f; z += 2f)
+            {
+                mb.Box((a + b) * 0.5f, d, len * 0.5f, 0.04f, z, z + 0.06f, tube, tube);
+                mb.Box((a + b) * 0.5f - Geo.Left(d) * 0f, d, len * 0.5f, 0.35f, z - 0.05f, z, board, board);
+            }
+            mb.Box((a + b) * 0.5f, d, len * 0.5f, 0.02f, Math.Max(g, top - 1.8f), top + 0.9f, net, net);
         }
     }
 

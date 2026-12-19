@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Godot;
 using Millbrook;
 using Millbrook.Core;
@@ -10,8 +11,21 @@ namespace MillbrookGame.Render;
 public partial class RoadView : Node3D
 {
     City _city;
-    MeshInstance3D _mesh;
+    MeshInstance3D _mesh, _pools;
     int _version = -1;
+    readonly List<(SV2 p, float h)> _lamps = new();
+
+    /// <summary>Warm pools of light under the street lamps, added on top of the ground and faded in at night.</summary>
+    public readonly ShaderMaterial PoolMat = new()
+    {
+        Shader = new Shader
+        {
+            Code = @"shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+uniform float night = 0.0;
+void fragment() { ALBEDO = COLOR.rgb * night; }",
+        },
+    };
 
     public void Setup(City city, Material mat)
     {
@@ -19,6 +33,8 @@ public partial class RoadView : Node3D
         _mesh ??= new MeshInstance3D { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         _mesh.MaterialOverride = mat;
         if (_mesh.GetParent() == null) AddChild(_mesh);
+        _pools ??= new MeshInstance3D { CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, MaterialOverride = PoolMat };
+        if (_pools.GetParent() == null) AddChild(_pools);
         _version = -1;
     }
 
@@ -28,13 +44,21 @@ public partial class RoadView : Node3D
         _version = _city.Roads.Version;
         var mb = new MeshBuilder();
         var net = _city.Roads;
+        _lamps.Clear();
         foreach (var s in net.Segments)
         {
             if (!s.Alive) continue;
             var rt = s.RT;
             Strip(mb, s, -rt.HalfWidthWithPavement, rt.HalfWidthWithPavement, 0.10f, Pal.Pave, 0, s.Length);
             Strip(mb, s, -rt.HalfWidth, rt.HalfWidth, 0.16f, s.Type == RoadType.RoundaboutRing ? Pal.AsphaltL : Pal.Asphalt, 0, s.Length);
+            if (rt.HalfWidthWithPavement > rt.HalfWidth + 0.3f)
+            {
+                // kerbstones between the road and the pavement
+                Strip(mb, s, rt.HalfWidth, rt.HalfWidth + 0.25f, 0.13f, Kerb, 0, s.Length);
+                Strip(mb, s, -rt.HalfWidth - 0.25f, -rt.HalfWidth, 0.13f, Kerb, 0, s.Length);
+            }
             Markings(mb, s, rt);
+            StreetLights(mb, s, rt);
             if (s.Bridge != null && s.Bridge.Any(b => b)) Bridge(mb, s, rt);
         }
         foreach (var n in net.Nodes)
@@ -47,6 +71,7 @@ public partial class RoadView : Node3D
                 Disc(mb, n.Pos, s.RT.HalfWidth + 1.2f, n.Height + 0.15f, Pal.Asphalt, 10);
             }
             if (n.Control == JunctionControl.Lights) LightPoles(mb, n);
+            if (n.Segs.Count >= 3) StopLines(mb, n);
         }
         foreach (var r in net.Roundabouts)
         {
@@ -57,9 +82,92 @@ public partial class RoadView : Node3D
             Disc(mb, r.Centre, inner - 1.0f, h + 0.26f, Pal.Lawn, 24);
         }
         _mesh.Mesh = mb.Commit();
+        var pm = new MeshBuilder();
+        var warm = new Color(0.55f, 0.4f, 0.22f); var none = new Color(0, 0, 0);
+        foreach (var (p, h) in _lamps)
+        {
+            const int n = 12; const float r = 7.5f;
+            for (int i = 0; i < n; i++)
+            {
+                float a0 = Mathf.Tau * i / n, a1 = Mathf.Tau * (i + 1) / n;
+                var c = new Vector3(p.X, h, p.Y);
+                var e0 = new Vector3(p.X + r * Mathf.Cos(a0), h, p.Y + r * Mathf.Sin(a0));
+                var e1 = new Vector3(p.X + r * Mathf.Cos(a1), h, p.Y + r * Mathf.Sin(a1));
+                pm.Tri(c, e0, e1, warm, none, none);
+            }
+        }
+        _pools.Mesh = pm.Commit();
     }
 
     /// <summary>A strip between two sideways offsets (positive = left of A-to-B), following the road's height.</summary>
+    static readonly Color Kerb = new("c9c6be");
+
+    /// <summary>Lamp posts every 32 m, alternating sides, with the lamp arm reaching out over the road.
+    /// The lamp heads glow at night.</summary>
+    void StreetLights(MeshBuilder mb, RoadSegment s, RoadType rt)
+    {
+        if (s.Type == RoadType.RoundaboutRing) return;
+        float a = s.TrimA + 6, b = s.Length - s.TrimB - 6;
+        int k = 0;
+        for (float x = a; x <= b; x += 32f, k++)
+        {
+            if (s.Bridge != null && OnBridge(s, x)) continue;
+            float side = k % 2 == 0 ? 1 : -1;
+            var d = s.Center.DirAt(x);
+            float off = rt.HalfWidthWithPavement > rt.HalfWidth + 0.8f ? rt.HalfWidth + 0.55f : rt.HalfWidth + 0.8f;
+            var p = s.Center.PointAt(x) + Geo.Left(d) * off * side;
+            Models.Place(mb, "props", "prop_streetlight", p, s.HeightAtS(x) + 0.1f, -Geo.Left(d) * side);
+            _lamps.Add((p - Geo.Left(d) * side * 0.85f, s.HeightAtS(x) + 0.3f));
+        }
+    }
+
+    static bool OnBridge(RoadSegment s, float x)
+    {
+        var cum = s.Center.Cum;
+        for (int i = 0; i < cum.Length; i++)
+            if (cum[i] >= x) return s.Bridge[i] || i > 0 && s.Bridge[i - 1];
+        return false;
+    }
+
+    /// <summary>A solid stop line at traffic lights, and give-way dashes where a smaller road meets a bigger one.
+    /// Traffic drives on the left, so the lines cross the left half of each road as it comes in.</summary>
+    void StopLines(MeshBuilder mb, RoadNode n)
+    {
+        var net = _city.Roads;
+        float widest = 0;
+        foreach (var sid in n.Segs) widest = Mathf.Max(widest, net.Segments[sid].RT.HalfWidth);
+        foreach (var sid in n.Segs)
+        {
+            var s = net.Segments[sid];
+            if (s.Type == RoadType.RoundaboutRing) continue;
+            bool lights = n.Control == JunctionControl.Lights;
+            if (!lights && s.RT.HalfWidth >= widest - 0.01f) continue;
+            if (s.RT.OneWay) continue;
+            var into = net.EndDir(s, n.Id, true);
+            float trim = s.A == n.Id ? s.TrimA : s.TrimB;
+            var l = Geo.Left(into);
+            float h = n.Height + 0.21f;
+            if (lights)
+            {
+                var c = n.Pos - into * (trim + 0.6f) + l * s.RT.HalfWidth * 0.5f;
+                Bar(mb, c, l, s.RT.HalfWidth * 0.5f - 0.15f, 0.2f, h, Pal.Mark);
+            }
+            else
+                foreach (float back in new[] { 0.5f, 1.1f })
+                {
+                    float w = s.RT.HalfWidth - 0.3f;
+                    for (float u = 0.2f; u < w; u += 1.2f)
+                        Bar(mb, n.Pos - into * (trim + back) + l * (u + 0.3f), l, 0.3f, 0.09f, h, Pal.Mark);
+                }
+        }
+    }
+
+    static void Bar(MeshBuilder mb, SV2 c, SV2 along, float halfLen, float halfWid, float h, Color col)
+    {
+        var n = new SV2(-along.Y, along.X) * halfWid; var a = along * halfLen;
+        mb.GroundQuad(c - a - n, c + a - n, c + a + n, c - a + n, h, col);
+    }
+
     static void Strip(MeshBuilder mb, RoadSegment s, float o0, float o1, float dh, Color col, float s0, float s1)
     {
         var P = s.Center.P; var cum = s.Center.Cum;
@@ -163,8 +271,7 @@ public partial class RoadView : Node3D
             var into = _city.Roads.EndDir(s, n.Id, true);
             float trim = s.A == n.Id ? s.TrimA : s.TrimB;
             var at = n.Pos - into * trim + Geo.Left(into) * (s.RT.HalfWidth + 0.6f);
-            mb.Box(at, into, 0.15f, 0.15f, n.Height, n.Height + 3.2f, Pal.Ink, Pal.Ink);
-            mb.Box(at, into, 0.25f, 0.25f, n.Height + 2.4f, n.Height + 3.3f, Pal.Ink, Pal.Ink);
+            Models.Place(mb, "props", "prop_trafficlight", at, n.Height + 0.1f, into);
         }
     }
 }
