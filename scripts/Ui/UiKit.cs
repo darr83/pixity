@@ -50,7 +50,7 @@ public static class UiKit
             b.AddThemeColorOverride("font_color", Shadow);
             b.AddThemeColorOverride("font_hover_color", Shadow);
         }
-        b.Pressed += () => onClick();
+        b.Pressed += () => { Audio.AudioManager.Play("click"); onClick(); };
         parent.AddChild(b);
         return b;
     }

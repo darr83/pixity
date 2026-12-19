@@ -20,7 +20,9 @@ public sealed class ServiceTool : Tool
         [ServiceCategory.Education] = "Education", [ServiceCategory.Health] = "Health", [ServiceCategory.Emergency] = "Emergency",
         [ServiceCategory.DeathCare] = "Death care", [ServiceCategory.Utilities] = "Utilities", [ServiceCategory.Transport] = "Transport",
         [ServiceCategory.Welfare] = "Welfare", [ServiceCategory.Justice] = "Justice",
+        [ServiceCategory.Leisure] = "Leisure", [ServiceCategory.Tourism] = "Tourism",
     };
+    static readonly int CategoryCount = Enum.GetValues<ServiceCategory>().Length;
 
     IEnumerable<ServiceInfo> InCategory => ServiceInfo.All.Where(i => i.Category == Category);
 
@@ -33,7 +35,7 @@ public sealed class ServiceTool : Tool
 
     public override bool OnKey(Key key, bool shift)
     {
-        if (key == Key.Tab) { SetCategory((ServiceCategory)(((int)Category + (shift ? 7 : 1)) % 8)); return true; }
+        if (key == Key.Tab) { SetCategory((ServiceCategory)(((int)Category + (shift ? CategoryCount - 1 : 1)) % CategoryCount)); return true; }
         if (key >= Key.Key1 && key <= Key.Key9)
         {
             var list = InCategory.ToList();
@@ -102,5 +104,8 @@ public sealed class ServiceTool : Tool
         UiKit.Small(box, $"Build £{sel.Cost:N0} · upkeep £{sel.Upkeep:N0}/month · {sel.Jobs} jobs" + (sel.NearWater ? " · by water" : ""));
         int built = City.Services.Built(Type).Count();
         UiKit.Small(box, built == 0 ? "None built yet" : $"{built} built");
+        if (sel.Unique) UiKit.Small(box, "Only one can be built.");
+        if (sel.Type == ServiceType.Stadium && City.Football.Active)
+            UiKit.Small(box, $"{Millbrook.Leisure.Football.ClubName} play here: {City.Football.DivisionName}, {City.Football.Capacity:N0} seats.");
     }
 }

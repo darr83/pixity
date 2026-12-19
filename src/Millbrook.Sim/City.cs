@@ -696,6 +696,7 @@ public sealed class City
             PolicyCosts = Policies.LastMonthCost, PolicyIncome = Policies.LastMonthIncome,
         };
         Council.CollectMonth(Zones, Roads.TotalLength(), Pop.Count, Services.MonthlyUpkeep(), Taxis.Licensed, inputs);
+        Council.Balance(Pop.Count);
         Transit.MonthReset();
         Pop.MonthlyMoveOuts();
         UpdateApproval(day);

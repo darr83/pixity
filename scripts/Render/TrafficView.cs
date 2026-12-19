@@ -13,8 +13,8 @@ public partial class TrafficView : Node3D
     City _city;
     MultiMeshInstance3D _lights, _beacons;
     readonly MultiMeshInstance3D[] _moving = new MultiMeshInstance3D[5], _parked = new MultiMeshInstance3D[5];
-    readonly MultiMeshInstance3D[] _special = new MultiMeshInstance3D[13];
-    static readonly float[] RoofH = { 1.5f, 3.14f, 1.61f, 3.04f, 1.5f, 3.14f, 3.2f, 4.4f, 3.6f, 1.7f, 1.6f, 2.5f, 3.9f };
+    readonly MultiMeshInstance3D[] _special = new MultiMeshInstance3D[14];
+    static readonly float[] RoofH = { 1.5f, 3.14f, 1.61f, 3.04f, 1.5f, 3.14f, 3.2f, 4.4f, 3.6f, 1.7f, 1.6f, 2.5f, 3.9f, 3.3f };
     double _t;
     double _parkTimer;
     public ShaderMaterial Mat;
@@ -26,7 +26,7 @@ public partial class TrafficView : Node3D
         Mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/vehicle.gdshader") };
         for (int c = 0; c < 5; c++) { _moving[c] = Make(CarMesh(c)); _parked[c] = Make(CarMesh(c)); }
         _lights = Make(LightMesh());
-        for (int k = 1; k <= 12; k++) _special[k] = Make(SpecialMesh(k));
+        for (int k = 1; k <= 13; k++) _special[k] = Make(SpecialMesh(k));
         _beacons = Make(BeaconMesh());
     }
 
@@ -53,7 +53,7 @@ public partial class TrafficView : Node3D
             if (m.InstanceCount < n || m.InstanceCount > n * 2 + 64) m.InstanceCount = Mathf.Max(64, n + n / 2);
             cc[c] = 0;
         }
-        var counts = new int[13]; int beacons = 0;
+        var counts = new int[14]; int beacons = 0;
         var bm = _beacons.Multimesh;
         bool flash = (int)(_t * 5) % 2 == 0;
         foreach (var v in tr.Vehicles)
@@ -68,7 +68,7 @@ public partial class TrafficView : Node3D
                 mm.SetInstanceColor(i, Colors.White); mm.SetInstanceCustomData(i, Pal.Cars[v.Color % Pal.Cars.Length]);
                 continue;
             }
-            int k = Math.Min((int)v.Kind, 12);
+            int k = Math.Min((int)v.Kind, 13);
             var sm = _special[k].Multimesh;
             if (sm.InstanceCount <= counts[k] + 1) sm.InstanceCount = counts[k] + 16;
             var col = k switch
@@ -76,6 +76,7 @@ public partial class TrafficView : Node3D
                 >= 6 and <= 8 => Pal.Lines[v.Color % Pal.Lines.Length],
                 9 => new Color(0.12f, 0.12f, 0.14f),
                 10 or 11 or 12 => Pal.Cars[v.Color % Pal.Cars.Length],
+                13 => Coaches[v.Color % Coaches.Length],
                 _ => Colors.White,
             };
             sm.SetInstanceTransform(counts[k], xf);
@@ -102,7 +103,7 @@ public partial class TrafficView : Node3D
             }
         }
         for (int c = 0; c < 5; c++) _moving[c].Multimesh.VisibleInstanceCount = cc[c];
-        for (int k = 1; k <= 12; k++) _special[k].Multimesh.VisibleInstanceCount = counts[k];
+        for (int k = 1; k <= 13; k++) _special[k].Multimesh.VisibleInstanceCount = counts[k];
         bm.VisibleInstanceCount = beacons;
 
         _parkTimer -= delta;
@@ -236,7 +237,7 @@ public partial class TrafficView : Node3D
     /// <summary>The five car shapes made in Blender (art/blender/build_assets.py); paint takes the instance colour.</summary>
     static readonly string[] CarShapes = { "car_hatch", "car_saloon", "car_estate", "car_suv", "car_mpv" };
     static readonly string[] SpecialModels = { "", "veh_fire", "veh_police", "veh_ambulance", "veh_hearse", "veh_binlorry",
-        "veh_bus", "veh_dd", "veh_tram", "veh_blackcab", "veh_minicab", "veh_van", "veh_lorry" };
+        "veh_bus", "veh_dd", "veh_tram", "veh_blackcab", "veh_minicab", "veh_van", "veh_lorry", "veh_bus" };
     /// <summary>Which shape a car is: fixed for each car, and weighted towards hatchbacks like a real British street.</summary>
     static int Shape(int id)
     {
@@ -244,6 +245,9 @@ public partial class TrafficView : Node3D
         return h < 7 ? 0 : h < 11 ? 1 : h < 14 ? 2 : h < 18 ? 3 : 4;
     }
     static Mesh CarMesh(int shape) => Models.Mesh("cars", CarShapes[shape]);
+    /// <summary>Coach liveries: visitors' coaches and away fans' coaches (the bus body in touring colours).</summary>
+    static readonly Color[] Coaches = { new("f4f4f0"), new("2f4a73"), new("7a2333"), new("3d8f86"), new("e0b040") };
+
     static Mesh SpecialMesh(int kind) => Models.Mesh("vehicles", SpecialModels[kind]);
 
     static Mesh BeaconMesh()

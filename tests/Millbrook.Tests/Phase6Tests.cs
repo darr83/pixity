@@ -345,9 +345,10 @@ public static class Phase6Tests
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
         var c = Town(real: false, leisure: true, city: true);
+        c.Council.AutoBalance = true;   // the finance officer nudges council tax, as a player would
         int startPop = c.Pop.Count;
         Console.WriteLine($"      built the city in {sw.Elapsed.TotalSeconds:F1}s: {startPop:N0} people; running 20 years fast-forward");
-        Console.WriteLine("      year  people  unemp  funds    net/res  happy  approval  tourism  vis/month events  league                       pos  crowd");
+        Console.WriteLine("      year  people  unemp  funds    net/res  tax  happy  approval  tourism  vis/month events  league                       pos  crowd");
         var problems = new List<string>();
         int seasons = 0, eventsHeld = 0;
         double minFunds = double.MaxValue, maxFunds = double.MinValue;
@@ -369,7 +370,7 @@ public static class Phase6Tests
             double netRes = (last.Income - last.Spending) / Math.Max(1, c.Pop.Count);
             var f = c.Football;
             seasons = f.SeasonNo;
-            Console.WriteLine($"      {year,4}  {c.Pop.Count,6:N0}  {c.UnemploymentRate * 100,4:F1}%  £{c.Council.Funds / 1e6,5:F1}m  £{netRes,5:F0}  {c.Life.AvgHappiness,5:F0}  {c.Council.Approval,8:F0}  {c.Tourism.Score,7:F0}  {c.Tourism.VisitorsLastMonth,8}  {c.Events.HeldTotal - evBefore,6}  {f.DivisionName,-28} {f.Position,3}  {f.HighestCrowd,5}");
+            Console.WriteLine($"      {year,4}  {c.Pop.Count,6:N0}  {c.UnemploymentRate * 100,4:F1}%  £{c.Council.Funds / 1e6,5:F1}m  £{netRes,5:F0}  {c.Council.TaxRate,4:F2} {c.Life.AvgHappiness,5:F0}  {c.Council.Approval,8:F0}  {c.Tourism.Score,7:F0}  {c.Tourism.VisitorsLastMonth,8}  {c.Events.HeldTotal - evBefore,6}  {f.DivisionName,-28} {f.Position,3}  {f.HighestCrowd,5}");
             if (c.Pop.Count < startPop * 0.8 || c.Pop.Count > startPop * 1.5) problems.Add($"y{year}: population {c.Pop.Count}");
             if (c.Life.AvgHappiness < 45 || c.Life.AvgHappiness > 85) problems.Add($"y{year}: happiness {c.Life.AvgHappiness:F0}");
             if (c.Council.Funds > 150e6) problems.Add($"y{year}: funds piling up £{c.Council.Funds / 1e6:F0}m");

@@ -60,16 +60,20 @@ public partial class Hud : Control
         _demandR = DemandBar(bars, UiKit.Mint); _demandC = DemandBar(bars, UiKit.Blue); _demandI = DemandBar(bars, UiKit.Amber);
         UiKit.Button(bar, "Lines", () => { if (_linesPanel.Visible) _linesPanel.Visible = false; else OpenLines(-1); }, false, 0);
         UiKit.Button(bar, "Council", ToggleBudget, false, 0);
+        Button soundBtn = null;
+        soundBtn = UiKit.Button(bar, "Sound", () => { if (_game.Audio != null) Toast(_game.Audio.CycleVolume() + (_game.Audio.Music ? " · music on (N toggles)" : "")); }, false, 0);
         UiKit.Button(bar, "Save", () => _game.SaveGame(), false, 0);
         UiKit.Button(bar, "Load", () => _game.LoadGame(), false, 0);
         var newGame = new PopupMenu();
         newGame.AddItem("Empty map (one road in)", 0);
         newGame.AddItem("Demo town (10,000 people)", 1);
         newGame.AddItem("Demo city (54,000 people)", 2);
-        newGame.IdPressed += id => { if (id == 0) _game.NewCity(false); else _game.NewCity(true, big: id == 2); };
+        newGame.AddItem("Empty map with the tutorial", 3);
+        newGame.IdPressed += id => { if (id is 0 or 3) _game.NewCity(false, tutorial: id == 3); else _game.NewCity(true, big: id == 2); };
         AddChild(newGame);
         Button newBtn = null;
         newBtn = UiKit.Button(bar, "New game", () => newGame.Popup(new Rect2I((Vector2I)(newBtn.GlobalPosition + new Vector2(0, newBtn.Size.Y + 4)), Vector2I.Zero)), false, 0);
+        SetupLife(bar, _date);
 
         // tool rail
         var railPanel = new PanelContainer { Position = new Vector2(14, 72) };
@@ -173,10 +177,10 @@ public partial class Hud : Control
     public void ToggleBudget()
     {
         _budgetPanel.Visible = !_budgetPanel.Visible;
-        if (_budgetPanel.Visible) RebuildBudget();
+        if (_budgetPanel.Visible) { _game.City.Tutorial.CouncilOpened = true; _lifePanel.Visible = false; RebuildBudget(); }
     }
 
-    public void OpenCouncil(int tab) { CouncilTab = tab; _budgetPanel.Visible = true; _linesPanel.Visible = false; RebuildBudget(); }
+    public void OpenCouncil(int tab) { CouncilTab = tab; _budgetPanel.Visible = true; _linesPanel.Visible = false; _lifePanel.Visible = false; _game.City.Tutorial.CouncilOpened = true; RebuildBudget(); }
 
     double _councilTimer;
 
@@ -196,6 +200,7 @@ public partial class Hud : Control
 
         Slider("Council tax", co.TaxRate, v => co.TaxRate = v, 0.5, 1.5, 0.05,
                $"Band D £{1950 * co.TaxRate:N0}/yr · higher tax brings money in but makes people less happy");
+        UiKit.Button(_budget, co.AutoBalance ? "Finance officer balances the books ✓" : "Let the finance officer balance the books", () => { co.AutoBalance = !co.AutoBalance; RebuildBudget(); }, co.AutoBalance, 0);
         var up = c.Services.MonthlyUpkeep();
         for (int i = 0; i < Millbrook.Economy.Council.Categories; i++)
         {
@@ -223,6 +228,9 @@ public partial class Hud : Control
         Row("Taxi licences", m.TaxiLicences, "Benefits", m.Benefits);
         Row("Welfare grant", m.WelfareGrant, "Policies", m.PolicyCosts);
         Row("Late licences", m.PolicyIncome, "Loan repayments", m.LoanRepayments);
+        Row("Leisure fees", m.LeisureIncome, "Social care and admin", m.CentralCosts);
+        Row("Events", m.EventIncome, "Events", m.EventCosts);
+        Row("Tourism", m.TourismIncome, "", 0);
         Row("Lot sales", m.LotSales, "", 0);
         Row("Borrowed", m.LoanIn, "", 0);
         UiKit.Label(_budget, $"Balance {(m.Income - m.Spending >= 0 ? "+" : "-")}£{Math.Abs(m.Income - m.Spending):N0}   ·   funds £{co.Funds:N0}", 15,
@@ -329,6 +337,7 @@ public partial class Hud : Control
         else _cursor.Visible = false;
         _cursorText = null;
 
+        UpdateLife(delta);
         _infoTimer -= delta;
         if (_infoTimer <= 0) { _infoTimer = 0.25; UpdateInfo(); }
         Wrap(_info, 310);

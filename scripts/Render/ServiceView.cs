@@ -66,6 +66,9 @@ public partial class ServiceView : Node3D
         // buses and trams in their depots, cabs at their offices
         foreach (var v in _city.Transit.Vehicles) if (v.State == Millbrook.Transport.VehState.Depot) s = s * 7 + v.Depot;
         foreach (var cab in _city.Taxis.Cabs) if (cab.State == Millbrook.Transport.CabState.Idle && cab.Rank < 0) s = s * 5 + cab.Firm;
+        // the football ground grows as stands are added; crowds fill it on match days and events
+        s = s * 13 + _city.Football.StandLevel * 3 + (CrowdAt(_city.Football.Stadium) > 0 ? 1 : 0);
+        foreach (var e in _city.Events.Calendar) if (e.State == Millbrook.Leisure.EventState.On) s = s * 17 + e.Venue;
         return s;
     }
 
@@ -527,10 +530,269 @@ public partial class ServiceView : Node3D
                 mb.Box(p - Back(l) * 0.4f, Across(l), 0.25f, 0.45f, g + 5.6f, g + 6.0f, Pal.White, Pal.White);
                 break;
             }
+            case ServiceType.Park:
+            {
+                Ground(mb, all, g, Pal.Lawn);
+                // crossing paths, a pond, a bandstand, flower beds and trees round the edge
+                var a = l.At(0.02f, 0.02f); var c2 = l.At(0.98f, 0.98f); var bq = l.At(0.98f, 0.02f); var d2 = l.At(0.02f, 0.98f);
+                PathLine(mb, a, c2, g, 2.4f); PathLine(mb, bq, d2, g, 2.4f);
+                PathLine(mb, l.At(0.5f, 0), l.At(0.5f, 1), g, 2.0f);
+                mb.Cylinder(l.At(0.25f, 0.62f), 9, g + 0.02f, g + 0.04f, Pal.Water, Pal.Water, 14);
+                mb.Cylinder(l.At(0.25f, 0.62f), 9.8f, g + 0.01f, g + 0.03f, Pal.Path, Pal.Path, 14);
+                var bs = l.At(0.5f, 0.5f);
+                mb.Cylinder(bs, 4.2f, g, g + 0.6f, Pal.Stone, Pal.Stone, 8);
+                for (int i = 0; i < 8; i++) { float an = Mathf.Tau * i / 8; mb.Cylinder(bs + 3.8f * new SV2(Mathf.Cos(an), Mathf.Sin(an)), 0.14f, g + 0.6f, g + 3.6f, Pal.White, Pal.White, 5); }
+                mb.Cone(bs, 4.8f, 0.3f, g + 3.6f, g + 5.4f, Pal.Teal.Darkened(0.15f), 8);
+                foreach (var (u, v) in new[] { (0.75f, 0.3f), (0.75f, 0.72f) })
+                {
+                    mb.Cylinder(l.At(u, v), 3.2f, g + 0.02f, g + 0.25f, Pal.DirtD, new Color("d0505f"), 10);
+                    mb.Cylinder(l.At(u, v), 1.6f, g + 0.25f, g + 0.4f, new Color("e8c34a"), new Color("e8c34a"), 8);
+                }
+                for (int i = 0; i < 18; i++)
+                {
+                    uint h = seed * 2654435761u + (uint)i * 40503u;
+                    float t = i / 18f;
+                    var p = t < 0.25f ? l.At(0.04f + t * 3.7f, 0.05f) : t < 0.5f ? l.At(0.96f, 0.05f + (t - 0.25f) * 3.6f) : t < 0.75f ? l.At(0.96f - (t - 0.5f) * 3.7f, 0.95f) : l.At(0.04f, 0.95f - (t - 0.75f) * 3.6f);
+                    Models.Place(mb, "trees", (h >> 5) % 3 == 0 ? "tree_round" : (h >> 5) % 3 == 1 ? "tree_broad" : "tree_birch", p, g, Back(l), 0.8f + (h >> 9) % 5 * 0.08f);
+                }
+                foreach (var (u, v) in new[] { (0.42f, 0.42f), (0.58f, 0.58f), (0.42f, 0.58f), (0.58f, 0.42f) }) Models.Place(mb, "props", "prop_bench", l.At(u, v), g, Back(l));
+                Fence(mb, all, g, new Color("2b2e33"), 1.1f);
+                break;
+            }
+            case ServiceType.PlayingFields:
+            {
+                Ground(mb, all, g, Pal.Grass);
+                // two pitches side by side, goalposts, a pavilion and a gravel car park by the road
+                for (int k2 = 0; k2 < 2; k2++)
+                {
+                    float u0 = 0.04f + k2 * 0.49f, u1 = u0 + 0.43f;
+                    var pq = R(l, u0, 0.24f, u1, 0.96f);
+                    Stripes(mb, l, u0, 0.24f, u1, 0.96f, g, Pal.Grass, 8);
+                    PitchLines(mb, l, u0, 0.24f, u1, 0.96f, g);
+                }
+                var pav = R(l, 0.06f, 0.02f, 0.3f, 0.16f);
+                Civic.Gabled(mb, pav, g, 3.0f, 2.2f, Pal.Render, Pal.Tile, seed, Kit.Win.Casement, Kit.White);
+                mb.Box(l.At(0.18f, 0.175f), Across(l), 0.12f * SV2.Distance(l.Corners[0], l.Corners[1]), 0.6f, g + 2.8f, g + 3.0f, Pal.White, Pal.White); // verandah
+                Ground(mb, R(l, 0.36f, 0.02f, 0.94f, 0.18f), g + 0.02f, Pal.Drive);
+                break;
+            }
+            case ServiceType.LeisureCentre:
+            {
+                Ground(mb, all, g, Pal.Pave);
+                // the sports hall and pool: a tall glazed block with a curved-looking roof band, car park in front
+                var hall = R(l, 0.06f, 0.42f, 0.94f, 0.96f);
+                float top = Block(mb, hall, g, 2, Pal.Teal.Lightened(0.35f), seed, 4.6f, Pal.RoofFlat, 2.2f, Civic.Gap.None);
+                mb.Prism(R(l, 0.06f, 0.42f, 0.94f, 0.47f), g + 0.5f, top - 0.6f, Civic.Glass, Civic.Glass, Civic.Glass);
+                var foyer = R(l, 0.32f, 0.3f, 0.68f, 0.43f);
+                Block(mb, foyer, g, 1, Pal.Teal, seed + 3, 4.2f, Pal.RoofFlat, 1.4f, Civic.Gap.Centre);
+                Civic.Door(mb, foyer, g, 0.5f, 2.4f, 2.0f, Pal.Teal.Darkened(0.3f));
+                Bay(mb, l, 0.04f, 0.03f, 0.96f, 0.26f, g);
+                Sign(mb, l, 0.12f, g, Pal.Teal);
+                break;
+            }
+            case ServiceType.Stadium:
+                Stadium(mb, l, b, g, seed);
+                break;
+            case ServiceType.MarketSquare:
+            {
+                Ground(mb, all, g, Pal.PaveD);
+                // setts, a market cross in the middle and rows of striped stalls
+                for (int i = 1; i < 6; i++) BuildingView.Edge(mb, l.At(i / 6f, 0.02f), l.At(i / 6f, 0.98f), g + 0.02f, 0.01f, 0.08f, Pal.Pave);
+                var mc = l.At(0.5f, 0.5f);
+                mb.Cylinder(mc, 2.2f, g, g + 0.7f, Pal.StoneD, Pal.Stone, 8);
+                mb.Box(mc, Across(l), 0.4f, 0.4f, g + 0.7f, g + 6.5f, Pal.Stone, Pal.Stone);
+                Cross(mb, mc, Across(l), g + 7.2f, Pal.Stone);
+                var stripe = new[] { new Color("d9443a"), new Color("2c5ea8"), new Color("4f9a72"), new Color("e0b23a") };
+                for (int row = 0; row < 2; row++)
+                    for (int i = 0; i < 5; i++)
+                    {
+                        float u = 0.12f + i * 0.19f, v = row == 0 ? 0.22f : 0.8f;
+                        var p = l.At(u, v);
+                        var col = stripe[(i + row * 2 + (int)(seed % 4)) % 4];
+                        mb.Box(p, Across(l), 1.6f, 1.1f, g, g + 0.9f, Pal.Trunk, Pal.Pave);          // the trestle
+                        mb.Box(p, Across(l), 1.8f, 1.4f, g + 2.2f, g + 2.45f, col, col.Lightened(0.35f)); // the awning
+                        foreach (var dx in new[] { -1.6f, 1.6f }) mb.Box(p + Across(l) * dx, Across(l), 0.05f, 0.05f, g, g + 2.2f, Pal.Ink, Pal.Ink);
+                    }
+                for (int i = 0; i < 4; i++) Models.Place(mb, "props", "prop_streetlight", l.At(0.04f + i * 0.31f, 0.04f), g, Back(l));
+                break;
+            }
+            case ServiceType.Museum:
+            {
+                Ground(mb, all, g, Pal.Lawn);
+                // a Victorian stone hall: plinth, columns and a pediment over the entrance, steps down to the street
+                var q = R(l, 0.12f, 0.24f, 0.88f, 0.86f);
+                float top = Block(mb, q, g + 1.0f, 2, Pal.Stone, seed, 4.6f, Pal.Slate, 2.4f, Civic.Gap.Centre);
+                mb.Prism(R(l, 0.1f, 0.22f, 0.9f, 0.88f), g, g + 1.0f, Pal.StoneD, Pal.StoneD, Pal.StoneD);
+                for (int i = 0; i < 4; i++) mb.Prism(R(l, 0.36f - i * 0.0f, 0.2f - i * 0.03f, 0.64f, 0.23f - i * 0.03f), g, g + 0.25f * (4 - i), Pal.Stone, Pal.Stone, Pal.Stone);
+                var porch = R(l, 0.36f, 0.12f, 0.64f, 0.24f);
+                for (int i = 0; i < 6; i++) mb.Cylinder(l.At(0.37f + i * 0.052f, 0.14f), 0.45f, g + 1.0f, top - 1.0f, Pal.White, Pal.White, 8);
+                mb.Prism(porch, top - 1.0f, top - 0.2f, Pal.Stone, Pal.Stone, Pal.Stone);
+                var k = Civic.K(mb, porch, top - 0.2f);
+                k.Roof(0, k.W, 0, k.D, 0, 2.2f, Kit.End.Gable, Kit.End.Gable, Pal.Stone, Pal.Stone, 0.1f);
+                Sign(mb, l, 0.1f, g, Pal.Plum);
+                break;
+            }
+            case ServiceType.Hotel:
+            {
+                Ground(mb, all, g, Pal.Pave);
+                var info = ServiceInfo.Get(b.Service);
+                var q = R(l, 0.06f, 0.12f, 0.94f, 0.72f);
+                var wall = (seed % 3) switch { 0 => Pal.Render, 1 => Pal.Brick, _ => Pal.Buff };
+                float top = Block(mb, q, g, info.Floors, wall, seed, 3.1f, Pal.RoofFlat, 1.3f, Civic.Gap.Centre);
+                mb.Prism(R(l, 0.06f, 0.12f, 0.94f, 0.15f), top, top + 1.4f, Pal.Navy, Pal.Navy, Pal.Navy);    // name band on the parapet
+                Civic.Door(mb, q, g, 0.5f, 2.4f, 1.8f, Pal.Navy);
+                mb.Box(l.At(0.5f, 0.08f), Across(l), 3.5f, 1.4f, g + 2.8f, g + 3.1f, Pal.Navy, Pal.Navy);         // canopy
+                Ground(mb, R(l, 0.06f, 0.76f, 0.94f, 0.97f), g + 0.02f, Pal.Asphalt);
+                foreach (var u in new[] { 0.1f, 0.9f }) Models.Place(mb, "trees", "tree_conifer", l.At(u, 0.06f), g, Back(l), 0.5f);
+                break;
+            }
+            case ServiceType.VisitorCentre:
+            {
+                Ground(mb, all, g, Pal.Lawn);
+                var q = R(l, 0.1f, 0.1f, 0.6f, 0.45f);
+                Civic.Gabled(mb, q, g, 3.4f, 2.8f, Pal.Stone, Pal.Slate, seed, Kit.Win.Casement, Kit.White);
+                Civic.Door(mb, q, g, 0.5f, 2.2f, 1.6f, Pal.Teal);
+                Sign(mb, l, 0.8f, g, Pal.Navy);
+                // coach bays round the back
+                Ground(mb, R(l, 0.05f, 0.55f, 0.95f, 0.95f), g + 0.02f, Pal.Asphalt);
+                for (int i = 0; i <= 3; i++) BuildingView.Edge(mb, l.At(0.08f + i * 0.28f, 0.6f), l.At(0.08f + i * 0.28f, 0.9f), g + 0.03f, 0.02f, 0.12f, Pal.Yellow);
+                Models.Place(mb, "props", "prop_bench", l.At(0.75f, 0.3f), g, Back(l));
+                break;
+            }
             default:
                 Block(mb, b.Footprint, g, Math.Max(1, ServiceInfo.Get(b.Service).Floors), Pal.Concrete, seed);
                 break;
         }
+    }
+
+    static void PathLine(MeshBuilder mb, SV2 a, SV2 b, float g, float w) =>
+        mb.Box((a + b) * 0.5f, Geo.Norm(b - a), SV2.Distance(a, b) * 0.5f, w * 0.5f, g + 0.02f, g + 0.03f, Pal.Path, Pal.Path);
+
+    /// <summary>Mown stripes across part of a lot.</summary>
+    static void Stripes(MeshBuilder mb, Lot l, float u0, float v0, float u1, float v1, float g, Color grass, int n)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            float a = v0 + (v1 - v0) * i / n, b2 = v0 + (v1 - v0) * (i + 1) / n;
+            Ground(mb, R(l, u0, a, u1, b2), g + 0.015f, i % 2 == 0 ? grass : grass.Lightened(0.07f));
+        }
+    }
+
+    /// <summary>White lines of a football pitch (touchlines, halfway line, centre circle, boxes) and the goals.</summary>
+    static void PitchLines(MeshBuilder mb, Lot l, float u0, float v0, float u1, float v1, float g, float goalH = 2.44f)
+    {
+        float h = g + 0.03f, w = 0.12f;
+        void Line(float ua, float va, float ub, float vb) => BuildingView.Edge(mb, l.At(ua, va), l.At(ub, vb), h, 0.01f, w, Pal.Mark);
+        Line(u0, v0, u1, v0); Line(u1, v0, u1, v1); Line(u1, v1, u0, v1); Line(u0, v1, u0, v0);
+        float vm = (v0 + v1) / 2, um = (u0 + u1) / 2, du = u1 - u0, dv = v1 - v0;
+        Line(u0, vm, u1, vm);
+        var c = l.At(um, vm);
+        float r = SV2.Distance(l.At(u0, vm), l.At(u1, vm)) * 0.13f;
+        for (int i = 0; i < 16; i++)
+        {
+            float a0 = Mathf.Tau * i / 16, a1 = Mathf.Tau * (i + 1) / 16;
+            BuildingView.Edge(mb, c + r * new SV2(Mathf.Cos(a0), Mathf.Sin(a0)), c + r * new SV2(Mathf.Cos(a1), Mathf.Sin(a1)), h, 0.01f, w, Pal.Mark);
+        }
+        foreach (var (ve, dir) in new[] { (v0, 1f), (v1, -1f) })
+        {
+            float vb = ve + dir * dv * 0.16f;
+            Line(um - du * 0.3f, ve, um - du * 0.3f, vb); Line(um + du * 0.3f, ve, um + du * 0.3f, vb); Line(um - du * 0.3f, vb, um + du * 0.3f, vb);
+            // goal: two posts and a crossbar
+            var gl = l.At(um - du * 0.06f, ve); var gr = l.At(um + du * 0.06f, ve);
+            mb.Box(gl, Across(l), 0.07f, 0.07f, g, g + goalH, Pal.White, Pal.White);
+            mb.Box(gr, Across(l), 0.07f, 0.07f, g, g + goalH, Pal.White, Pal.White);
+            mb.Box((gl + gr) * 0.5f, Geo.Norm(gr - gl), SV2.Distance(gl, gr) * 0.5f, 0.07f, g + goalH - 0.12f, g + goalH, Pal.White, Pal.White);
+        }
+    }
+
+    static readonly Color Claret = new("7a2333"), Sky = new("8ec3e6");
+
+    /// <summary>
+    /// Millbrook Town's ground: a striped pitch, a main stand with a roof, and more stands round the other sides
+    /// as the club adds them (Football.StandLevel), floodlight pylons at the corners, and a crowd on match days.
+    /// </summary>
+    void Stadium(MeshBuilder mb, Lot l, Building b, float g, uint seed)
+    {
+        var f = _city.Football;
+        int lvl = f.Stadium == b.Id ? f.StandLevel : 0;
+        Ground(mb, R(l, 0, 0, 1, 1), g, Pal.Asphalt);
+        Ground(mb, R(l, 0.13f, 0.17f, 0.87f, 0.83f), g + 0.01f, Pal.Grass);
+        Stripes(mb, l, 0.17f, 0.22f, 0.83f, 0.78f, g, Pal.Grass, 12);
+        PitchLines(mb, l, 0.17f, 0.22f, 0.83f, 0.78f, g);
+        int crowd = CrowdAt(b.Id);
+        var cap = Math.Max(1, f.Capacity);
+        float full = Math.Clamp(crowd / (float)cap, 0, 1);
+        // sides: 0 back (main stand), 1 left end, 2 right end, 3 front (by the road)
+        var sides = new (float u0, float v0, float u1, float v1, int inward)[]
+        {
+            (0.12f, 0.84f, 0.88f, 0.99f, 0), (0.01f, 0.16f, 0.12f, 0.84f, 1), (0.88f, 0.16f, 0.99f, 0.84f, 2), (0.12f, 0.03f, 0.88f, 0.16f, 3),
+        };
+        for (int s = 0; s < 4; s++)
+        {
+            bool built = s == 0 || s <= lvl || (s == 3 && lvl >= 3);
+            if (s == 3 && lvl < 3) { // a low terrace along the road until the last end is built
+                StandSteps(mb, l, sides[s], g, 3, 0.9f, Pal.Concrete, full * 0.6f, seed + 9); continue; }
+            if (!built) { Ground(mb, R(l, sides[s].u0, sides[s].v0, sides[s].u1, sides[s].v1), g + 0.02f, Pal.Concrete); continue; }
+            int rows = 5 + Math.Min(lvl, 3) * 2 + (s == 0 ? 2 : 0) + (lvl >= 4 ? 4 : 0);
+            float top = StandSteps(mb, l, sides[s], g, rows, 0.75f, s % 2 == 0 ? Claret : Sky.Darkened(0.2f), full, seed + (uint)s);
+            // the roof: a thin slab held up at the back
+            var (u0, v0, u1, v1, _) = sides[s];
+            var rq = R(l, u0, v0, u1, v1);
+            mb.Prism(rq, top + 3.2f, top + 3.6f, Pal.White, Pal.White, Pal.RoofFlat);
+            var back = s switch { 0 => (l.At(u0, v1), l.At(u1, v1)), 1 => (l.At(u0, v0), l.At(u0, v1)), 2 => (l.At(u1, v0), l.At(u1, v1)), _ => (l.At(u0, v0), l.At(u1, v0)) };
+            for (int i = 0; i <= 6; i++) mb.Box(SV2.Lerp(back.Item1, back.Item2, i / 6f), Across(l), 0.2f, 0.2f, g, top + 3.4f, Pal.White, Pal.White);
+            mb.Wall(back.Item1, back.Item2, g, top + 3.2f, l.At(0.5f, 0.5f), s % 2 == 0 ? Claret.Darkened(0.2f) : Pal.Concrete);
+        }
+        // floodlights: lattice pylons with a bank of lamps (glow at night)
+        foreach (var (u, v) in new[] { (0.06f, 0.1f), (0.94f, 0.1f), (0.06f, 0.92f), (0.94f, 0.92f) })
+        {
+            var p = l.At(u, v);
+            float ht = 24 + lvl * 4;
+            mb.Cone(p, 0.7f, 0.35f, g, g + ht, Pal.RoofFlat, 4);
+            var toward = Geo.Norm(l.At(0.5f, 0.5f) - p);
+            mb.Box(p + toward * 0.6f, new SV2(-toward.Y, toward.X), 2.2f, 0.25f, g + ht, g + ht + 2.2f, new Color(1f, 0.95f, 0.8f, 0.3f), new Color(1f, 0.95f, 0.8f, 0.3f));
+        }
+        // the club crest board by the road
+        Sign(mb, l, 0.5f, g, Claret);
+    }
+
+    /// <summary>Stepped rows of seats rising away from the pitch; a share of them show fans. Returns the top height.</summary>
+    static float StandSteps(MeshBuilder mb, Lot l, (float u0, float v0, float u1, float v1, int inward) s, float g, int rows, float rise, Color seat, float full, uint seed)
+    {
+        var (u0, v0, u1, v1, side) = s;
+        for (int r = 0; r < rows; r++)
+        {
+            float t0 = r / (float)rows, t1 = (r + 1) / (float)rows;
+            SV2[] q = side switch
+            {
+                0 => R(l, u0, v0 + (v1 - v0) * t0, u1, v1),
+                3 => R(l, u0, v0, u1, v1 - (v1 - v0) * t0),
+                1 => R(l, u0, v0, u1 - (u1 - u0) * t0, v1),
+                _ => R(l, u0 + (u1 - u0) * t0, v0, u1, v1),
+            };
+            float h = g + (r + 1) * rise;
+            uint hsh = (seed + (uint)r * 977u) * 2654435761u;
+            bool fans = ((hsh >> 11) % 100) < full * 100;
+            var col = fans ? (r % 3 == 0 ? new Color("2a2c30") : r % 3 == 1 ? Claret.Lightened(0.15f) : new Color("c9cdd2")) : r % 2 == 0 ? seat : seat.Darkened(0.12f);
+            mb.Prism(q, g, h, Pal.Concrete.Darkened(0.1f), Pal.Concrete.Darkened(0.2f), col);
+        }
+        return g + rows * rise;
+    }
+
+    /// <summary>People at a venue right now: fans at a home game, or the crowd at an event that's on.</summary>
+    int CrowdAt(int building)
+    {
+        if (building < 0) return 0;
+        int n = 0;
+        var f = _city.Football;
+        double hour = _city.Clock.TimeOfDay / 3600.0;
+        int day = _city.Clock.Day;
+        if (f.Active && f.Stadium == building)
+            foreach (var fx in f.Fixtures)
+                if (fx.Day == day && fx.Home == f.Us && hour >= fx.Hour - 0.75 && hour <= fx.Hour + 2) n += fx.Attendance > 0 ? fx.Attendance : f.ExpectedCrowd(fx);
+        foreach (var e in _city.Events.Calendar)
+            if (e.State == Millbrook.Leisure.EventState.On && e.Venue == building) n += Math.Max(e.Attended, e.Expected);
+        return n;
     }
 
     static void Cross(MeshBuilder mb, SV2 p, SV2 across, float h, Color col)

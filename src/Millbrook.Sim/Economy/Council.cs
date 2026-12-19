@@ -15,7 +15,24 @@ public sealed class Council
     /// <summary>Social care, libraries, planning, highways admin and the town hall, per resident per month.
     /// It grows with the town: a big town has more care homes, more paperwork and more of everything,
     /// so a city can't simply print money from council tax.</summary>
-    public static double CentralCostPerResident(int residents) { double k = residents / 1000.0; return 4 + 0.9 * k + 0.02 * k * k; }
+    public static double CentralCostPerResident(int residents)
+    {
+        double k = residents / 1000.0;
+        return 2 + 2.0 * Math.Min(k, 50) + 0.5 * Math.Max(0, k - 50);
+    }
+    /// <summary>The finance officer keeps the books near balance by nudging council tax each month (a policy the player can switch on).</summary>
+    public bool AutoBalance;
+
+    /// <summary>Called after each month's accounts: moves council tax 5% towards a small surplus.</summary>
+    public void Balance(int residents)
+    {
+        if (!AutoBalance || History.Count == 0 || residents <= 0) return;
+        var m = History[^1];
+        double net = (m.Income - m.Spending - m.LoanIn - m.LotSales + m.ServiceBuilding + m.RoadBuilding) / residents;
+        if (net < 2 || Funds < 0) TaxRate = Math.Min(1.5, TaxRate + 0.05);
+        else if (net > 20 && Funds > 5_000_000) TaxRate = Math.Max(0.5, TaxRate - 0.05);
+        TaxRate = Math.Round(TaxRate, 2);
+    }
     public double UtilityBillHome = 55, UtilityBillPerJob = 6;
     /// <summary>Budget multiplier per service category (Education, Health, Emergency, Death care, Utilities).</summary>
     public readonly double[] Budget = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };

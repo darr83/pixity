@@ -22,6 +22,7 @@ static class SaveV6
         var months = c.Council.History.Append(c.Council.Current).ToList();
         w.Write(months.Count);
         foreach (var m in months) { w.Write(m.LeisureIncome); w.Write(m.EventIncome); w.Write(m.EventCosts); w.Write(m.TourismIncome); w.Write(m.CentralCosts); }
+        w.Write(c.Council.AutoBalance);
     }
 
     public static void Read(City c, BinaryReader r)
@@ -47,5 +48,6 @@ static class SaveV6
             double a = r.ReadDouble(), b = r.ReadDouble(), d = r.ReadDouble(), e = r.ReadDouble(), g = r.ReadDouble();
             if (i < months.Count) { months[i].LeisureIncome = a; months[i].EventIncome = b; months[i].EventCosts = d; months[i].TourismIncome = e; months[i].CentralCosts = g; }
         }
+        c.Council.AutoBalance = r.ReadBoolean();
     }
 }

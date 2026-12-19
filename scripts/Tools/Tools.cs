@@ -362,6 +362,7 @@ public sealed class ZoneTool : Tool
     {
         if (Points.Count < 3) return;
         var z = City.CreateZone(Points.ToList(), Type, Style, Tenure);
+        if (z != null) Audio.AudioManager.Play("zone");
         Say(City.LastMessage);
         if (z != null) { Points.Clear(); _plan = null; _planKey = ""; }
     }
@@ -459,9 +460,9 @@ public sealed class BulldozeTool : Tool
     {
         if (button != MouseButton.Left) return;
         int lot = HoverLot();
-        if (lot >= 0) { City.DemolishLot(lot); Say("Lot cleared"); return; }
+        if (lot >= 0) { City.DemolishLot(lot); Audio.AudioManager.Play("demolish"); Say("Lot cleared"); return; }
         int seg = City.Roads.NearestSegment(p, 3, out _);
-        if (seg >= 0) { City.RemoveRoad(seg); Say("Road removed"); }
+        if (seg >= 0) { City.RemoveRoad(seg); Audio.AudioManager.Play("demolish"); Say("Road removed"); }
     }
 
     public override void Draw(Overlay o)
