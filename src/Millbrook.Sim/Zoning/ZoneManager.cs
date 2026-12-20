@@ -92,7 +92,7 @@ public sealed class ZoneManager
         foreach (var id in _net.QueryPoint(centre, r))
         {
             var s = _net.Segments[id];
-            if (s.Type == RoadType.RoundaboutRing) continue;
+            if (RoadType.IsRing(s.Type)) continue;
             bool touches = false;
             foreach (var p in s.Center.P)
                 if (Geo.PointInPolygon(p, poly) || Geo.DistToPolygonEdge(p, poly) < s.RT.HalfWidthWithPavement + 6) { touches = true; break; }
@@ -316,7 +316,7 @@ public sealed class ZoneManager
         foreach (var id in _net.QueryPoint(p, 90))
         {
             var s = _net.Segments[id];
-            if (s.Type == RoadType.RoundaboutRing) continue;
+            if (RoadType.IsRing(s.Type)) continue;
             float d = s.Center.Closest(p, out float sd);
             if (d < bd) { bd = d; best = id; bs = sd; }
         }

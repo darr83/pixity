@@ -41,6 +41,9 @@ public sealed class RoadNode
     public bool ControlLocked;   // set by the player; not recalculated
     public byte GreenSeconds;    // length of each green at traffic lights (0 = the usual 20 s)
     public int RoundaboutId = -1;
+    /// <summary>Traffic lights run this junction: lights at an ordinary junction, or a roundabout the player has signalled
+    /// (on a roundabout's nodes ControlLocked means "signalled", so older saves need no new data).</summary>
+    public bool Signalled => Control == JunctionControl.Lights || (RoundaboutId >= 0 && ControlLocked);
 }
 
 public sealed class RoadSegment
@@ -223,7 +226,7 @@ public sealed partial class RoadNetwork
             }
         }
 
-        if (type != RoadType.RoundaboutRing && hits.Any(h => Segments[h.seg].Type == RoadType.RoundaboutRing))
+        if (!RoadType.IsRing(type) && hits.Any(h => RoadType.IsRing(Segments[h.seg].Type)))
         { error = "Use the roundabout's existing entries"; return made; }
 
         // Resolve endpoints (may split existing segments).
@@ -293,7 +296,7 @@ public sealed partial class RoadNetwork
         if (seg >= 0)
         {
             var s = Segments[seg];
-            if (s.Type == RoadType.RoundaboutRing) return r;
+            if (RoadType.IsRing(s.Type)) return r;
             r.Seg = seg; r.T = s.Center.TAt(sDist); r.Pos = s.Curve.Eval(r.T);
         }
         return r;
@@ -570,7 +573,7 @@ public sealed partial class RoadNetwork
         foreach (var id in n.Segs)
             if (id != s.Id) otherHalf = MathF.Max(otherHalf, Segments[id].HalfWidth);
         if (n.RoundaboutId >= 0)
-            return s.Type == RoadType.RoundaboutRing ? (deg > 2 ? s.RT.HalfWidth + 2.5f : 1.5f) : otherHalf + 3.5f;
+            return RoadType.IsRing(s.Type) ? (deg > 2 ? s.RT.HalfWidth + 2.5f : 1.5f) : otherHalf + 3.5f;
         if (deg == 2)
         {
             var other = Segments[n.Segs[0] == s.Id ? n.Segs[1] : n.Segs[0]];

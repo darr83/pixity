@@ -128,7 +128,7 @@ public sealed class TransitSystem
         int seg = net.NearestSegment(p, 25, out float s);
         if (seg < 0) { error = "Put stops beside a road"; return null; }
         var rs = net.Segments[seg];
-        if (rs.Type == RoadType.RoundaboutRing) { error = "Not on a roundabout"; return null; }
+        if (RoadType.IsRing(rs.Type)) { error = "Not on a roundabout"; return null; }
         if (kind == StopKind.Tram && !rs.Tram) { error = "Tram stops need tram rails — lay track first"; return null; }
         float margin = Math.Min(14, rs.Length * 0.3f);
         s = Math.Clamp(s, margin, rs.Length - margin);

@@ -70,7 +70,7 @@ public sealed partial class RoadNetwork
         foreach (var id in QueryPoint(p, reach + 20))
         {
             var s = Segments[id];
-            if (s.Type == RoadType.RoundaboutRing) continue;
+            if (RoadType.IsRing(s.Type)) continue;
             float d = s.Center.Closest(p, out float along);
             if (d <= reach + s.HalfWidth && d < bd) { bd = d; seg = id; sd = along; }
         }
@@ -232,7 +232,7 @@ public sealed partial class RoadNetwork
     {
         var s = Segments[segId];
         if (!s.Alive) return "That road is gone";
-        if (s.Type == RoadType.RoundaboutRing) return "Roundabouts can't be changed";
+        if (RoadType.IsRing(s.Type)) return "Roundabouts can't be changed";
         if (!spec.RT.Buildable) return "Can't build that road type";
         if (s.Tram && !spec.RT.Trams) return $"Trams run here: a {spec.RT.Name.ToLower()} can't take rails";
         if (s.Spec == spec) return "No change";
@@ -259,7 +259,7 @@ public sealed partial class RoadNetwork
     public bool Reverse(int segId)
     {
         var s = Segments[segId];
-        if (!s.Alive || !s.RT.OneWay || s.Type == RoadType.RoundaboutRing) return false;
+        if (!s.Alive || !s.RT.OneWay || RoadType.IsRing(s.Type)) return false;
         s.Flip = !s.Flip;
         Finish();
         return true;
@@ -319,7 +319,7 @@ public sealed partial class RoadNetwork
         _bikeMetres = 0;
         foreach (var s in Segments)
         {
-            if (!s.Alive || s.Type == RoadType.RoundaboutRing) continue;
+            if (!s.Alive || RoadType.IsRing(s.Type)) continue;
             bool bike = s.Bike != BikeLane.None;
             if (bike) _bikeMetres += s.Length;
             var P = s.Center.P;
