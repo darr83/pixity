@@ -51,6 +51,7 @@ public sealed class Health
             if (home != null && home.Waste > 20) target -= 2;
             if (p.GriefDays > 0) target -= 4;
             if (_c.Utilities.RiverPolluted) target -= 1.5f;
+            target += _c.Sport.HealthBonus(p, day);
             p.Health += (target - p.Health) * 0.015f;
             if (p.GriefDays > 0) p.GriefDays--;
             if (p.CrimeVictimDays > 0) p.CrimeVictimDays--;

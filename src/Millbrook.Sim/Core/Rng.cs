@@ -30,6 +30,8 @@ public sealed class Rng
         return mean + sd * (float)(Math.Sqrt(-2.0 * Math.Log(u1)) * Math.Cos(2 * Math.PI * u2));
     }
 
+    public static uint HashOf(int a) => Hash(a, 77, 13);
+
     /// <summary>Stable hash for per-object seeds (lots, buildings) so details survive save/load.</summary>
     public static uint Hash(int a, int b = 0, int c = 0)
     {

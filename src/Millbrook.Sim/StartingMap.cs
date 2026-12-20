@@ -17,6 +17,8 @@ public static class StartingMap
     /// <summary>Where the camera should look when the game starts.</summary>
     public static Vector2 Focus => new(1285, 1600);
 
+    public const double StartFunds = 12_000_000;
+
     public static City Create(CitySettings settings = null)
     {
         var city = new City(settings ?? new CitySettings());
@@ -31,6 +33,8 @@ public static class StartingMap
         if (!city.BuildRoad(EdgeEnd, Bend, ValleyEnd, RoadType.ARoad))
             throw new InvalidOperationException($"Couldn't lay the road in from outside: {city.LastMessage}");
         city.Settings.FreeBuilding = free;
+        // enough to lay the first streets and build power, water and a school (the tutorial's steps cost about £8.5m)
+        city.Council.Funds = StartFunds;
         city.LastMessage = "";
         city.StartDay();
     }

@@ -90,6 +90,7 @@ public sealed class Life
     /// <summary>Weekly: everyone's happiness from health, work, school, services, safety and loss.</summary>
     void Happiness()
     {
+        int day = _c.Clock.Day;
         var pop = _c.Pop;
         var zm = _c.Zones;
         double tax = _c.Council.TaxRate;
@@ -119,6 +120,7 @@ public sealed class Life
             if (p.Job >= 0 && p.CommuteEst > 1500) h -= (p.CommuteEst - 1500) / 120f;
             h -= (float)(tax - 1) * 15;
             if (p.Activity == Activity.CareHome) h -= 3;
+            h += _c.Weather.Mood + _c.Sport.Mood(p, home, day) + _c.Events.Mood(p, home, day) + _c.Football.MoodFor(p);
             p.Happiness = Math.Clamp(p.Happiness * 0.5f + Math.Clamp(h, 0, 100) * 0.5f, 0, 100);
             sum += p.Happiness; n++;
         }

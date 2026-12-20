@@ -35,6 +35,9 @@ public partial class Main : Node
     public DataOverlay Data;
     Overlay _overlay;
     ShaderMaterial _world3d;
+    public WeatherView WeatherFx => _weather;
+    WeatherView _weather;
+    public MillbrookGame.Audio.AudioManager Audio;
     DirectionalLight3D _sun;
     Godot.Environment _env;
     double _simDebt;
@@ -93,6 +96,8 @@ public partial class Main : Node
         _transport = new TransportView(); _world.AddChild(_transport);
         Data = new DataOverlay(); _world.AddChild(Data);
         _overlay = new Overlay(); _world.AddChild(_overlay);
+        _weather = new WeatherView(); _world.AddChild(_weather);
+        Audio = new MillbrookGame.Audio.AudioManager { Name = "Audio" }; AddChild(Audio);
 
         ToolList.Add(new InspectTool { Game = this });
         ToolList.Add(new RoadTool { Game = this });
@@ -113,6 +118,15 @@ public partial class Main : Node
         NewCity(demo, setupHud: false);
         Hud.Setup(this);
 
+        // --weather=rain|snow|fog|sunny forces the sky (handy with --shot)
+        if (args.FirstOrDefault(a => a.StartsWith("--weather="))?.Split('=')[1] is { } wx && Enum.TryParse<Millbrook.Leisure.Sky>(wx, true, out var sky))
+        {
+            City.Weather.Force = sky; City.Weather.Daily(City.Clock.Day);
+            if (sky == Millbrook.Leisure.Sky.Snow) City.Weather.SnowCover = 1;
+            if (sky == Millbrook.Leisure.Sky.Rain) City.Weather.RainNow = 1;
+            if (sky == Millbrook.Leisure.Sky.Fog) City.Weather.FogNow = 0.9f;
+            _weather.Snap = true;
+        }
         if (args.Any(a => a.StartsWith("--benchmark")))
         {
             var file = args.First(a => a.StartsWith("--benchmark")).Split('=').ElementAtOrDefault(1) ?? "user://benchmark.txt";
@@ -136,6 +150,11 @@ public partial class Main : Node
             int Arg(string name) => int.TryParse(args.FirstOrDefault(a => a.StartsWith(name))?.Split('=')[1], out int v) ? v : -1;
             AddChild(new Testing.Shot { Game = this, File = args.First(a => a.StartsWith("--shot=")).Split('=')[1], Zoom = Arg("--zoom="), Yaw = Arg("--yaw=") });
         }
+        else if (args.Any(a => a.StartsWith("--playtest")))
+        {
+            var dir = args.First(a => a.StartsWith("--playtest")).Split('=').ElementAtOrDefault(1) ?? "user://playtest";
+            AddChild(new Testing.PlayTest { Game = this, OutDir = dir });
+        }
         else if (args.Any(a => a.StartsWith("--autotest")))
         {
             var dir = args.First(a => a.StartsWith("--autotest")).Split('=').ElementAtOrDefault(1) ?? "user://autotest";
@@ -145,18 +164,22 @@ public partial class Main : Node
 
     // ---------------------------------------------------------------- city lifecycle
 
-    public void NewCity(bool demo, bool setupHud = true, bool big = false)
+    public void NewCity(bool demo, bool setupHud = true, bool big = false, bool tutorial = false)
     {
         var settings = new CitySettings();
         var city = new City(settings);
         if (demo)
         {
             settings.FastGrowth = true;
-            DemoTown.Build(city, new DemoTown.Options { City = big });
+            DemoTown.Build(city, new DemoTown.Options { City = big, Leisure = true });
             settings.FastGrowth = false;
             city.StartDay();
         }
-        else StartingMap.Build(city);  // empty valley, one A-road in from the outside world
+        else
+        {
+            StartingMap.Build(city);  // empty valley, one A-road in from the outside world
+            if (tutorial) city.Tutorial.Start(city);
+        }
         AttachCity(city);
         var focus = demo ? new SV2(1250, 1300) : StartingMap.Focus;
         Cam.Target = new Vector3(focus.X, city.Terrain.HeightAt(focus), focus.Y);
@@ -175,6 +198,8 @@ public partial class Main : Node
         _transport.Setup(city, _world3d, _traffic.Mat);
         Data.Setup(city);
         _overlay.Setup(city);
+        _weather.Setup(city, Cam);
+        Audio.City = city; Audio.Cam = Cam;
         foreach (var t in ToolList) t.Cancel();
         _roads.Refresh();
         _buildings.RefreshAll();
@@ -246,6 +271,7 @@ public partial class Main : Node
         _transport.ShowRoutes = CurrentTool is TransportTool || Hud.LinesOpen;
         _transport.Refresh(delta);
         Data.Refresh(delta);
+        _weather.Refresh(delta);
         LastViewMs = sw.Elapsed.TotalMilliseconds;
         DayNight();
 
@@ -278,20 +304,34 @@ public partial class Main : Node
         // it climbs through the day and drops low at dawn and dusk. The sky light turns blue at night.
         float arc = Mathf.Clamp((float)((h - 6) / 14.0), 0, 1);
         _sun.RotationDegrees = new Vector3(-(22 + 30 * Mathf.Sin(arc * Mathf.Pi)), Cam.YawNow + 35 - 30 * (arc - 0.5f), 0);
-        // at night the same light is a dim blue moon
-        _sun.LightEnergy = 1.6f * day + 0.3f * (1 - day);
-        _sun.LightColor = new Color("a4b0c8").Lerp(new Color("fff1dc"), day).Lerp(new Color("ffb070"), dusk * 0.6f);
+        // at night the same light is a dim blue moon; cloud and rain take the edge off the sun, fog greys everything
+        var wv = _weather;
+        float cloud = wv.Overcast, fog = wv.Fog;
+        _sun.LightEnergy = (1.6f * day + 0.3f * (1 - day)) * (1 - 0.55f * cloud) * (1 - 0.3f * fog);
+        _sun.LightColor = new Color("a4b0c8").Lerp(new Color("fff1dc"), day).Lerp(new Color("ffb070"), dusk * 0.6f * (1 - cloud)).Lerp(new Color("dfe3ea"), cloud * 0.6f);
         _sun.ShadowEnabled = true;
-        _env.AmbientLightColor = new Color("4a5266").Lerp(new Color("c6d4e6"), day);
-        _env.AmbientLightEnergy = 0.55f - 0.05f * day;
+        _sun.ShadowOpacity = 1 - 0.6f * cloud;
+        _env.AmbientLightColor = new Color("4a5266").Lerp(new Color("c6d4e6"), day).Lerp(new Color("c4c8cf"), cloud * day * 0.7f);
+        _env.AmbientLightEnergy = (0.55f - 0.05f * day) * (1 + 0.45f * cloud);
+        _env.AdjustmentSaturation = 1.08f - 0.28f * cloud - 0.2f * fog;
+        _env.AdjustmentContrast = 1.04f - 0.06f * cloud;
+        _env.FogEnabled = fog > 0.02f;
+        _env.FogLightColor = new Color("bfc5cc").Lerp(new Color("2a3042"), 1 - day);
+        _env.FogDensity = 0.0006f + 0.004f * fog * fog;
+        _env.FogSkyAffect = 1;
         var tint = new Vector3(0.82f, 0.85f, 0.94f).Lerp(new Vector3(1, 1, 1), day);
         _world3d.SetShaderParameter("tint", tint);
         _world3d.SetShaderParameter("night", 1 - day);
+        _world3d.SetShaderParameter("snow", wv.SnowCover);
+        _world3d.SetShaderParameter("wet", wv.Rain);
+        _world3d.SetShaderParameter("autumn", wv.Autumn);
+        _world3d.SetShaderParameter("winter", wv.Winter);
         _traffic.Mat.SetShaderParameter("tint", tint);
         _traffic.Mat.SetShaderParameter("night", 1 - day);
         _terrain.WaterMat?.SetShaderParameter("tint", tint);
         _roads.PoolMat.SetShaderParameter("night", 1 - day);
-        _env.BackgroundColor = new Color("1c2440").Lerp(new Color("cfe0ee"), day).Lerp(new Color("f0c8a0"), dusk * 0.35f);
+        var sky = new Color("1c2440").Lerp(new Color("cfe0ee").Lerp(new Color("b9c0c9"), cloud), day).Lerp(new Color("f0c8a0"), dusk * 0.35f * (1 - cloud));
+        _env.BackgroundColor = sky.Lerp(_env.FogLightColor, fog);
     }
 
     // ---------------------------------------------------------------- input
@@ -371,6 +411,8 @@ public partial class Main : Node
                 case Key.L: if (Hud.LinesOpen) Hud.CloseLines(); else Hud.OpenLines(-1); break;
                 case Key.Tab when CurrentTool is not ServiceTool: SetTool(ToolList[4]); break;
                 case Key.I: SetTool(ToolList[0]); break;
+                case Key.G: Hud.ToggleLife(-1); break;
+                case Key.N: Audio.Music = !Audio.Music; Hud.Toast(Audio.Music ? "Music on" : "Music off"); break;
                 case Key.F5: SaveGame(); break;
                 case Key.F9: LoadGame(); break;
             }

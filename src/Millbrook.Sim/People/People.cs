@@ -1,3 +1,5 @@
+using Millbrook.Core;
+
 namespace Millbrook.People;
 
 public enum Activity : byte { Home, Work, Shopping, Leisure, Travelling, School, Doctor, Hospital, Away, Funeral, CareHome, Prison, Street }
@@ -64,6 +66,11 @@ public sealed class Person
     public int GoneDay = int.MinValue; // day they died or left the city (slots are reused after a while)
     public float SinceOffence = 999; // days since last offence
 
+    // Phase 6: sport, events and days out
+    public int LastSport = -999;     // day of their last swim, game or run
+    public byte SportVisits;         // sessions this month (regulars join clubs)
+    public int LastOuting = -999;    // day they last went to an event or a match
+
     public bool IsChild => Age < 17;
     public bool Available => Alive && Activity is not (Activity.Hospital or Activity.Away or Activity.CareHome or Activity.Prison);
     /// <summary>Adds a line to their life story (the first line, how they came to Millbrook, is always kept).</summary>
@@ -78,6 +85,10 @@ public sealed class Person
     /// <summary>Personal taste, -1..1: some people put up with buses more happily than others.</summary>
     public float TransitTaste => ((Traits >> 4) - 7.5f) / 7.5f;
 
+    /// <summary>About one in four people love their sport (keen cyclists among them).</summary>
+    public bool Sporty => (Traits & 0x0F) < 4;
+    /// <summary>About one in five follow Millbrook Town.</summary>
+    public bool Fan => (Rng.HashOf(Id) % 100) < 21;
     public bool IsAdult => Age >= 17;
     public bool Employed => Job >= 0 || WorksOutside;
     public bool InPrison => Activity == Activity.Prison || PrisonUntil >= 0;

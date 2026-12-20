@@ -359,6 +359,8 @@ public sealed class Population
                 Schedule(go + 2700 + Rng.Range(0, 3600) + p.CommuteEst, p.Id, EvDepart, hh.Home, Purpose.Home);
                 continue;
             }
+            // a swim, a game or a run (when the town has somewhere to go)
+            if (_city.Sport.Plan(p, hh, day, dayStart, fromTime, weekend, works)) continue;
             // an evening out: the pub, or a takeaway
             if (p.Age >= 18 && p.Age < 75 && Rng.Chance(friSat ? 0.11 : 0.035) && hh.Debt < 2000)
             {

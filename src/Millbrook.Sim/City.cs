@@ -1,6 +1,7 @@
 using System.Numerics;
 using Millbrook.Core;
 using Millbrook.Economy;
+using Millbrook.Leisure;
 using Millbrook.Nav;
 using Millbrook.People;
 using Millbrook.Roads;
@@ -66,6 +67,16 @@ public sealed class City
     public Housing Housing;
     public Welfare Welfare;
     public Justice Justice;
+    // Phase 6: life and polish
+    public Weather Weather;
+    public Visitors Visitors;
+    public Sport Sport;
+    public Football Football;
+    public Events Events;
+    public Tourism Tourism;
+    public Gazette Gazette;
+    public Advisers Advisers;
+    public readonly Tutorial Tutorial = new();
     public TerrainGenerator.Result Map;
     public string LastMessage;
     public readonly List<(double time, string text)> NewsLog = new();
@@ -111,11 +122,21 @@ public sealed class City
         Housing = new Housing(this);
         Welfare = new Welfare(this);
         Justice = new Justice(this);
+        Weather = new Weather(this);
+        Visitors = new Visitors(this);
+        Sport = new Sport(this);
+        Football = new Football(this);
+        Events = new Events(this);
+        Tourism = new Tourism(this);
+        Gazette = new Gazette(this);
+        Advisers = new Advisers(this);
+        Pop.Arrived += (p, t) => { if (t.Purpose == People.Purpose.Leisure) Sport.OnArrived(p, Zones.Buildings[t.To]); };
         Roads.SegmentSplit += Transit.OnSegmentSplit;
         Traffic.TripEnded += (trip, ok) =>
         {
             if (trip >= 0) Travel.OnCarEnded(trip, ok);
             else if (-(long)trip >= TaxiSystem.TripBase) Taxis.OnVehicleLost(-trip - TaxiSystem.TripBase);
+            else if (-(long)trip >= Visitors.TripBase) Visitors.OnVehicleEnded(-trip - Visitors.TripBase);
             else if (-(long)trip >= TransitSystem.TripBase) Transit.OnVehicleLost(-trip - TransitSystem.TripBase);
             else if (-(long)trip >= Freight.TripBase) Freight.OnVehicleEnded(-trip - Freight.TripBase, ok);
             else Services.OnVehicleEnded(-trip, ok);
@@ -123,6 +144,7 @@ public sealed class City
         Traffic.Reached += v =>
         {
             if (-(long)v.TripId >= TaxiSystem.TripBase) Taxis.OnReached(v);
+            else if (-(long)v.TripId >= Visitors.TripBase) { }
             else if (-(long)v.TripId >= TransitSystem.TripBase) Transit.OnReached(v);
         };
         _lastMinute = Clock.Minute; _lastHour = Clock.HourOfDay; _lastDay = Clock.Day;
@@ -354,7 +376,7 @@ public sealed class City
     internal void AfterLoad()
     {
         Services.AfterLoad(); Emergency.AfterLoad(); DeathCare.AfterLoad(); Utilities.AfterLoad();
-        Travel.Clear(); Parking.Clear();
+        Travel.Clear(); Parking.Clear(); Visitors.AfterLoad();
         foreach (var hh in Pop.Households) hh.CarCounted = false;
         foreach (var p in Pop.Persons)
         {
@@ -365,6 +387,9 @@ public sealed class City
         }
         Utilities.Hourly(Clock.HourOfDay);
         Education.Daily(Clock.Day);
+        // rebuild timetables and vehicle allocations now: in fast-forward the transit system never ticks,
+        // so without this nobody could plan a bus or tram ride (and no fares or leases) after loading
+        Transit.Tick(Clock.Seconds);
     }
 
     public void OnPersonLeaves(People.Person p)
@@ -376,8 +401,10 @@ public sealed class City
     /// <summary>Builds a school, hospital, station, power station… next to the road nearest p.</summary>
     public Building PlaceService(ServiceType type, Vector2 p)
     {
-        var b = Services.Place(type, p, out var err);
         var info = ServiceInfo.Get(type);
+        if (info.Unique && Zones.Buildings.Any(x => x.Alive && x.IsService && x.Service == type)) { LastMessage = $"The town already has a {info.Name.ToLower()}"; return null; }
+        var b = Services.Place(type, p, out var err);
+        if (b != null && type == ServiceType.Stadium) Football.OnStadiumBuilt(b);
         LastMessage = b == null ? err : $"{info.Name} built (£{info.Cost:N0}); {info.Jobs} jobs to fill";
         if (b != null && Settings.FastGrowth) Pop.MatchJobs();
         return b;
@@ -591,7 +618,7 @@ public sealed class City
         if (!fast) Traffic.Step(Dt);
         if (Prof.On) { Prof.Time("events", () => { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }); }
         else { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }
-        if (!fast) Transit.Tick(Clock.Seconds);
+        if (!fast) { Transit.Tick(Clock.Seconds); Visitors.Process(Clock.Seconds); }
         Services.Process(Clock.Seconds);
         Freight.Process(Clock.Seconds);
 
@@ -604,6 +631,10 @@ public sealed class City
         {
             _lastHour = hour;
             Prof.Time("Utilities.Hourly", () => Utilities.Hourly(hour));
+            Weather.Hourly(hour);
+            Traffic.WeatherFactor = Weather.TrafficFactor;
+            Football.Hourly(hour);
+            Events.Hourly(hour);
             if (!fast) Taxis.Refresh();
             if (hour == 2) Prof.Time("Labour.Match", () => Labour.Match());
             if (hour == 4) Prof.Time("DailyGrowth", DailyGrowth);
@@ -614,7 +645,10 @@ public sealed class City
         if (day != _lastDay)
         {
             _lastDay = day;
+            Weather.Daily(day);
+            Traffic.WeatherFactor = Weather.TrafficFactor;
             Prof.Time("Pop.NewDay", () => Pop.NewDay(day));
+            Sport.NewDay(day); Visitors.NewDay();
             Transit.NewDay(); Taxis.NewDay(); Travel.NewDay(); Freight.NewDay();
             Parking.OnStreetToday = 0; Parking.BaysToday = 0;
             Parking.RecountBays();
@@ -626,7 +660,15 @@ public sealed class City
             Prof.Time("Justice.Daily", () => Justice.Daily(day));
             Prof.Time("Welfare.Daily", () => Welfare.Daily(day));
             Prof.Time("Utilities.Daily", () => Utilities.Daily(day));
+            Prof.Time("Leisure.Daily", () =>
+            {
+                if (GameClock.Epoch.AddDays(day).DayOfWeek == DayOfWeek.Sunday) Sport.Weekly(day);
+                Football.Daily(day);
+                Events.Daily(day);
+                Tourism.Daily(day);
+            });
             Prof.Time("Pop.PlanDay", () => Pop.PlanDay(day, Clock.Seconds));
+            Prof.Time("Advisers", () => { Advisers.Daily(day); Gazette.Daily(day); });
             Council.FundsByDay.Add((day, Council.Funds));
             if (Council.FundsByDay.Count > 800) Council.FundsByDay.RemoveRange(0, Council.FundsByDay.Count - 800);
             if (day % 30 == 0) Prof.Time("MonthEnd", () => MonthEnd(day));
@@ -640,6 +682,7 @@ public sealed class City
     void MonthEnd(int day)
     {
         Transit.Month();
+        Sport.Monthly(); Football.Monthly(); Tourism.Monthly(day / 30);
         Prof.Time("m.Market", () => Market.Monthly(day));
         Prof.Time("m.Labour", () => Labour.Monthly(day));
         Prof.Time("m.Welfare", () => Welfare.Monthly(day));
@@ -656,6 +699,7 @@ public sealed class City
             PolicyCosts = Policies.LastMonthCost, PolicyIncome = Policies.LastMonthIncome,
         };
         Council.CollectMonth(Zones, Roads.TotalLength(), Pop.Count, Services.MonthlyUpkeep(), Taxis.Licensed, inputs);
+        Council.Balance(Pop.Count);
         Transit.MonthReset();
         Pop.MonthlyMoveOuts();
         UpdateApproval(day);
@@ -705,6 +749,9 @@ public sealed class City
     /// <summary>Plans the rest of today; call once after a town is set up.</summary>
     public void StartDay()
     {
+        if (Weather.Day != Clock.Day) Weather.Daily(Clock.Day);
+        Traffic.WeatherFactor = Weather.TrafficFactor;
+        Sport.NewDay(Clock.Day);
         Market.Sync();
         if (Land.Version == 0) Land.Recalculate();
         if (Clock.HourOfDay >= 6 && Clock.HourOfDay < 18) { Market.Daily(Clock.Day); Freight.Dispatch(); }

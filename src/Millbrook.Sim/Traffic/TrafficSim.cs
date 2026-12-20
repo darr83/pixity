@@ -36,10 +36,11 @@ public sealed class Vehicle
 public static class VehicleKind
 {
     public const byte Car = 0, FireEngine = 1, Police = 2, Ambulance = 3, Hearse = 4, BinLorry = 5,
-                      Bus = 6, DoubleDecker = 7, Tram = 8, BlackCab = 9, Minicab = 10, Van = 11, Lorry = 12;
+                      Bus = 6, DoubleDecker = 7, Tram = 8, BlackCab = 9, Minicab = 10, Van = 11, Lorry = 12, Coach = 13;
+    public const int Count = 14;
     public static float LengthOf(byte k) => k switch
     {
-        FireEngine or BinLorry => 8.5f, Hearse => 5.4f, Ambulance => 6f, Bus or DoubleDecker => 11.5f, Tram => 30f, BlackCab => 4.6f, Van => 6.2f, Lorry => 13.5f, _ => 4.4f,
+        FireEngine or BinLorry => 8.5f, Hearse => 5.4f, Ambulance => 6f, Bus or DoubleDecker => 11.5f, Coach => 12.4f, Tram => 30f, BlackCab => 4.6f, Van => 6.2f, Lorry => 13.5f, _ => 4.4f,
     };
 }
 
@@ -81,6 +82,8 @@ public sealed class TrafficSim
 
     const float IdmA = 1.4f, IdmB = 2.2f, IdmT = 1.2f, IdmS0 = 2.0f;
     public const float StuckLimit = 300f;
+    /// <summary>Set from the weather each hour: drivers slow down in snow, rain and fog.</summary>
+    public float WeatherFactor = 1f;
 
     public void Attach(RoadNetwork net, LaneGraph lg, Router router)
     {
@@ -318,7 +321,7 @@ public sealed class TrafficSim
     void ComputeAccel(Vehicle v, int laneId, int idx)
     {
         var lane = _lg.Lanes[laneId];
-        float v0 = lane.Speed * v.SpeedFactor;
+        float v0 = lane.Speed * v.SpeedFactor * WeatherFactor;
         float gap = float.PositiveInfinity, vl = 0;
         var occ = _occ[laneId];
         float remaining = lane.Length - v.Pos;
