@@ -6,6 +6,30 @@ namespace Millbrook.Roads;
 
 public enum JunctionControl : byte { None, Priority, Lights, Roundabout }
 
+/// <summary>The sign facing traffic that arrives at a junction along one road.</summary>
+public enum ApproachSign : byte
+{
+    Auto,      // bigger roads have priority over smaller ones, as before
+    Priority,  // this road has priority: the others give way to it
+    GiveWay,   // give way to every other road
+    Stop,      // come to a stop, then give way
+}
+
+/// <summary>A pedestrian crossing over the end of a road (at a junction, or part-way along where the road has been cut).</summary>
+public enum Crossing : byte
+{
+    None,
+    Zebra,     // stripes and beacons: drivers stop for anyone crossing
+    Signal,    // push-button lights: walkers wait for the green man, drivers for their green
+}
+
+/// <summary>Which ways a lane may go at the junction ahead (lane control).</summary>
+public static class TurnBits
+{
+    public const byte Left = 1, Straight = 2, Right = 4, All = 7;
+    public static byte Of(Turn t) => t switch { Turn.Left => Left, Turn.Straight => Straight, _ => Right };
+}
+
 public sealed class RoadNode
 {
     public int Id;
@@ -15,6 +39,7 @@ public sealed class RoadNode
     public bool Alive = true;
     public JunctionControl Control;
     public bool ControlLocked;   // set by the player; not recalculated
+    public byte GreenSeconds;    // length of each green at traffic lights (0 = the usual 20 s)
     public int RoundaboutId = -1;
 }
 
@@ -34,6 +59,20 @@ public sealed class RoadSegment
     public BikeLane Bike;       // cycle lanes
     public bool Flip;           // one-way roads: traffic runs B to A
     public float PavementCut;   // metres taken off each pavement to fit a wider road between existing buildings
+    // junction control, per end of the road: [0] at node A, [1] at node B
+    public readonly ApproachSign[] Sign = new ApproachSign[2];
+    public readonly Crossing[] Cross = new Crossing[2];
+    /// <summary>Lane control for traffic arriving at that end: allowed turns (TurnBits) per lane, lane 0 nearest the centre. Null = automatic.</summary>
+    public readonly byte[][] LaneTurns = new byte[2][];
+
+    /// <summary>0 if the node is this road's A end, 1 if it is the B end.</summary>
+    public int EndAt(int node) => node == B ? 1 : 0;
+    public int NodeAt(int end) => end == 0 ? A : B;
+    /// <summary>Lanes carrying traffic towards that end.</summary>
+    public int LanesInto(int end) => RT.OneWay ? ((OneWayDir > 0) == (end == 1) ? RT.LanesFwd : 0) : end == 1 ? RT.LanesFwd : RT.LanesBack;
+    /// <summary>How far from the node the middle of a crossing at that end lies, along the road.</summary>
+    public float CrossingS(int end) { float d = MathF.Max(0.2f, (end == 0 ? TrimA : TrimB) - RoadNetwork.CrossDepth * 0.5f); return end == 0 ? d : Length - d; }
+    public static int CrossKey(int seg, int end) => seg * 2 + end;
 
     public RoadType RT => RoadType.Get(Type);
     public RoadSpec Spec => new(Type, Kerb, Bike);
@@ -99,6 +138,8 @@ public sealed partial class RoadNetwork
     public event Action<int, int, int, float> SegmentSplit;
     public event Action<int> SegmentRemoved;
 
+    /// <summary>Road length taken up by a pedestrian crossing (between the stop line and the junction).</summary>
+    public const float CrossDepth = 3.4f;
     const float SnapNode = 6f;
     const float SpatialCell = 64f;
     readonly Dictionary<long, List<int>> _grid = new();
@@ -300,6 +341,10 @@ public sealed partial class RoadNetwork
         var s1 = NewSegment(s.A, node.Id, c1, s.Spec, s.Flip);
         var s2 = NewSegment(node.Id, s.B, c2, s.Spec, s.Flip);
         s1.Tram = s2.Tram = s.Tram;
+        s1.PavementCut = s2.PavementCut = s.PavementCut;
+        // junction control stays with the end it belongs to
+        s1.Sign[0] = s.Sign[0]; s1.Cross[0] = s.Cross[0]; s1.LaneTurns[0] = s.LaneTurns[0];
+        s2.Sign[1] = s.Sign[1]; s2.Cross[1] = s.Cross[1]; s2.LaneTurns[1] = s.LaneTurns[1];
         SegmentSplit?.Invoke(segId, s1.Id, s2.Id, t);
         return node.Id;
     }
@@ -507,8 +552,8 @@ public sealed partial class RoadNetwork
         foreach (var s in Segments)
         {
             if (!s.Alive) continue;
-            s.TrimA = TrimFor(s, s.A);
-            s.TrimB = TrimFor(s, s.B);
+            s.TrimA = TrimFor(s, s.A) + (s.Cross[0] != Crossing.None ? CrossDepth : 0);
+            s.TrimB = TrimFor(s, s.B) + (s.Cross[1] != Crossing.None ? CrossDepth : 0);
             float maxTrim = s.Length * 0.45f;
             if (s.TrimA + s.TrimB > maxTrim * 2) { float k = maxTrim * 2 / (s.TrimA + s.TrimB); s.TrimA *= k; s.TrimB *= k; }
         }

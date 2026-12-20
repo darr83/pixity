@@ -31,7 +31,7 @@ public sealed class CitySettings
 /// The whole simulation. Tools call the command methods; the game calls Tick() as often as the
 /// chosen speed needs. Nothing in here knows about Godot.
 /// </summary>
-public sealed class City
+public sealed partial class City
 {
     public const float Dt = 0.5f; // seconds of game time per tick
 
@@ -43,6 +43,7 @@ public sealed class City
     public readonly LaneGraph Lanes = new();
     public readonly Router Router = new();
     public readonly TrafficSim Traffic = new();
+    public CrossingControl Crossings;
     public ZoneManager Zones;
     public Population Pop;
     public readonly Council Council = new();
@@ -114,6 +115,9 @@ public sealed class City
         Parking = new Parking(this);
         Travel = new Travel(this);
         Travel.Attach();
+        Crossings = new CrossingControl(this);
+        Travel.Peds.Crossings = Crossings;
+        Traffic.CrossingBusy = Crossings.Busy;
         Policies = new Policies(this);
         Freight = new Freight(this);
         Labour = new Labour(this);
@@ -615,6 +619,7 @@ public sealed class City
     {
         bool fast = Settings.FastForward;
         Clock.Seconds += fast ? FastDt : Dt;
+        Traffic.Now = Clock.Seconds;
         if (!fast) Traffic.Step(Dt);
         if (Prof.On) { Prof.Time("events", () => { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }); }
         else { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }

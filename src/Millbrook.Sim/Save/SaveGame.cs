@@ -15,7 +15,7 @@ namespace Millbrook.Save;
 public static class SaveGame
 {
     const int Magic = 0x4D424B31; // "MBK1"
-    public const int Version = 6;
+    public const int Version = 7;
 
     public static void Save(City city, string path)
     {
@@ -23,11 +23,15 @@ public static class SaveGame
         Save(city, fs);
     }
 
-    public static void Save(City city, Stream stream)
+    public static void Save(City city, Stream stream) => Save(city, stream, Version);
+
+    /// <summary>Writes the file as version 6 would have, leaving out what came later. For testing that old saves still load.</summary>
+    public static void Save(City city, Stream stream, int asVersion)
     {
+        if (asVersion < 6 || asVersion > Version) throw new ArgumentOutOfRangeException(nameof(asVersion));
         using var br = new BrotliStream(stream, CompressionLevel.Fastest, leaveOpen: true);
         using var w = new BinaryWriter(br);
-        w.Write(Magic); w.Write(Version);
+        w.Write(Magic); w.Write(asVersion);
         var s = city.Settings;
         w.Write(s.Seed); w.Write(s.MapCells); w.Write(s.CellSize); w.Write(s.FastGrowth); w.Write(s.FreeBuilding);
         w.Write(city.Clock.Seconds); w.Write(city.Rng.State); w.Write(city.Demand);
@@ -170,7 +174,8 @@ public static class SaveGame
         // ---- version 4: economy and society
         SaveV4.Write(city, w);
         SaveV5.Write(city, w);
-        SaveV6.Write(city, w);
+        if (asVersion >= 6) SaveV6.Write(city, w);
+        if (asVersion >= 7) SaveV7.Write(city, w);
     }
 
     public static City Load(string path)
@@ -369,6 +374,7 @@ public static class SaveGame
         if (ver >= 4) SaveV4.Read(city, r);
         if (ver >= 5) SaveV5.Read(city, r); else SaveV5.Upgrade(city);
         if (ver >= 6) SaveV6.Read(city, r);
+        if (ver >= 7) SaveV7.Read(city, r);
 
         city.RefreshNetwork();
         city.SyncClockMarkers();
