@@ -52,7 +52,7 @@ public sealed class Router
             if (_out[a].Any(e => e.To == b)) continue;
             float turn = l.Turn switch { Turn.Left => 2f, Turn.Straight => 1f, Turn.Right => 5f, _ => 25f };
             var node = net.Nodes[l.Node];
-            if (node.Control == JunctionControl.Lights) turn += 10f;
+            if (node.Signalled) turn += 10f;
             else if (node.Control == JunctionControl.Priority && l.ApproachRank < 2) turn += 3f;
             _out[a].Add(new Edge { To = b, Turn = turn });
             _in[b].Add(new Edge { To = a, Turn = turn });

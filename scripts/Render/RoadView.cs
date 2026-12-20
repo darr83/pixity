@@ -51,7 +51,7 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
             var rt = s.RT;
             float hw = s.HalfWidth, hwp = s.HalfWidthWithPavement;
             Strip(mb, s, -hwp, hwp, 0.10f, rt.Verge ? Verge : Pal.Pave, 0, s.Length);
-            Strip(mb, s, -hw, hw, 0.16f, s.Type == RoadType.RoundaboutRing ? Pal.AsphaltL : s.Type == RoadType.IndustrialRoad ? IndustrialTop : Pal.Asphalt, 0, s.Length);
+            Strip(mb, s, -hw, hw, 0.16f, RoadType.IsRing(s.Type) ? Pal.AsphaltL : s.Type == RoadType.IndustrialRoad ? IndustrialTop : Pal.Asphalt, 0, s.Length);
             if (hwp > hw + 0.3f && !rt.Verge)
             {
                 // kerbstones between the road and the pavement
@@ -73,14 +73,14 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
                 var s = net.Segments[n.Segs[0]];
                 Disc(mb, n.Pos, s.HalfWidth + 1.2f, n.Height + 0.15f, Pal.Asphalt, 10);
             }
-            if (n.Control == JunctionControl.Lights) LightPoles(mb, n);
+            if (n.Signalled) LightPoles(mb, n);
             if (n.Segs.Count >= 2) StopLines(mb, n);
         }
         foreach (var r in net.Roundabouts)
         {
             if (!r.Alive) continue;
             float h = r.Nodes.Count > 0 ? net.Nodes[r.Nodes[0]].Height : _city.Terrain.HeightAt(r.Centre);
-            float inner = r.Radius - RoadType.Get(RoadType.RoundaboutRing).HalfWidth;
+            float inner = r.Radius - net.RingSegments(r.Id).Select(x => x.HalfWidth).DefaultIfEmpty(RoadType.Get(RoadType.RoundaboutRing).HalfWidth).Max();
             Disc(mb, r.Centre, inner, h + 0.2f, Pal.Pave, 24);
             Disc(mb, r.Centre, inner - 1.0f, h + 0.26f, Pal.Lawn, 24);
         }
@@ -190,7 +190,7 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
     /// The lamp heads glow at night.</summary>
     void StreetLights(MeshBuilder mb, RoadSegment s, RoadType rt)
     {
-        if (s.Type == RoadType.RoundaboutRing || !rt.Lit) return;
+        if (RoadType.IsRing(s.Type) || !rt.Lit) return;
         float a = s.TrimA + 6, b = s.Length - s.TrimB - 6;
         int k = 0;
         for (float x = a; x <= b; x += 32f, k++)
@@ -256,7 +256,9 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
     {
         var net = _city.Roads;
         bool junction = n.Segs.Count >= 3 && n.RoundaboutId < 0;
-        bool lights = n.Control == JunctionControl.Lights;
+        bool lights = n.Signalled;
+        bool rb = n.RoundaboutId >= 0;
+        bool rbLanes = rb && n.Segs.Any(x => net.Segments[x].Type == RoadType.RoundaboutRing2);
         float widest = 0; int top = int.MinValue; bool signed = false;
         foreach (var sid in n.Segs)
         {
@@ -268,18 +270,24 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
         foreach (var sid in n.Segs)
         {
             var s = net.Segments[sid];
-            if (s.Type == RoadType.RoundaboutRing) continue;
+            if (RoadType.IsRing(s.Type))
+            {
+                // a signalled roundabout: ring traffic stops before each entry too
+                if (rb && lights && n.Segs.Count >= 3) LineAcross(mb, n, s, true);
+                continue;
+            }
             int e = s.EndAt(n.Id);
             var sign = junction && !lights ? s.Sign[e] : ApproachSign.Auto;
             // a crossing on this arm, or (where a road has been cut for one) on the road straight ahead
             var cross = s.Cross[e];
             if (n.Segs.Count == 2) foreach (var o in n.Segs) if (o != sid && net.Segments[o].Cross[net.Segments[o].EndAt(n.Id)] != Crossing.None) cross = net.Segments[o].Cross[net.Segments[o].EndAt(n.Id)];
             bool givesWay = n.Segs.Count >= 3 && !lights && (junction && signed ? Rank(s, n.Id) < top : s.HalfWidth < widest - 0.01f);
-            if (junction && lights || sign == ApproachSign.Stop || cross == Crossing.Signal) LineAcross(mb, n, s, true);
+            if (rb) givesWay = n.Segs.Count >= 3 && !lights; // roundabouts: every road in gives way to the ring
+            if ((junction || rb) && lights || sign == ApproachSign.Stop || cross == Crossing.Signal) LineAcross(mb, n, s, true);
             else if (givesWay) LineAcross(mb, n, s, false);
             else if (cross == Crossing.Zebra) LineAcross(mb, n, s, false, 1);
             if (sign is ApproachSign.Stop or ApproachSign.GiveWay) SignPost(mb, n, s, sign);
-            if (junction) LaneArrows(mb, n, s);
+            if (junction || (rb && (rbLanes || s.LaneTurns[e] != null))) LaneArrows(mb, n, s);
         }
     }
 
@@ -386,7 +394,7 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
                 foreach (float edge in new[] { -1.35f, 1.35f })
                     for (float u = -hw + 0.3f; u < hw - 0.2f; u += 0.7f)
                         Bar(mb, c + d * edge + l * u, l, 0.14f, 0.09f, h, Pal.Mark);
-                if (node.Control != JunctionControl.Lights)
+                if (!node.Signalled)
                     foreach (float side in new[] { -1f, 1f })
                         Models.Place(mb, "props", "prop_trafficlight", c + l * side * (hw + 0.6f) - d * side * 1.9f, s.HeightAtS(at) + 0.1f, d * side);
             }
@@ -428,7 +436,12 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
         float m = rt.Median * 0.5f;
         if (rt.OneWay)
         {
-            if (s.Type == RoadType.RoundaboutRing) return;
+            if (RoadType.IsRing(s.Type))
+            {
+                // two lanes round: a dashed line between them
+                if (rt.LanesFwd > 1) for (float x = a - 1; x < b + 1; x += 6f) Dash(mb, s, x, Mathf.Min(x + 3f, b + 1), -0.1f, 0.1f, Pal.Mark);
+                return;
+            }
             // lane dividers, and arrows showing the way the traffic flows
             for (int i = 1; i < rt.LanesFwd; i++)
             {
@@ -529,6 +542,7 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
         foreach (var sid in n.Segs)
         {
             var s = _city.Roads.Segments[sid];
+            if (n.RoundaboutId >= 0 && s.LanesInto(s.EndAt(n.Id)) == 0) continue; // a roundabout: heads only where traffic comes in
             var into = _city.Roads.EndDir(s, n.Id, true);
             float trim = s.A == n.Id ? s.TrimA : s.TrimB;
             var at = n.Pos - into * trim + Geo.Left(into) * (s.HalfWidth + 0.6f);

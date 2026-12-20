@@ -385,7 +385,7 @@ public sealed class WalkNetwork
                 {
                     Seg = e.Seg, Path = -1, S0 = e.S0, S1 = e.S1,
                     NodeIn = chain[i - 1] < _roadNodes ? chain[i - 1] : -1, NodeOut = chain[i] < _roadNodes ? chain[i] : -1,
-                    Fixed = s.Type == RoadType.RoundaboutRing ? OuterSide(s) : 0,
+                    Fixed = RoadType.IsRing(s.Type) ? OuterSide(s) : 0,
                 });
             }
         }

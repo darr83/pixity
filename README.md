@@ -97,7 +97,7 @@ Keep the whole folder together: the game project references the simulation libra
 - **Tutorial**: eleven steps from an empty valley to a working small town, each finishing by itself when you've done it.
 - **Sound**: made as the game plays, with no sound files: the hum of traffic under the camera, wind, rain, birdsong on fine mornings, the football crowd, sirens on blue-light runs, a quiet music bed, and clicks and thuds for the tools.
 - **Balancing**: social care, libraries and the town hall cost more per resident as the town grows (£2 a month plus £2 for each thousand people, levelling off at 50,000), so a big city no longer piles up money. New games start with £12m. The **finance officer** (a button on the Council budget page) can keep the books near balance for you by nudging council tax 5% at a time.
-- Saves are version 7; saves from Phases 2 to 6 still load. Older saves have no signs, lane control or crossings, so their junctions work as they always did.
+- Saves are version 7; saves from Phases 2 to 6 still load. Older saves have no signs, lane control or crossings, so their junctions work as they always did. Roundabout lanes, lights and arrows fit in the same version 7 save, so saves made before roundabout control load with plain roundabouts.
 
 ## Road building
 
@@ -119,6 +119,12 @@ Open the **Junctions** tool (`J`) and click any junction where three or more roa
 - **Signs.** Each road into a junction can be left on automatic (bigger roads go first), made the **priority** road, or given a **give way** or **stop** sign (£300). Give way means waiting for a gap of about 3.5 seconds in the traffic that has priority. At a stop sign every car comes to rest at the line first, even on an empty road. The stop line, give-way dashes and the sign on its pole are drawn to match.
 - **Lane control.** For each lane into the junction, switch left, straight on and right on or off. That makes a right-turn-only lane, two lanes turning left, or a banned turn (switch a turn off in every lane and routes stop using it). Arrows are painted in the lanes. Drivers change lane in good time.
 - **Crossings.** A **zebra** (£4,000: stripes and flashing beacons) makes drivers stop for anyone crossing or about to step out. A **push-button crossing** (£15,000) makes walkers wait for the green man, and gives traffic at least 15 seconds between. At traffic lights a push-button crossing becomes a stage of the lights when all traffic is held. Crossings go on any arm of a junction (from the panel), or anywhere along a road with the crossing buttons, which cuts the road in two at that point.
+- **Roundabouts.** Click a roundabout (its ring or island) with the Junctions tool:
+  - **Lanes round the ring**: one lane (as built) or **two lanes** (£240 a metre of ring; the island and the ends of the roads in give way to the wider road, and the ring needs a radius of at least 12 m). With two lanes every lane of a road in joins the ring: the kerbside lane takes the outer lane, the others the inner lane, and both lanes may leave at any exit (spiral markings).
+  - **Lane arrows on each road in**, by exit: left, ahead and right (anything past straight on, including all the way round). Drivers move into the lane for their exit before the give-way line. With no arrows set, the kerbside lane is for left and ahead and the offside lane for ahead and right. Every exit must keep at least one lane, so arrows sort traffic rather than ban turns. On a one-lane ring, painting arrows on a two-lane road in lets both lanes join the ring.
+  - **Traffic lights** (£6,000 an entry): each entry takes turns with the traffic already on the ring just before it, with stop lines on the ring too. The green time (8–60 s) applies at every entry. A push-button crossing on an arm becomes a stage of those lights. **Give way** takes them out; **Reset** clears the lights and the arrows (the ring keeps its lanes and the crossings stay).
+  - **Crossings** on the roads in: a zebra or push-button crossing on any arm, from the panel or with the crossing buttons near the roundabout. Not on the ring itself.
+  - Roundabouts you don't touch work exactly as before.
 - **Walkers** now go round the corners of a junction and cross each road kerb to kerb, instead of cutting through the middle. They pick the side of each street that means the least crossing, and they go a little out of their way to use a zebra or push-button crossing rather than cross a main road without one.
 
 ## Building polish
@@ -172,6 +178,7 @@ The Phase 6 play-through starts a new game with the tutorial and follows every s
 godot --path . -- --playtest=/path/for/screenshots
 godot --path . -- --demo --weather=snow --shot=snow.png --zoom=2      # one screenshot in any weather (sunny, cloudy, showers, rain, fog, snow, heatwave)
 godot --path . -- --junctionshots=/path/for/screenshots              # junction control, crossings in use, the junction tool and zone snapping
+godot --path . -- --roundaboutshots=/path/for/screenshots            # a two-lane signalled roundabout, zebras on a one-lane one, the roundabout panel
 ```
 
 ## Art style (clean look)
@@ -237,7 +244,9 @@ project.godot         Godot project (top folder): Millbrook.csproj, scenes, scri
 - Walkers don't bump into each other. They book each crossing when they set off, so someone whose trip is cancelled part-way can leave a zebra "busy" for a few seconds with nobody on it.
 - Crossings: drivers wait before the junction for a crossing on the road they are turning into, rather than in the middle of it. A driver held more than 45 seconds at a very busy zebra edges through. Cyclists don't use crossings.
 - Crossings: putting one part-way along a road cuts the road there, and the cut stays if the crossing is removed. Removing a road that a crossing or sign was on removes them too.
-- Junctions: roundabouts look after themselves (no signs or lane control), though zebras and push-button crossings can go on the roads into them. Signs are drawn as plain shapes without lettering. There is no yellow box and no part-time or filter-arrow signals; lights give each pair of opposite roads a turn.
+- Roundabouts: there are no signs on the roads in (they always give way to the right), and lane arrows choose exits by direction (left, ahead, right) rather than by exit number. A ring is one lane or two all the way round. On a signalled roundabout each entry runs its own two-stage cycle, not coordinated with the next entry, so ring traffic can meet a red soon after a green. Drivers who can't get into their lane within 20 seconds go from the lane they're in.
+- Roundabouts: arrows are painted only where they apply (two lanes round, or arrows you've set); a road in that is too short shows none.
+- Junctions: signs are drawn as plain shapes without lettering. There is no yellow box and no part-time or filter-arrow signals; lights give each pair of opposite roads a turn.
 - Junctions: lane control is kept only while the road has the same number of lanes; upgrading it to a different type puts the lanes back to automatic.
 - The pedestrian signal shows red or green to traffic only (no separate green man lamp yet).
 - Anyone mid-journey when you save (including bus and tram riders) arrives instantly on load; buses and trams start again from their depots.

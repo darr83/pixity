@@ -116,7 +116,7 @@ public sealed class RoadTool : Tool
     List<int> HoverSegs(SV2 p)
     {
         int seg = City.Roads.NearestSegment(p, Reach, out _);
-        if (seg < 0 || City.Roads.Segments[seg].Type == RoadType.RoundaboutRing) return new List<int>();
+        if (seg < 0 || RoadType.IsRing(City.Roads.Segments[seg].Type)) return new List<int>();
         return Input.IsKeyPressed(Key.Shift) ? City.Roads.StreetOf(seg) : new List<int> { seg };
     }
 

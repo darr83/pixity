@@ -76,6 +76,7 @@ public sealed partial class City
     /// <summary>How long each road's green lasts at a set of lights (8–60 seconds).</summary>
     public bool SetGreenTime(int node, int seconds)
     {
+        if (node >= 0 && node < Roads.Nodes.Count && Roads.Nodes[node].RoundaboutId >= 0) return SetRoundaboutGreen(Roads.Nodes[node].RoundaboutId, seconds);
         if (!IsJunction(node)) return false;
         Roads.Nodes[node].GreenSeconds = (byte)Math.Clamp(seconds, 8, 60);
         JunctionChanged();
@@ -86,7 +87,8 @@ public sealed partial class City
     /// <summary>The sign facing traffic that arrives at the junction along this road.</summary>
     public bool SetSign(int seg, int node, ApproachSign sign)
     {
-        if (!IsJunction(node) || !Roads.Segments[seg].Alive) { LastMessage = "Not at a roundabout"; return false; }
+        if (IsRoundaboutNode(node)) { LastMessage = "Traffic always gives way to the right at a roundabout"; return false; }
+        if (!IsJunction(node) || !Roads.Segments[seg].Alive) { LastMessage = "Not at a junction"; return false; }
         var s = Roads.Segments[seg]; int e = s.EndAt(node);
         if (s.Sign[e] == sign) { LastMessage = "No change"; return false; }
         if (s.LanesInto(e) == 0) { LastMessage = "No traffic arrives along that road"; return false; }
@@ -100,8 +102,10 @@ public sealed partial class City
     /// <summary>Lane control: which ways each lane arriving at the junction may go (TurnBits per lane, lane 0 nearest the centre). Null goes back to automatic.</summary>
     public bool SetLaneTurns(int seg, int node, byte[] turns)
     {
-        if (!IsJunction(node) || !Roads.Segments[seg].Alive) { LastMessage = "Not at a roundabout"; return false; }
+        bool rb = IsRoundaboutNode(node);
+        if ((!rb && !IsJunction(node)) || !Roads.Segments[seg].Alive) { LastMessage = "Not at a junction"; return false; }
         var s = Roads.Segments[seg]; int e = s.EndAt(node);
+        if (rb && RoadType.IsRing(s.Type)) { LastMessage = "Set the arrows on the roads into the roundabout"; return false; }
         if (turns != null)
         {
             int lanes = s.LanesInto(e);
@@ -110,6 +114,8 @@ public sealed partial class City
             byte any = 0;
             foreach (var t in turns) any |= (byte)(t & can);
             if (any == 0) { LastMessage = "At least one lane must lead somewhere"; return false; }
+            // at a roundabout the arrows only sort traffic into lanes: every exit must still be reachable
+            if (rb && (any & can) != can) { LastMessage = $"Every exit needs a lane: nothing marked {MissingTurns((byte)(can & ~any))}"; return false; }
             turns = turns.Select(t => (byte)(t & TurnBits.All)).ToArray();
         }
         s.LaneTurns[e] = turns;
@@ -118,6 +124,8 @@ public sealed partial class City
         return true;
     }
 
+    static string MissingTurns(byte bits) => string.Join(" or ", new[] { (TurnBits.Left, "left"), (TurnBits.Straight, "ahead"), (TurnBits.Right, "right") }.Where(x => (bits & x.Item1) != 0).Select(x => x.Item2));
+
     /// <summary>A crossing over this road where it meets the junction.</summary>
     public bool SetCrossing(int seg, int node, Crossing kind)
     {
@@ -125,7 +133,7 @@ public sealed partial class City
         if (!s.Alive || node < 0 || !Roads.Nodes[node].Alive) return false;
         int e = s.EndAt(node);
         if (s.Cross[e] == kind) { LastMessage = "No change"; return false; }
-        if (s.Type == RoadType.RoundaboutRing) { LastMessage = "Put crossings on the roads into the roundabout"; return false; }
+        if (RoadType.IsRing(s.Type)) { LastMessage = "Put crossings on the roads into the roundabout"; return false; }
         if (kind != Crossing.None && s.Length < 2 * (RoadNetwork.CrossDepth + 4)) { LastMessage = "That stretch of road is too short for a crossing"; return false; }
         if (!PayForRoads(CrossingCost(kind))) return false;
         s.Cross[e] = kind;
@@ -141,7 +149,7 @@ public sealed partial class City
         int seg = Roads.NearestSegment(p, reach, out float along);
         if (seg < 0) { LastMessage = "Click on a road"; return false; }
         var s = Roads.Segments[seg];
-        if (s.Type == RoadType.RoundaboutRing) { LastMessage = "Put crossings on the roads into the roundabout"; return false; }
+        if (RoadType.IsRing(s.Type)) { LastMessage = "Put crossings on the roads into the roundabout"; return false; }
         // near a junction: the crossing goes on that arm of the junction
         float keep = 14f;
         if (along < s.TrimA + keep) return SetCrossing(seg, s.A, kind);

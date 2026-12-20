@@ -110,7 +110,7 @@ public sealed class TrafficSim
         foreach (var l in lg.Lanes)
         {
             _laneRb[l.Id] = -1;
-            if (!l.IsConnector && net.Segments[l.Seg].Type == RoadType.RoundaboutRing)
+            if (!l.IsConnector && RoadType.IsRing(net.Segments[l.Seg].Type))
             {
                 _laneRb[l.Id] = net.Nodes[net.Segments[l.Seg].A].RoundaboutId;
                 if (_laneRb[l.Id] >= 0) _rbCap[_laneRb[l.Id]] += l.Length / 7f;
@@ -420,8 +420,16 @@ public sealed class TrafficSim
                 var v = Vehicles[occ[k]];
                 if (v.RouteIdx >= v.Route.Length - 1) continue;
                 int next = v.Route[v.RouteIdx + 1];
-                if (_lg.ConnectorFrom(laneId, next) >= 0) { v.DesiredLane = -1; continue; }
-                int want = _lg.LaneTowards(sd, next, lane.Index);
+                int want;
+                if (_lg.ConnectorFrom(laneId, next) >= 0)
+                {
+                    // into a roundabout with lane arrows: get in the lane for the exit
+                    byte bit = lane.RbTurns is 0 or TurnBits.All ? (byte)0 : RoundaboutExit(v, lane);
+                    if (bit == 0 || (lane.RbTurns & bit) != 0) { v.DesiredLane = -1; continue; }
+                    want = LaneFor(sd, bit, lane.Index);
+                    if (want < 0) { v.DesiredLane = -1; continue; }
+                }
+                else want = _lg.LaneTowards(sd, next, lane.Index);
                 v.DesiredLane = want;
                 if (want < 0 || v.Granted >= 0) continue;
                 var target = _lg.Lanes[want];
@@ -439,6 +447,37 @@ public sealed class TrafficSim
                 }
             }
         }
+    }
+
+    /// <summary>The lane of segDir marked for that roundabout exit, nearest to preferIndex.</summary>
+    int LaneFor(int segDir, byte bit, int preferIndex)
+    {
+        int best = -1, bd = int.MaxValue;
+        foreach (var l in _lg.LanesOf(segDir))
+            if ((_lg.Lanes[l].RbTurns & bit) != 0)
+            {
+                int d = Math.Abs(_lg.Lanes[l].Index - preferIndex);
+                if (d < bd) { bd = d; best = l; }
+            }
+        return best;
+    }
+
+    /// <summary>Which way (TurnBits) a car about to enter a roundabout from this lane will leave it; 0 if it is not leaving it.</summary>
+    public byte RoundaboutExit(Vehicle v, Lane lane)
+    {
+        if (lane.IsConnector) return 0;
+        var inSeg = _net.Segments[lane.Seg];
+        int entry = lane.Dir > 0 ? inSeg.B : inSeg.A;
+        for (int i = v.RouteIdx + 1; i < v.Route.Length; i++)
+        {
+            int sd = v.Route[i];
+            var s = _net.Segments[LaneGraph.SegOf(sd)];
+            if (RoadType.IsRing(s.Type)) continue;
+            if (i == v.RouteIdx + 1) return 0;
+            int exit = LaneGraph.DirOf(sd) > 0 ? s.A : s.B;
+            return LaneGraph.RoundaboutTurn(_net, inSeg, entry, s, exit);
+        }
+        return 0;
     }
 
     bool GapOk(int laneId, float pos, Vehicle v, float k)
@@ -485,6 +524,12 @@ public sealed class TrafficSim
             if (c < 0)
             {
                 if (_lg.LaneTowards(LaneGraph.SegDir(lane.Seg, lane.Dir), next, lane.Index) < 0) { Remove(v, false); continue; }
+                if (v.Speed < 0.5f) v.Wait += dt;
+                continue;
+            }
+            // waiting to get into the right lane for a roundabout exit (after a long wait, go from this lane anyway)
+            if (v.DesiredLane >= 0 && v.DesiredLane != laneId && v.Wait < 20f)
+            {
                 if (v.Speed < 0.5f) v.Wait += dt;
                 continue;
             }
@@ -544,7 +589,7 @@ public sealed class TrafficSim
         // crossing paths already reserved
         foreach (var cc in c.Conflicts) if (_res[cc].Count > 0) { v.Deny = 2; return false; }
         // lights
-        if (!v.Blue && node.Control == JunctionControl.Lights && !IsGreen(node, c.FromSegDir)) { v.Deny = 3; return false; }
+        if (!v.Blue && node.Signalled && !IsGreen(node, c.FromSegDir)) { v.Deny = 3; return false; }
         // someone on a pedestrian crossing on the way in or out (after a long wait, edge through)
         if (!v.Blue && (c.CrossIn >= 0 || c.CrossOut >= 0) && CrossingBusy != null && v.Wait < 45f &&
             ((c.CrossIn >= 0 && CrossingBusy(c.CrossIn, Now)) || (c.CrossOut >= 0 && CrossingBusy(c.CrossOut, Now))))
@@ -565,7 +610,7 @@ public sealed class TrafficSim
                 bool theyWin = oc.ApproachRank > c.ApproachRank ||
                                (oc.ApproachRank == c.ApproachRank && c.Turn == Turn.Right && oc.Turn != Turn.Right);
                 if (!theyWin) continue;
-                if (node.Control == JunctionControl.Lights && !IsGreen(node, oc.FromSegDir)) continue;
+                if (node.Signalled && !IsGreen(node, oc.FromSegDir)) continue;
                 // is a car on that approach about to use that connector?
                 var fromOcc = _occ[oc.From];
                 if (fromOcc.Count == 0) continue;
@@ -609,7 +654,7 @@ public sealed class TrafficSim
     public float PedWait(int nodeId, double t)
     {
         var node = _net.Nodes[nodeId];
-        if (node.Control != JunctionControl.Lights) return -1;
+        if (!node.Signalled) return -1;
         if (!_phases.TryGetValue(node.Id, out var phases)) _phases[node.Id] = phases = BuildPhases(node);
         if (phases.Count < 2 || phases[^1].Count > 0) return -1;
         float step = (node.GreenSeconds > 0 ? node.GreenSeconds : DefaultGreen) + ClearTime;
@@ -649,7 +694,7 @@ public sealed class TrafficSim
         return phases;
     }
 
-    public bool IsGreenPublic(int nodeId, int segDir) => _net.Nodes[nodeId].Control != JunctionControl.Lights || IsGreen(_net.Nodes[nodeId], segDir);
+    public bool IsGreenPublic(int nodeId, int segDir) => !_net.Nodes[nodeId].Signalled || IsGreen(_net.Nodes[nodeId], segDir);
 
     // ---------------------------------------------------------------- congestion feedback
 

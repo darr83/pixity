@@ -48,7 +48,10 @@ public sealed class RoadType
     public float HalfWidthWithPavement => HalfWidth + Pavement;
 
     public const int Close = 0, Street = 1, HighStreet = 2, ARoad = 3, DualCarriageway = 4, RoundaboutRing = 5,
-        CountryLane = 6, OneWayStreet = 7, Avenue = 8, IndustrialRoad = 9;
+        CountryLane = 6, OneWayStreet = 7, Avenue = 8, IndustrialRoad = 9, RoundaboutRing2 = 10;
+
+    /// <summary>True for the ring of a roundabout (one lane or two).</summary>
+    public static bool IsRing(int type) => type is RoundaboutRing or RoundaboutRing2;
 
     public static readonly RoadType[] All =
     {
@@ -72,6 +75,8 @@ public sealed class RoadType
                 Blurb = "Two lanes each way, tree-lined central reservation" },
         new() { Id = 9, Name = "Industrial road",  LanesFwd = 1, LanesBack = 1, LaneWidth = 4.0f,  SpeedMph = 30, Pavement = 1.5f, Priority = 1, CostPerMetre = 380, CentreLine = true,
                 DefaultKerb = Kerbside.DoubleYellow, Blurb = "Wide lanes for lorries" },
+        new() { Id = 10, Name = "Roundabout (two lanes)", LanesFwd = 2, LanesBack = 0, LaneWidth = 4.0f, SpeedMph = 20, Pavement = 1.5f, Priority = 9, CostPerMetre = 760, OneWay = true, CentreLine = false,
+                Buildable = false },
     };
 
     /// <summary>The road types the road tool offers, in menu order (keys 1–9).</summary>

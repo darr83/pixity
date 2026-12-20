@@ -216,10 +216,11 @@ public partial class TrafficView : Node3D
         int i = 0;
         foreach (var n in net.Nodes)
         {
-            if (!n.Alive || n.Control != JunctionControl.Lights) continue;
+            if (!n.Alive || !n.Signalled) continue;
             foreach (var sid in n.Segs)
             {
                 var s = net.Segments[sid];
+                if (n.RoundaboutId >= 0 && s.LanesInto(s.EndAt(n.Id)) == 0) continue;
                 int inDir = s.B == n.Id ? 1 : -1;
                 int sd = LaneGraph.SegDir(sid, inDir);
                 var into = net.EndDir(s, n.Id, true);
@@ -244,7 +245,7 @@ public partial class TrafficView : Node3D
                 float at = s.CrossingS(e);
                 var c = s.Center.PointAt(at); var d = s.Center.DirAt(at); var l = Millbrook.Core.Geo.Left(d);
                 float h = s.HeightAtS(at);
-                if (kind == Crossing.Signal && net.Nodes[s.NodeAt(e)].Control == JunctionControl.Lights) continue; // the junction's own lights
+                if (kind == Crossing.Signal && net.Nodes[s.NodeAt(e)].Signalled) continue; // the junction's own lights
                 bool held = kind == Crossing.Signal && _city.Crossings.Busy(RoadSegment.CrossKey(s.Id, e), now);
                 foreach (float side in new[] { -1f, 1f })
                 {

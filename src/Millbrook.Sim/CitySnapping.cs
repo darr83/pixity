@@ -161,7 +161,7 @@ public sealed partial class City
         foreach (var id in Roads.QueryPoint(p, reach + 20))
         {
             var s = Roads.Segments[id];
-            if (s.Type is RoadType.DualCarriageway or RoadType.RoundaboutRing) continue;
+            if (s.Type is RoadType.DualCarriageway or RoadType.RoundaboutRing or RoadType.RoundaboutRing2) continue;
             float d = s.Center.Closest(p, out float sd);
             if (d <= reach + s.HalfWidthWithPavement && d < rd) { rd = d; seg = id; along = sd; }
         }
