@@ -321,7 +321,7 @@ public static class RailTests
         Run(c, 5 * 3600);
         Assert.Equal(550, rail.InToday, "everyone booked came in by train");
         Assert.True(rail.OutToday >= 120 + 250, $"commuters and most day trippers left again by train ({rail.OutToday})");
-        Assert.True(c.Council.Current.Fares - fares0 > 800 * line.Fare, "they paid fares");
+        Assert.True(c.Council.Current.Fares - fares0 > 800 * line.Fare * Railway.OutsideFareFactor, "they paid long-distance fares");
         Assert.True(c.Rail.Sim.Trains.Any(t => t.Alive), "trains are out");
         Assert.Equal(0L, c.Rail.Sim.BlockClashes, "no block clashes");
         Assert.True(line.Punctuality > 0.8f, $"on time ({line.Punctuality:P0})");
@@ -363,5 +363,95 @@ public static class RailTests
         var loaded = SaveGame.Load(ms);
         Assert.Equal(0, loaded.Rail.Net.Tracks.Count, "no railway in an old save");
         Assert.True(loaded.BuildTrack(new(60, 300), null, new(440, 300)), "and one can be built");
+    }
+}
+
+public static class Phase7Tests
+{
+    /// <summary>
+    /// Phase 7 gate: the 50,000 city with a main line across the map, a branch, stations, a depot
+    /// and level crossings. Three working days driven in full (with a save and load on the way), then a
+    /// year in fast-forward. Trains keep to their blocks and timetable, residents and outsiders ride
+    /// them, traffic copes with the level crossings, and the council's books survive.
+    /// </summary>
+    [Test(Slow = true)]
+    public static void Phase7_TheRailwayCarriesTheCity()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var c = new City(new CitySettings { FastGrowth = true });
+        DemoTown.Build(c, new DemoTown.Options { Leisure = true, City = true });
+        var r = DemoRail.Build(c);
+        Assert.True(r.Problem == null, $"the railway was built: {r.Problem}");
+        c.Settings.FastGrowth = false;
+        c.StartDay();
+        var net = c.Rail.Net;
+        Console.WriteLine($"      {c.Pop.Count:N0} people; main line {r.MainMetres:N0} m, branch {r.BranchMetres:N0} m, {r.MainStations.Count + r.BranchStations.Count} stations, {r.Crossings} level crossings, {net.Nodes.Count(n => n.Alive && n.Portal)} links to the main line");
+        Assert.True(r.MainStations.Count >= 3 && r.BranchStations.Count >= 1 && r.Crossings >= 2, "stations on the main line and the branch, and level crossings");
+        Assert.True(net.Nodes.Count(n => n.Alive && n.Tracks.Count == 3) >= 1, "a junction");
+        Assert.True(r.MainLine != null && r.MainLine.Ok, $"main line service: {r.MainLine?.Problem}");
+        Assert.True(r.Local != null && r.Local.Ok, $"branch service: {r.Local?.Problem}");
+        Assert.True(c.Rail.MainLineOk, "the city is on the main line");
+        int mainId = r.MainLine.Id, localId = r.Local.Id;
+
+        float worstWait = 0; int maxOut = 0, nightTrains = -1;
+        var trainTrips = new List<int>(); var inByDay = new List<int>(); var outByDay = new List<int>();
+        int crossingStops0 = 0;
+        for (int day = 0; day < 4; day++)
+        {
+            double end = c.Clock.Seconds + 86400;
+            int k = 0;
+            while (c.Clock.Seconds < end)
+            {
+                c.Tick();
+                if (++k % 20 != 0) continue;
+                var sim = c.Rail.Sim;
+                var bad = sim.Verify();
+                Assert.True(bad == null, $"{bad} at {c.Clock.Date:ddd HH:mm:ss}");
+                foreach (var t in sim.Trains) if (t.Alive) worstWait = MathF.Max(worstWait, t.Waited);
+                maxOut = Math.Max(maxOut, sim.OnMap);
+                if (c.Clock.HourOfDay == 3 && c.Clock.Minute % 60 == 0) nightTrains = sim.Trains.Count(t => t.Alive);
+                if (c.Clock.HourOfDay == 23 && c.Clock.Minute % 60 == 50 && trainTrips.Count == day)
+                {
+                    trainTrips.Add(c.Pop.Today.TrainTrips); inByDay.Add(c.Rail.InToday); outByDay.Add(c.Rail.OutToday);
+                }
+            }
+            var main = c.Transit.Lines[mainId]; var local = c.Transit.Lines[localId];
+            Console.WriteLine($"      day {day + 1}: residents' train trips {trainTrips[^1]:N0}, from outside in {inByDay[^1]:N0} out {outByDay[^1]:N0}; main line {main.BoardingsYesterday:N0} boardings, {main.Punctuality:P0} on time; branch {local.BoardingsYesterday:N0}, {local.Punctuality:P0}; " +
+                              $"level-crossing stops {c.Traffic.LevelCrossingStops - crossingStops0:N0}; signal stops {c.Rail.Sim.SignalStops}; bus trips {c.Pop.History[^1].BusTrips:N0}; avg late {main.LateSum / Math.Max(1, main.LateCount):F0}s {local.LateSum / Math.Max(1, local.LateCount):F0}s; {sw.Elapsed.TotalSeconds:F0}s");
+            crossingStops0 = c.Traffic.LevelCrossingStops;
+            if (day == 0)
+            {
+                // save and load at midnight: the railway and its services carry on
+                var ms = new MemoryStream(); SaveGame.Save(c, ms); ms.Position = 0;
+                c = SaveGame.Load(ms);
+            }
+        }
+        var m2 = c.Transit.Lines[mainId]; var l2 = c.Transit.Lines[localId];
+        Assert.Equal(0L, c.Rail.Sim.BlockClashes, "no two trains ever shared a block");
+        Assert.True(maxOut >= 4, $"trains from both lines were out together ({maxOut})");
+        Assert.Equal(0, nightTrains, "trains are back in the depot overnight");
+        Assert.True(worstWait < 15 * 60, $"no train was stuck at a signal (longest wait {worstWait / 60:F1} min)");
+        Assert.True(m2.Punctuality > 0.85f && l2.Punctuality > 0.85f, $"trains run to time (main line {m2.Punctuality:P0}, branch {l2.Punctuality:P0})");
+        Assert.True(trainTrips.Skip(1).All(n => n >= 25) && trainTrips.Skip(1).Average() >= 100, $"residents use the trains every day ({string.Join(", ", trainTrips)})");
+        Assert.True(inByDay.Skip(1).All(n => n >= 50) && outByDay.Skip(1).All(n => n >= 50), $"visitors come and go by train ({string.Join(", ", inByDay)} in; {string.Join(", ", outByDay)} out)");
+        var hist = c.Pop.History.Where(h => h.WorkExpected > 1000).ToList();
+        double work = hist.Sum(h => h.WorkArrived) / (double)Math.Max(1, hist.Sum(h => h.WorkExpected));
+        Console.WriteLine($"      work attendance {work:P1}; traffic arrived {c.Traffic.Arrived:N0}, failed {c.Traffic.Failed:N0}; fares this month £{m2.FaresMonth + l2.FaresMonth:N0}, train costs £{m2.CostMonth + l2.CostMonth:N0}");
+        Assert.True(work > 0.95, "95% of workers still reach work with level crossings in town");
+        Assert.True(c.Traffic.Failed < c.Traffic.Arrived * 0.02 && c.Traffic.LevelCrossingStops > 100, "traffic waits at the level crossings and still gets through");
+
+        // a year in fast-forward: trains aren't driven, but fares, running costs and upkeep are still counted
+        c.Settings.FastForward = true;
+        double funds0 = c.Council.Funds; long in0 = c.Rail.InTotal;
+        double low = funds0;
+        for (int d = 0; d < 365; d++)
+        {
+            double end = c.Clock.Seconds + 86400;
+            while (c.Clock.Seconds < end) c.Tick();
+            low = Math.Min(low, c.Council.Funds);
+        }
+        Console.WriteLine($"      after a year: funds £{funds0 / 1e6:F1}m → £{c.Council.Funds / 1e6:F1}m (lowest £{low / 1e6:F1}m), {c.Rail.InTotal - in0:N0} arrivals by train, railway upkeep £{c.Rail.UpkeepMonth:N0} a month, {sw.Elapsed.TotalSeconds:F0}s real");
+        Assert.True(c.Rail.InTotal - in0 > 20_000, "people keep arriving by train");
+        Assert.True(low > 0, "the council stays solvent with a railway to run");
     }
 }

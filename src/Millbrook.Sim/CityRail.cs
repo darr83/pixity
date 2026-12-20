@@ -50,6 +50,20 @@ public sealed partial class City
         return true;
     }
 
+    /// <summary>Lays track along an exact curve (generated layouts use this; the player's tool uses BuildTrack).</summary>
+    public RailTrack BuildTrackCurve(CubicBezier curve)
+    {
+        var problem = Rail.Net.CheckTrack(curve);
+        if (problem != null) { LastMessage = problem; return null; }
+        float cost = TrackCost(curve);
+        if (!Settings.FreeBuilding && !Council.CanAfford(cost)) { LastMessage = $"Not enough money (£{cost:N0})"; return null; }
+        var t = Rail.Net.AddTrack(curve);
+        if (t == null) { LastMessage = "Can't lay track there"; return null; }
+        if (!Settings.FreeBuilding) Council.SpendOnRoads(cost);
+        RailChanged();
+        return t;
+    }
+
     void RailChanged()
     {
         if (Rail.Net.SyncCrossings()) { RefreshNetwork(); foreach (var lotId in Zones.LotsInConflict()) DemolishLot(lotId); }

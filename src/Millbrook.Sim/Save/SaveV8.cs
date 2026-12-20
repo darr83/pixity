@@ -36,7 +36,7 @@ static class SaveV8
         foreach (var s in tr.Stops) { w.Write(s.Station); w.Write(s.Portal); }
         w.Write(tr.Lines.Count);
         foreach (var l in tr.Lines) w.Write((byte)l.Cars);
-        w.Write(c.Rail.InTotal); w.Write(c.Rail.OutTotal); w.Write(c.Rail.Rng.State);
+        c.Rail.Write(w);
     }
 
     public static void Read(City c, BinaryReader r)
@@ -65,7 +65,7 @@ static class SaveV8
         for (int i = 0; i < n; i++) { int st = r.ReadInt32(), portal = r.ReadInt32(); if (i < tr.Stops.Count) { tr.Stops[i].Station = st; tr.Stops[i].Portal = portal; } }
         n = r.ReadInt32();
         for (int i = 0; i < n; i++) { int cars = r.ReadByte(); if (i < tr.Lines.Count) tr.Lines[i].Cars = Math.Clamp(cars, 3, 8); }
-        c.Rail.InTotal = r.ReadInt64(); c.Rail.OutTotal = r.ReadInt64(); c.Rail.Rng.State = r.ReadUInt64();
+        c.Rail.Read(r);
         if (net.Tracks.Count > 0) net.SyncCrossings();
     }
 }

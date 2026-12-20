@@ -59,7 +59,7 @@ public sealed class Line
     // statistics
     public int BoardingsToday, BoardingsYesterday, RunsToday;
     public double FaresToday, FaresMonth, CostMonth;
-    public double LateSum; public int LateCount, OnTime;
+    public double LateSum; public int LateCount, OnTime, Early;
     public double LoadSum; public int LoadSamples;
     public int Capacity => Mode == TransitMode.Train ? Cars * TransitSystem.SeatsPerCar : Mode == TransitMode.Tram ? 200 : DoubleDeckers ? 80 : 45;
     public float Punctuality => LateCount == 0 ? 1 : OnTime / (float)LateCount;
@@ -85,6 +85,7 @@ public sealed class TransitVehicle
     public Rail.Train Train;       // trains run on the railway, not in traffic
     public readonly List<Rail.Party> In = new();   // people from outside the town on board
     public int Out;                // people on board who are leaving the town
+    public bool Via;               // on its way from the depot by way of another station (to change ends)
     public int Extra => Out + In.Sum(g => g.Count);
 }
 
@@ -172,7 +173,7 @@ public sealed partial class TransitSystem
         l.Stops.AddRange(stops);
         l.Name = mode == TransitMode.Tram ? $"T{Lines.Count(x => x.Alive && x.Mode == TransitMode.Tram) + 1}" : $"{Lines.Count(x => x.Alive && x.Mode == TransitMode.Bus) + 1}";
         if (mode == TransitMode.Tram) { l.Headway = new float[] { 8, 12, 15, 20 }; l.Fare = 2.5f; l.Vehicles = 3; }
-        if (mode == TransitMode.Train) { l.Name = $"R{Lines.Count(x => x.Alive && x.Mode == TransitMode.Train) + 1}"; l.Headway = new float[] { 20, 30, 30, 60 }; l.Fare = 4.5f; l.Vehicles = 2; }
+        if (mode == TransitMode.Train) { l.Name = $"R{Lines.Count(x => x.Alive && x.Mode == TransitMode.Train) + 1}"; l.Headway = new float[] { 15, 20, 30, 30 }; l.Fare = 3.0f; l.Vehicles = 2; }
         Lines.Add(l);
         MarkDirty(l);
         return l;
@@ -695,7 +696,7 @@ public sealed partial class TransitSystem
         BoardingsToday = 0; GaveUpToday = 0;
     }
 
-    public void MonthReset() { foreach (var l in Lines) { l.FaresMonth = 0; l.CostMonth = 0; l.LateSum = 0; l.LateCount = 0; l.OnTime = 0; l.LoadSum = 0; l.LoadSamples = 0; } }
+    public void MonthReset() { foreach (var l in Lines) { l.FaresMonth = 0; l.CostMonth = 0; l.LateSum = 0; l.LateCount = 0; l.OnTime = 0; l.Early = 0; l.LoadSum = 0; l.LoadSamples = 0; } }
 
     /// <summary>A transit vehicle left the road unexpectedly (stuck or the road changed): put it back at its next stop.</summary>
     public void OnVehicleLost(int vid)

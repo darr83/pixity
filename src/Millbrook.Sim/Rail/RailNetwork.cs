@@ -87,6 +87,7 @@ public sealed class RailNetwork
     public const float HalfWidth = 4.3f;        // two lines and their ballast
     public const float LineOffset = 1.75f;      // each running line from the middle
     public const float PlatformLength = 170f;   // an eight-car train
+    public const float StationBuilding = 44f;   // length of the station building and forecourt along the platform
     public const float EndMargin = 95f;         // stations and depots keep this far from the ends of their track
     public const float BlockLength = 320f;
     public const float MaxGrade = 0.025f;
@@ -439,7 +440,7 @@ public sealed class RailNetwork
         Version++; Topology++;
     }
 
-    bool SpotClear(RailTrack t, float s, int side, float depth, out string error)
+    bool SpotClear(RailTrack t, float s, int side, float depth, float building, out string error)
     {
         error = null;
         if (t.Length < EndMargin * 2 + 10) { error = "That stretch of track is too short (it needs about 200 m)"; return false; }
@@ -450,7 +451,9 @@ public sealed class RailNetwork
         {
             var c = t.Center.PointAt(q); var left = Geo.Left(t.Center.DirAt(q));
             if (_c.Terrain.IsWater(c)) { error = "Not on a bridge"; return false; }
-            for (float off = -HalfWidth - 5; off <= depth; off += 5)
+            // platforms the whole length on both sides; the building (or the sidings) only in the middle on its own side
+            float reach = MathF.Abs(q - s) <= building / 2 ? depth : HalfWidth + 5;
+            for (float off = -HalfWidth - 5; off <= reach; off += 5)
             {
                 var p = c + left * off * side;
                 if (off > HalfWidth + 6 && _c.Roads.NearRoad(p, 0.5f)) { error = "A road is in the way"; return false; }
@@ -470,11 +473,12 @@ public sealed class RailNetwork
         var t = Tracks[tr];
         s = Math.Clamp(s, EndMargin, Math.Max(EndMargin, t.Length - EndMargin));
         int side = Geo.Cross(t.Center.DirAt(s), p - t.Center.PointAt(s)) < 0 ? 1 : -1;
-        if (!SpotClear(t, s, side, HalfWidth + 16, out error)) return null;
+        if (!SpotClear(t, s, side, HalfWidth + 18, StationBuilding + 8, out error)) return null;
         var st = new Station { Id = Stations.Count, Track = tr, S = s, Side = side };
         Place(st);
         Stations.Add(st);
-        _c.Terrain.FlattenAlong(t.Center.Slice(s - PlatformLength / 2, s + PlatformLength / 2), q => t.HeightAtS(s - PlatformLength / 2 + q), HalfWidth + 16, 6f);
+        _c.Terrain.FlattenAlong(t.Center.Slice(s - PlatformLength / 2, s + PlatformLength / 2), q => t.HeightAtS(s - PlatformLength / 2 + q), HalfWidth + 6, 6f);
+        _c.Terrain.FlattenAlong(t.Center.Slice(s - StationBuilding / 2, s + StationBuilding / 2), q => t.HeightAtS(s - StationBuilding / 2 + q), HalfWidth + 18, 5f);
         Version++;
         return st;
     }
@@ -494,7 +498,7 @@ public sealed class RailNetwork
         var t = Tracks[tr];
         s = Math.Clamp(s, EndMargin, Math.Max(EndMargin, t.Length - EndMargin));
         int side = Geo.Cross(t.Center.DirAt(s), p - t.Center.PointAt(s)) < 0 ? 1 : -1;
-        if (!SpotClear(t, s, side, HalfWidth + 30, out error)) return null;
+        if (!SpotClear(t, s, side, HalfWidth + 30, PlatformLength, out error)) return null;
         var d = new RailDepot { Id = Depots.Count, Track = tr, S = s, Side = side, Pos = t.Center.PointAt(s) };
         Depots.Add(d);
         _c.Terrain.FlattenAlong(t.Center.Slice(s - PlatformLength / 2, s + PlatformLength / 2), q => t.HeightAtS(s - PlatformLength / 2 + q), HalfWidth + 30, 6f);
@@ -519,7 +523,7 @@ public sealed class RailNetwork
             if (d > HalfWidth + 34 + extra) continue;
             int side = Geo.Cross(t.Center.DirAt(s), p - t.Center.PointAt(s)) < 0 ? 1 : -1;
             foreach (var st in Stations)
-                if (st.Alive && st.Track == t.Id && MathF.Abs(st.S - s) < PlatformLength / 2 + 4 && d < (side == st.Side ? HalfWidth + 18 : HalfWidth + 6) + extra) return true;
+                if (st.Alive && st.Track == t.Id && MathF.Abs(st.S - s) < PlatformLength / 2 + 4 && d < (side == st.Side && MathF.Abs(st.S - s) < StationBuilding / 2 + 4 ? HalfWidth + 18 : HalfWidth + 6) + extra) return true;
             foreach (var dp in Depots)
                 if (dp.Alive && dp.Track == t.Id && MathF.Abs(dp.S - s) < PlatformLength / 2 + 4 && d < (side == dp.Side ? HalfWidth + 32 : HalfWidth + 2) + extra) return true;
         }

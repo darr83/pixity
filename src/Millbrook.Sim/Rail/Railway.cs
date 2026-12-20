@@ -19,9 +19,11 @@ public sealed class Railway
     public readonly Rng Rng;
 
     public const float TrackCostPerMetre = 3_200, BridgeExtraPerMetre = 9_000, StationCost = 2_500_000, DepotCost = 6_000_000;
-    public const float TrackUpkeepPerMetre = 1.2f, StationUpkeep = 18_000, DepotUpkeep = 45_000;
-    public const float LeasePerCar = 5_000, RunPerCarMinute = 0.35f;
-    public const float TouristShare = 0.35f, CommuterShare = 0.3f, OutCommuterShare = 0.2f, TourismBoost = 1.25f;
+    public const float TrackUpkeepPerMetre = 1.2f, StationUpkeep = 12_000, DepotUpkeep = 30_000;
+    public const float LeasePerCar = 4_000, RunPerCarMinute = 0.3f;
+    /// <summary>People from outside pay a long-distance fare: this many times the line's local fare.</summary>
+    public const float OutsideFareFactor = 2.5f;
+    public const float TouristShare = 0.45f, CommuterShare = 0.4f, OutCommuterShare = 0.3f, TourismBoost = 1.25f;
 
     // people due to travel
     readonly List<(double time, Party party)> _inbound = new();
@@ -125,7 +127,7 @@ public sealed class Railway
             // no trains are driven in fast-forward: count the journeys and take the fares
             int trips = (tourists + commuters + outCommuters) * 2;
             InToday = tourists + commuters + outCommuters; OutToday = InToday; InTotal += InToday; OutTotal += OutToday;
-            double fare = MainLines.Average(l => (double)l.Fare);
+            double fare = MainLines.Average(l => (double)l.Fare) * OutsideFareFactor;
             _c.Council.TakeFare(trips * fare);
             foreach (var l in _c.Transit.Lines)
                 if (l.Alive && l.Ok && l.Mode == TransitMode.Train) _c.Council.PayFleet(l.Allocated * l.Cars * RunPerCarMinute * 60 * 14);
@@ -165,9 +167,20 @@ public sealed class Railway
         return cost;
     }
 
-    public void AfterLoad()
+    public void AfterLoad() => Sim.Clear();
+
+    internal void Write(BinaryWriter w)
     {
-        Sim.Clear();
+        w.Write(InTotal); w.Write(OutTotal); w.Write(Rng.State); w.Write(InToday); w.Write(OutToday); w.Write(InYesterday); w.Write(OutYesterday);
+        w.Write(_inbound.Count); foreach (var (time, party) in _inbound) { w.Write(time); w.Write(party.Count); w.Write(party.Stay); }
+        w.Write(_outbound.Count); foreach (var (time, stop, count) in _outbound) { w.Write(time); w.Write(stop); w.Write(count); }
+    }
+
+    internal void Read(BinaryReader r)
+    {
+        InTotal = r.ReadInt64(); OutTotal = r.ReadInt64(); Rng.State = r.ReadUInt64(); InToday = r.ReadInt32(); OutToday = r.ReadInt32(); InYesterday = r.ReadInt32(); OutYesterday = r.ReadInt32();
         _inbound.Clear(); _outbound.Clear();
+        int n = r.ReadInt32(); for (int i = 0; i < n; i++) _inbound.Add((r.ReadDouble(), new Party(r.ReadInt32(), r.ReadSingle())));
+        n = r.ReadInt32(); for (int i = 0; i < n; i++) _outbound.Add((r.ReadDouble(), r.ReadInt32(), r.ReadInt32()));
     }
 }

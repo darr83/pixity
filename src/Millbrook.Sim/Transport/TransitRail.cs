@@ -122,8 +122,12 @@ public sealed partial class TransitSystem
         var path = RailPath(a, b, out float len);
         if (path == null) return -1;
         var net = _c.Rail.Net;
-        float total = path.Sum(d => net.LengthOf(d)), time = path.Sum(d => net.LengthOf(d) / net.Tracks[d >> 1].MaxSpeed);
-        return len / Math.Max(1, total) * time * 1.05f + 50;
+        // from a stand to a stand: speed up, run at the line speed, brake
+        float v = MathF.Min(RailSim.MaxSpeed, path.Min(d => net.Tracks[d >> 1].MaxSpeed));
+        float acc = RailSim.Accel, brk = RailSim.Brake;
+        float ramps = v * v / (2 * acc) + v * v / (2 * brk);
+        float run = len >= ramps ? len / v + v / (2 * acc) + v / (2 * brk) : MathF.Sqrt(2 * len * (1 / acc + 1 / brk));
+        return run * 1.04f + 8;
     }
 
     string RailProblem(Line l)
@@ -139,7 +143,26 @@ public sealed partial class TransitSystem
             int dt = RailNetwork.Dt(d.Track, dir);
             if (net.FindPath(dt, net.UOf(dt, d.S), tt, ts, tn, out _) != null) return null;
         }
+        if (DepotVia(l, d, first) != null) return null;
         return $"No track from the depot to {first.Name}";
+    }
+
+    /// <summary>A station on the line the depot can reach, where a train can change ends to get to the start of the line.</summary>
+    Stop DepotVia(Line l, RailDepot d, Stop term)
+    {
+        var net = _c.Rail.Net;
+        foreach (int sid in l.Pattern[0])
+        {
+            var st = Stops[sid];
+            if (st.Station < 0 || st.Id == term.Id || RailPath(st, term, out _) == null) continue;
+            var x = net.Stations[st.Station];
+            foreach (int dir in new[] { 1, -1 })
+            {
+                int dt = RailNetwork.Dt(d.Track, dir);
+                if (net.FindPath(dt, net.UOf(dt, d.S), x.Track, x.S, -1, out _) != null) return st;
+            }
+        }
+        return null;
     }
 
     int NearestRailDepot(Line l)
@@ -172,11 +195,31 @@ public sealed partial class TransitSystem
                 int dt = RailNetwork.Dt(d.Track, dir);
                 if (net.FindPath(dt, net.UOf(dt, d.S) + len / 2, tt, ts, tn, out float pl) != null && pl < best) { best = pl; bestDt = dt; }
             }
-            if (bestDt < 0) return;
+            Stop via = null;
+            if (bestDt < 0)
+            {
+                // the depot faces the wrong way: run to a station on the line first and change ends there
+                via = DepotVia(l, d, term);
+                if (via == null) return;
+                (tt, ts, tn) = RailSpot(via);
+                foreach (int dir in new[] { 1, -1 })
+                {
+                    int dt = RailNetwork.Dt(d.Track, dir);
+                    if (net.FindPath(dt, net.UOf(dt, d.S) + len / 2, tt, ts, tn, out float pl) != null && pl < best) { best = pl; bestDt = dt; }
+                }
+                if (bestDt < 0) return;
+            }
             // out of the sidings on to the main line, when there is room
             v.Train = sim.Place(bestDt, net.UOf(bestDt, d.S) + len / 2, l.Cars, v.Id, l.Id, l.Color);
             if (v.Train == null) return;
+            if (via != null)
+            {
+                if (!RailRoute(v, via, _c.Clock.Seconds)) { sim.Remove(v.Train); v.Train = null; return; }
+                v.Via = true; v.State = VehState.Deadhead;
+                return;
+            }
         }
+        v.Via = false;
         if (!RailRoute(v, term, _c.Clock.Seconds)) { sim.Remove(v.Train); v.Train = null; return; }
         v.State = VehState.Deadhead;
     }
@@ -227,7 +270,13 @@ public sealed partial class TransitSystem
         switch (v.State)
         {
             case VehState.Deadhead:
-                if (l.Alive && l.Ok && v.Pattern < l.Pattern.Length) RailLayover(v, l, l.Pattern[v.Pattern][0], v.Pattern);
+                if (v.Via && l.Alive && l.Ok && v.Pattern < l.Pattern.Length)
+                {
+                    // changed ends on the way from the depot: now on to the start of the line
+                    v.Via = false;
+                    if (!RailRoute(v, Stops[l.Pattern[v.Pattern][0]], now + 60)) RailSendToDepot(v);
+                }
+                else if (l.Alive && l.Ok && v.Pattern < l.Pattern.Length) RailLayover(v, l, l.Pattern[v.Pattern][0], v.Pattern);
                 else RailSendToDepot(v);
                 break;
             case VehState.ToDepot:
@@ -247,7 +296,9 @@ public sealed partial class TransitSystem
                 }
                 double late = now - (v.RunStart + l.Offset[v.Pattern][v.Index]);
                 l.LateSum += late; l.LateCount++;
-                if (late > -60 && late < 300) l.OnTime++;
+                // an early train waits for time at the platform, so only late ones count against it
+                if (late < 300) l.OnTime++;
+                if (late <= -60) l.Early++;
                 float dwell = Serve(v, l, stop, v.Index, now);
                 if (late < -30) dwell += (float)Math.Min(-late, 240);   // early: wait for time
                 if (v.Index == pat.Length - 1)
@@ -319,7 +370,7 @@ public sealed partial class TransitSystem
     void OutsideFares(Line l, int n)
     {
         if (n <= 0) return;
-        double fare = n * (double)l.Fare;
+        double fare = n * (double)l.Fare * Railway.OutsideFareFactor;
         _c.Council.TakeFare(fare);
         l.FaresToday += fare; l.FaresMonth += fare;
     }
