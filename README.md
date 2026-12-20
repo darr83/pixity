@@ -112,6 +112,19 @@ Keep the whole folder together: the game project references the simulation libra
 - **Upgrades** (`U`): change any road's type, kerbside or bike lanes in place, one road at a time or a whole street with `Shift`. One-way streets turn round with a second click. A wider road takes room from the pavements first (down to 1.2 m) and then shortens front gardens (leaving at least 0.6 m), so homes stay; the preview outlines the gardens that get shorter and shows in red any lot that would have to go, with the cost.
 - Saves from before this update load with each road type's usual kerbside and no bike lanes.
 
+## How roads join (UK hatch markings)
+
+Roads now meet the way they do on British streets instead of overlapping at the ends:
+
+- **Junctions are one paved shape.** Where three or more roads meet, or a road bends at a node, the roads stop short and a single surface fills the junction, with **rounded kerb corners** and the pavement and kerbstones following them round. The radius suits the roads (about 3 m for closes, up to 6 m for main roads), and the outside of a bend is rounded too.
+- **Sharp forks** (under about 55°) get a **hatched gore**: the lane edges meet, the area between them is hatched and ends at a kerbed nose about 4 m wide, instead of a thin spike of pavement.
+- **Roads that change width taper.** Joining an A-road to a street, or a close to a street, the wider road narrows smoothly. Where lanes end (a dual carriageway or avenue joining a road with one lane each way) the lost lanes are **closed off by hatching in the middle**, which then narrows with the road. The avenue's tree-lined island ends where the hatching starts.
+- **Ghost islands.** At a T junction on an A-road or dual carriageway, the main road gets a **hatched central area** either side of the side road, the classic UK "ghost island" that shelters drivers waiting to turn right.
+- **Roundabout splitters.** Each two-way road into a roundabout gets a **hatched splitter** between the traffic going in and coming out, widest at the give-way line.
+- **Which hatching.** Diagonal stripes (TSRGD diagram 1040) are used where the traffic either side goes opposite ways. **Chevrons** (diagram 1040.4) are used where it goes the same way, such as the fork where a one-way street splits in two or two one-way streets merge; the chevrons point the way the traffic goes.
+
+This is drawing only: traffic, junction boxes and saves are exactly as before, so every save loads and the phase gates are unaffected. The shapes are worked out in `src/Millbrook.Sim/Roads/RoadJoins.cs` (tested in `RoadJoinTests`) and drawn by `RoadView`. `godot --path . -- --hatchshots=DIR` builds a showcase of every kind of join on an empty map and takes screenshots.
+
 ## Junctions and crossings
 
 Open the **Junctions** tool (`J`) and click any junction where three or more roads meet. The roads into it are outlined in colours that match the panel.
@@ -201,6 +214,7 @@ godot --path . -- --demo --weather=snow --shot=snow.png --zoom=2      # one scre
 godot --path . -- --junctionshots=/path/for/screenshots              # junction control, crossings in use, the junction tool and zone snapping
 godot --path . -- --railshots=/path/for/screenshots [--big]          # the railway: stations, trains, a level crossing, the depot and the railway tool
 godot --path . -- --roundaboutshots=/path/for/screenshots            # a two-lane signalled roundabout, zebras on a one-lane one, the roundabout panel
+godot --path . -- --hatchshots=/path/for/screenshots                 # how roads join: kerb corners, tapers, ghost islands, splitters, gores and chevrons
 ```
 
 ## Art style (clean look)
@@ -276,6 +290,9 @@ project.godot         Godot project (top folder): Millbrook.csproj, scenes, scri
 - Crossings: putting one part-way along a road cuts the road there, and the cut stays if the crossing is removed. Removing a road that a crossing or sign was on removes them too.
 - Roundabouts: there are no signs on the roads in (they always give way to the right), and lane arrows choose exits by direction (left, ahead, right) rather than by exit number. A ring is one lane or two all the way round. On a signalled roundabout each entry runs its own two-stage cycle, not coordinated with the next entry, so ring traffic can meet a red soon after a green. Drivers who can't get into their lane within 20 seconds go from the lane they're in.
 - Roundabouts: arrows are painted only where they apply (two lanes round, or arrows you've set); a road in that is too short shows none.
+- Road joins: the hatching is paint only. Drivers don't use a ghost island as a right-turn lane, and lanes next to hatching keep their full width in the simulation.
+- Road joins: roundabout entries keep their old square join with the ring (no flared kerbs yet), and level crossings and dead ends are drawn as before. A taper is drawn only where two roads meet end to end in a straight line; at a junction, roads of different widths meet the junction's paved shape as they are.
+- Road joins: in a very tight spot (a short road between two junctions) the kerb corners get a smaller radius so they still fit, and may look square.
 - Junctions: signs are drawn as plain shapes without lettering. There is no yellow box and no part-time or filter-arrow signals; lights give each pair of opposite roads a turn.
 - Junctions: lane control is kept only while the road has the same number of lanes; upgrading it to a different type puts the lanes back to automatic.
 - The pedestrian signal shows red or green to traffic only (no separate green man lamp yet).
