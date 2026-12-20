@@ -7,8 +7,8 @@ using Millbrook.Zoning;
 
 namespace Millbrook.Transport;
 
-public enum StopKind : byte { Bus, Tram, TaxiRank }
-public enum TransitMode : byte { Bus, Tram }
+public enum StopKind : byte { Bus, Tram, TaxiRank, Station }
+public enum TransitMode : byte { Bus, Tram, Train }
 
 /// <summary>A bus stop, tram stop or taxi rank beside a road. Serves both directions.</summary>
 public sealed class Stop
@@ -24,6 +24,8 @@ public sealed class Stop
     public int BoardedToday, BoardedTotal;
     public readonly List<int> Cabs = new();      // ranks: idle cabs, first in line first
     public int RankSpaces = 4;
+    public int Station = -1;   // railway station this stop is the way in to
+    public int Portal = -1;    // or the railway node at the edge of the map: the rest of the country
 }
 
 /// <summary>A bus or tram line: stops in order, a timetable by time of day, vehicles and a fare.</summary>
@@ -40,6 +42,7 @@ public sealed class Line
     public int Vehicles = 4;
     public float Fare = 2.0f;
     public bool DoubleDeckers;
+    public int Cars = 4;       // trains: 3 to 8 carriages
 
     // derived from the network and live running
     public int[][] Pattern = Array.Empty<int[]>();       // stop ids, per direction
@@ -58,7 +61,7 @@ public sealed class Line
     public double FaresToday, FaresMonth, CostMonth;
     public double LateSum; public int LateCount, OnTime;
     public double LoadSum; public int LoadSamples;
-    public int Capacity => Mode == TransitMode.Tram ? 200 : DoubleDeckers ? 80 : 45;
+    public int Capacity => Mode == TransitMode.Train ? Cars * TransitSystem.SeatsPerCar : Mode == TransitMode.Tram ? 200 : DoubleDeckers ? 80 : 45;
     public float Punctuality => LateCount == 0 ? 1 : OnTime / (float)LateCount;
     public float AvgLoad => LoadSamples == 0 ? 0 : (float)(LoadSum / LoadSamples);
     public int SuggestedVehicles => CycleSeconds <= 0 ? 1 : (int)MathF.Ceiling(CycleSeconds / (Math.Min(Headway[0], Headway[1]) * 60));
@@ -79,6 +82,10 @@ public sealed class TransitVehicle
     public double LegStart;        // when it left the previous stop
     public int AtStop = -1;        // terminus while laid over
     public bool Retired;           // line lost a vehicle: goes back to the depot
+    public Rail.Train Train;       // trains run on the railway, not in traffic
+    public readonly List<Rail.Party> In = new();   // people from outside the town on board
+    public int Out;                // people on board who are leaving the town
+    public int Extra => Out + In.Sum(g => g.Count);
 }
 
 /// <summary>Someone waiting for, or riding, a particular line between two stops.</summary>
@@ -95,7 +102,7 @@ public sealed class Rider
 /// Buses and trams: timetables built from the lines, vehicles that run them through real traffic
 /// (trams only on roads with rails), stops where riders board in queue order, fares and costs.
 /// </summary>
-public sealed class TransitSystem
+public sealed partial class TransitSystem
 {
     readonly City _c;
     public readonly List<Stop> Stops = new();
@@ -165,6 +172,7 @@ public sealed class TransitSystem
         l.Stops.AddRange(stops);
         l.Name = mode == TransitMode.Tram ? $"T{Lines.Count(x => x.Alive && x.Mode == TransitMode.Tram) + 1}" : $"{Lines.Count(x => x.Alive && x.Mode == TransitMode.Bus) + 1}";
         if (mode == TransitMode.Tram) { l.Headway = new float[] { 8, 12, 15, 20 }; l.Fare = 2.5f; l.Vehicles = 3; }
+        if (mode == TransitMode.Train) { l.Name = $"R{Lines.Count(x => x.Alive && x.Mode == TransitMode.Train) + 1}"; l.Headway = new float[] { 20, 30, 30, 60 }; l.Fare = 4.5f; l.Vehicles = 2; }
         Lines.Add(l);
         MarkDirty(l);
         return l;
@@ -181,6 +189,8 @@ public sealed class TransitSystem
     }
 
     public void MarkDirty(Line l) { _builtFor = -1; Version++; }
+    /// <summary>Rebuilds lines and timetables at once (fast-forward never ticks the transport system).</summary>
+    public void RebuildNow() => Rebuild();
 
     /// <summary>Keeps stops on the right piece of road when a road is split by a new junction.</summary>
     public void OnSegmentSplit(int oldSeg, int s1, int s2, float tSplit)
@@ -202,7 +212,7 @@ public sealed class TransitSystem
         var net = _c.Roads;
         foreach (var st in Stops)
         {
-            if (!st.Alive || (st.Seg < net.Segments.Count && net.Segments[st.Seg].Alive)) continue;
+            if (!st.Alive || st.Kind == StopKind.Station || (st.Seg < net.Segments.Count && net.Segments[st.Seg].Alive)) continue;
             int seg = net.NearestSegment(st.Pos, 25, out float s);
             if (seg < 0 || (st.Kind == StopKind.Tram && !net.Segments[seg].Tram)) { RemoveStop(st.Id); continue; }
             st.Seg = seg; st.S = s;
@@ -214,7 +224,8 @@ public sealed class TransitSystem
     {
         var net = _c.Roads;
         Reattach();
-        _builtFor = net.Version ^ (Version << 16);
+        SyncRailStops();
+        _builtFor = BuiltKey;
         _builtDay = _c.Clock.Day;
         AllocateVehicles();
         foreach (var l in Lines)
@@ -223,6 +234,7 @@ public sealed class TransitSystem
             l.Ok = false; l.Problem = null;
             var stops = l.Stops.Where(s => Stops[s].Alive).ToList();
             if (stops.Count < 2) { l.Problem = "Needs at least two stops"; l.Pattern = Array.Empty<int[]>(); continue; }
+            if (l.Mode == TransitMode.Train && l.Circular) { l.Circular = false; }
             if (l.Mode == TransitMode.Tram)
             {
                 l.Mask = new bool[net.Segments.Count];
@@ -244,16 +256,17 @@ public sealed class TransitSystem
                 for (int i = 0; i < ps.Length - 1; i++)
                 {
                     float t = EstimateLeg(l, Stops[ps[i]], Stops[ps[i + 1]]);
-                    if (t < 0) { ok = false; l.Problem = $"Can't drive from {Stops[ps[i]].Name} to {Stops[ps[i + 1]].Name}" + (l.Mode == TransitMode.Tram ? " on rails" : ""); break; }
+                    if (t < 0) { ok = false; l.Problem = l.Mode == TransitMode.Train ? $"No track from {Stops[ps[i]].Name} to {Stops[ps[i + 1]].Name}" : $"Can't drive from {Stops[ps[i]].Name} to {Stops[ps[i + 1]].Name}" + (l.Mode == TransitMode.Tram ? " on rails" : ""); break; }
                     // keep what running has taught us if the leg is unchanged
                     if (oldLeg.Length > p && oldLeg[p].Length == ps.Length - 1 && oldLeg[p][i] > 0) t = oldLeg[p][i];
                     l.LegTime[p][i] = t;
                 }
             }
             if (!ok) { l.Pattern = Array.Empty<int[]>(); continue; }
-            if (!_c.Services.Built(l.Mode == TransitMode.Tram ? ServiceType.TramDepot : ServiceType.BusDepot).Any())
+            if (l.Mode == TransitMode.Train) l.Problem = RailProblem(l);
+            else if (!_c.Services.Built(l.Mode == TransitMode.Tram ? ServiceType.TramDepot : ServiceType.BusDepot).Any())
             { l.Problem = l.Mode == TransitMode.Tram ? "Needs a tram depot" : "Needs a bus depot"; }
-            else if (l.Allocated == 0) l.Problem = "No vehicles available (depot full or short of drivers)";
+            if (l.Problem == null && l.Allocated == 0) l.Problem = l.Mode == TransitMode.Train ? "No trains available (each depot holds six)" : "No vehicles available (depot full or short of drivers)";
             RecomputeOffsets(l);
             BuildTimetable(l);
             l.Ok = l.Problem == null;
@@ -270,6 +283,7 @@ public sealed class TransitSystem
 
     float EstimateLeg(Line l, Stop a, Stop b)
     {
+        if (l.Mode == TransitMode.Train) return EstimateRailLeg(a, b);
         var router = _c.Router;
         double best = double.PositiveInfinity;
         foreach (int dir in new[] { 1, -1 })
@@ -288,7 +302,7 @@ public sealed class TransitSystem
         return (float)(best * 1.1 + 6); // pulling in and out, junction waits
     }
 
-    static float DwellEstimate(Line l) => l.Mode == TransitMode.Tram ? 20 : 25;
+    static float DwellEstimate(Line l) => l.Mode == TransitMode.Train ? 45 : l.Mode == TransitMode.Tram ? 20 : 25;
 
     void RecomputeOffsets(Line l)
     {
@@ -363,6 +377,12 @@ public sealed class TransitSystem
                 pool -= l.Allocated;
             }
         }
+        int trains = _c.Rail.Net.Depots.Count(d => d.Alive) * Rail.RailNetwork.DepotTrains;
+        foreach (var l in Lines.Where(x => x.Alive && x.Mode == TransitMode.Train).OrderBy(x => x.Id))
+        {
+            l.Allocated = Math.Min(l.Vehicles, trains);
+            trains -= l.Allocated;
+        }
         // add or retire vehicles to match
         foreach (var l in Lines)
         {
@@ -370,9 +390,9 @@ public sealed class TransitSystem
             int want = l.Alive ? l.Allocated : 0;
             for (; have < want; have++)
             {
-                var depot = NearestDepot(l);
-                if (depot == null) break;
-                Vehicles.Add(new TransitVehicle { Id = Vehicles.Count, Line = l.Id, Depot = depot.Id, State = VehState.Depot });
+                int depotId = l.Mode == TransitMode.Train ? NearestRailDepot(l) : NearestDepot(l)?.Id ?? -1;
+                if (depotId < 0) break;
+                Vehicles.Add(new TransitVehicle { Id = Vehicles.Count, Line = l.Id, Depot = depotId, State = VehState.Depot });
             }
             foreach (var v in Vehicles.Where(v => v.Line == l.Id && !v.Retired).Skip(want)) v.Retired = true;
         }
@@ -389,7 +409,7 @@ public sealed class TransitSystem
 
     public void Tick(double now)
     {
-        if (_builtFor != (_c.Roads.Version ^ (Version << 16)) || _builtDay != _c.Clock.Day) Rebuild();
+        if (_builtFor != BuiltKey || _builtDay != _c.Clock.Day) Rebuild();
         if (now < _nextCheck) return;
         _nextCheck = now + 5;
         var dow = GameClock.Epoch.AddDays(_c.Clock.Day).DayOfWeek;
@@ -477,6 +497,7 @@ public sealed class TransitSystem
 
     void SendToStart(TransitVehicle v, Line l, int pattern)
     {
+        if (l.Mode == TransitMode.Train) { RailSendToStart(v, l, pattern); return; }
         var depot = _c.Zones.Buildings[v.Depot];
         var term = Stops[l.Pattern[pattern][0]];
         v.Pattern = pattern; v.Index = 0;
@@ -490,6 +511,7 @@ public sealed class TransitSystem
 
     void SendToDepot(TransitVehicle v)
     {
+        if (Lines[v.Line].Mode == TransitMode.Train) { RailSendToDepot(v); return; }
         var depot = _c.Zones.Buildings[v.Depot];
         var l = Lines[v.Line];
         var at = v.AtStop >= 0 ? Stops[v.AtStop] : null;
@@ -507,6 +529,7 @@ public sealed class TransitSystem
 
     bool StartRun(TransitVehicle v, Line l, int p, double start, double now)
     {
+        if (l.Mode == TransitMode.Train) return RailStartRun(v, l, p, start, now);
         var first = Stops[l.Pattern[p][0]];
         var next = Stops[l.Pattern[p][1]];
         v.Pattern = p; v.Index = 1; v.RunStart = start;
@@ -609,7 +632,8 @@ public sealed class TransitSystem
             Alighted?.Invoke(r.Trip);
         }
         var pat = l.Pattern[v.Pattern];
-        for (int i = 0; i < stop.Waiting.Count && v.Riders.Count < l.Capacity; i++)
+        if (l.Mode == TransitMode.Train) ServeOutside(v, l, stop, index, now, ref on, ref off);
+        for (int i = 0; i < stop.Waiting.Count && v.Riders.Count + v.Extra < l.Capacity; i++)
         {
             if (!Riders.TryGetValue(stop.Waiting[i], out var r)) { stop.Waiting.RemoveAt(i--); continue; }
             if (r.Line != l.Id || r.Pattern != v.Pattern) continue;
@@ -624,7 +648,8 @@ public sealed class TransitSystem
         }
         stop.BoardedToday += on; stop.BoardedTotal += on;
         l.BoardingsToday += on; BoardingsToday += on;
-        l.LoadSum += v.Riders.Count / (float)l.Capacity; l.LoadSamples++;
+        l.LoadSum += (v.Riders.Count + v.Extra) / (float)l.Capacity; l.LoadSamples++;
+        if (l.Mode == TransitMode.Train) return 30 + MathF.Min(60, (on + off) * 0.15f);
         float perOn = l.Mode == TransitMode.Tram ? 0.8f : 2.4f;
         return (on + off == 0 && index > 0 ? 4 : 10) + on * perOn + off * 1.2f;
     }
@@ -643,9 +668,9 @@ public sealed class TransitSystem
     {
         foreach (var v in Vehicles)
         {
-            if (v.Traffic < 0 && v.State != VehState.Layover) continue;
+            if (v.Traffic < 0 && v.Train == null && v.State != VehState.Layover) continue;
             var l = Lines[v.Line];
-            double c = l.Mode == TransitMode.Tram ? 1.1 : 0.5; // energy, maintenance
+            double c = l.Mode == TransitMode.Train ? l.Cars * Rail.Railway.RunPerCarMinute : l.Mode == TransitMode.Tram ? 1.1 : 0.5; // energy, maintenance
             _c.Council.PayFleet(c);
             l.CostMonth += c;
         }
@@ -657,7 +682,7 @@ public sealed class TransitSystem
         foreach (var l in Lines)
         {
             if (!l.Alive) continue;
-            double lease = l.Allocated * (l.Mode == TransitMode.Tram ? 11_000 : l.DoubleDeckers ? 4_500 : 3_500);
+            double lease = l.Allocated * (l.Mode == TransitMode.Train ? l.Cars * Rail.Railway.LeasePerCar : l.Mode == TransitMode.Tram ? 11_000 : l.DoubleDeckers ? 4_500 : 3_500);
             _c.Council.PayFleet(lease);
             l.CostMonth += lease;
         }
@@ -718,7 +743,8 @@ public sealed class TransitSystem
         _byTraffic.Clear();
         Riders.Clear();
         foreach (var s in Stops) { s.Waiting.Clear(); s.Cabs.Clear(); }
-        foreach (var v in Vehicles) { v.Traffic = -1; v.State = VehState.Depot; v.AtStop = -1; v.Riders.Clear(); }
+        foreach (var v in Vehicles) { v.Traffic = -1; v.State = VehState.Depot; v.AtStop = -1; v.Riders.Clear(); v.Train = null; v.In.Clear(); v.Out = 0; }
+        _c.Rail.AfterLoad();
         _builtFor = -1;
     }
 
@@ -727,10 +753,11 @@ public sealed class TransitSystem
     /// <summary>The line's route on the ground (for drawing), stop to stop along the roads it uses.</summary>
     public List<Vector2> RoutePoints(Line l, int pattern)
     {
-        int ver = Version * 7919 + _c.Roads.Version;
+        int ver = Version * 7919 + _c.Roads.Version + _c.Rail.Net.Version * 104729;
         if (_routeCache.TryGetValue((l.Id, pattern), out var hit) && hit.ver == ver) return hit.pts;
         var pts = new List<Vector2>();
-        if (l.Pattern.Length > pattern)
+        if (l.Mode == TransitMode.Train) { if (l.Pattern.Length > pattern) RailRoutePoints(l, pattern, pts); }
+        else if (l.Pattern.Length > pattern)
         {
             var pat = l.Pattern[pattern];
             var net = _c.Roads;

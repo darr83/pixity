@@ -4,7 +4,7 @@ namespace Millbrook.People;
 
 public enum Activity : byte { Home, Work, Shopping, Leisure, Travelling, School, Doctor, Hospital, Away, Funeral, CareHome, Prison, Street }
 public enum Purpose : byte { Home, Work, Shop, Leisure, School, Doctor, Hospital, Funeral }
-public enum TravelMode : byte { Car, Walk, Lift, Bus, Tram, Taxi, Cycle }
+public enum TravelMode : byte { Car, Walk, Lift, Bus, Tram, Taxi, Cycle, Train }
 public enum HouseTenure : byte { Owner, Mortgage, PrivateRent, SocialRent, Temporary, Homeless }
 /// <summary>Why someone is out of work (shown on their card and in the unemployment breakdown).</summary>
 public enum JobLoss : byte { None, LeftEducation, Closure, Redundancy, Dismissed, ContractEnded, Arrived, Prison, Health, Retired }

@@ -66,7 +66,8 @@ public sealed class Raptor
                 _stopPats[_pats[k].Stops[i]].Add((k, i));
         var served = new HashSet<int>();
         foreach (var p in _pats) foreach (var s in p.Stops) served.Add(s);
-        _stopIds = served.ToArray();
+        // the stop at the edge of the map is somewhere trains go, not somewhere to walk to
+        _stopIds = served.Where(x => _t.Stops[x].Portal < 0).ToArray();
         foreach (var a in _stopIds)
             foreach (var b in _stopIds)
             {

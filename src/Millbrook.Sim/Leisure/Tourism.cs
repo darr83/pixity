@@ -116,6 +116,7 @@ public sealed class Tourism
         arrivals *= SeasonFactor(date) * (weekend ? 1.6 : 0.85);
         arrivals *= _c.Weather.Today switch { Sky.Sunny => 1.2, Sky.Heatwave => 1.1, Sky.Rain => 0.65, Sky.Snow => 0.4, Sky.Fog => 0.8, _ => 1.0 };
         if (_c.Transit.Lines.Any(l => l.Alive && l.Ok)) arrivals *= 1.1;
+        if (_c.Rail.MainLineOk) arrivals *= Rail.Railway.TourismBoost;   // on the main line: easy to get to
         arrivals *= 0.85 + Rng.NextDouble() * 0.3;
         bool tax = _c.Policies.On(PolicyId.TouristTax);
 

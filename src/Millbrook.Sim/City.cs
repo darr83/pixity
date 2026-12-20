@@ -133,6 +133,7 @@ public sealed partial class City
         Events = new Events(this);
         Tourism = new Tourism(this);
         Gazette = new Gazette(this);
+        InitRail();
         Advisers = new Advisers(this);
         Pop.Arrived += (p, t) => { if (t.Purpose == People.Purpose.Leisure) Sport.OnArrived(p, Zones.Buildings[t.To]); };
         Roads.SegmentSplit += Transit.OnSegmentSplit;
@@ -293,6 +294,8 @@ public sealed partial class City
 
     void AfterRoadChange()
     {
+        // a new road across the railway becomes a level crossing
+        if (Rail.Net.Tracks.Count > 0) Rail.Net.SyncCrossings();
         RefreshNetwork();
         foreach (var lotId in Zones.LotsInConflict()) DemolishLot(lotId);
     }
@@ -473,12 +476,13 @@ public sealed partial class City
 
     public Line CreateLine(TransitMode mode, IReadOnlyList<int> stops, bool circular = false)
     {
-        var want = mode == TransitMode.Tram ? StopKind.Tram : StopKind.Bus;
+        var want = mode == TransitMode.Train ? StopKind.Station : mode == TransitMode.Tram ? StopKind.Tram : StopKind.Bus;
         if (stops.Count < 2) { LastMessage = "A line needs at least two stops"; return null; }
-        if (stops.Any(s => !Transit.Stops[s].Alive || Transit.Stops[s].Kind != want)) { LastMessage = $"Use {(mode == TransitMode.Tram ? "tram" : "bus")} stops only"; return null; }
+        if (stops.Any(s => !Transit.Stops[s].Alive || Transit.Stops[s].Kind != want)) { LastMessage = mode == TransitMode.Train ? "Train lines call at stations only" : $"Use {(mode == TransitMode.Tram ? "tram" : "bus")} stops only"; return null; }
+        if (mode == TransitMode.Train) circular = false;
         var l = Transit.AddLine(mode, stops, circular);
         Transit.Tick(Clock.Seconds); // builds its timetable now
-        LastMessage = l.Ok ? $"Line {l.Name} created: {l.Stops.Count} stops, round trip {l.CycleSeconds / 60:F0} min, {l.SuggestedVehicles} vehicles suggested"
+        LastMessage = l.Ok ? $"Line {l.Name} created: {l.Stops.Count} stops, round trip {l.CycleSeconds / 60:F0} min, {l.SuggestedVehicles} {(mode == TransitMode.Train ? "trains" : "vehicles")} suggested"
                            : $"Line {l.Name} created but not running: {l.Problem}";
         return l;
     }
@@ -624,7 +628,7 @@ public sealed partial class City
         if (!fast) Traffic.Step(Dt);
         if (Prof.On) { Prof.Time("events", () => { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }); }
         else { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }
-        if (!fast) { Transit.Tick(Clock.Seconds); Visitors.Process(Clock.Seconds); }
+        if (!fast) { Rail.Sim.Tick(Clock.Seconds, Dt); Transit.Tick(Clock.Seconds); Visitors.Process(Clock.Seconds); }
         Services.Process(Clock.Seconds);
         Freight.Process(Clock.Seconds);
 
@@ -672,6 +676,7 @@ public sealed partial class City
                 Football.Daily(day);
                 Events.Daily(day);
                 Tourism.Daily(day);
+                Rail.Daily(day);
             });
             Prof.Time("Pop.PlanDay", () => Pop.PlanDay(day, Clock.Seconds));
             Prof.Time("Advisers", () => { Advisers.Daily(day); Gazette.Daily(day); });
@@ -688,6 +693,7 @@ public sealed partial class City
     void MonthEnd(int day)
     {
         Transit.Month();
+        Rail.Monthly();
         Sport.Monthly(); Football.Monthly(); Tourism.Monthly(day / 30);
         Prof.Time("m.Market", () => Market.Monthly(day));
         Prof.Time("m.Labour", () => Labour.Monthly(day));

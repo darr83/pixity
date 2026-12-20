@@ -276,6 +276,7 @@ public sealed class Events
         int coaches = Math.Min(8, e.Visitors / 120);
         for (int i = 0; i < coaches; i++) _c.Visitors.Book(b.Id, start - Rng.Range(10f, 60f) * 60, end, VehicleKind.Coach, $"Coach to the {e.Name.ToLower()}");
         for (int i = 0; i < Math.Min(14, e.Visitors / 60); i++) _c.Visitors.Book(b.Id, start + Rng.Range(-30f, 60f) * 60, end + Rng.Range(0f, 30f) * 60, VehicleKind.Car, $"Visitors to the {e.Name.ToLower()}");
+        _c.Rail.BookVisitors(start, e.Visitors / 5, MathF.Max(2f, (float)((end - start) / 3600) + 0.5f));
         _c.Tourism.EventVisitors(e.Visitors, b.Centre);
 
         // the money: setup, stewards and police are paid; tickets and stall fees come in

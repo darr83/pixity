@@ -28,7 +28,7 @@ public sealed class Population
         public int Day;
         public int WorkExpected, WorkArrived, WorkLate;
         public int CarTrips, WalkTrips, LiftTrips, CarFailed, Departures;
-        public int BusTrips, TramTrips, TaxiTrips, CycleTrips, TransitGaveUp;
+        public int BusTrips, TramTrips, TaxiTrips, CycleTrips, TransitGaveUp, TrainTrips;
         public double CommuteSeconds;
         public int SchoolExpected, SchoolArrived, SchoolRuns, DoctorVisits, Births, Deaths;
     }
