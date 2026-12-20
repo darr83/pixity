@@ -18,7 +18,7 @@ public sealed class Council
     public static double CentralCostPerResident(int residents)
     {
         double k = residents / 1000.0;
-        return 2 + 2.0 * Math.Min(k, 50) + 0.5 * Math.Max(0, k - 50);
+        return 2 + 2.0 * Math.Min(k, 50);   // levels off: a city past 50,000 has its care homes and town hall
     }
     /// <summary>The finance officer keeps the books near balance by nudging council tax each month (a policy the player can switch on).</summary>
     public bool AutoBalance;
