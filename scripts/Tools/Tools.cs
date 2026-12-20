@@ -347,15 +347,23 @@ public sealed class ZoneTool : Tool
     string _planKey = "";
     double _planTimer;
 
-    public override string Hint => Points.Count < 3 ? "Click to add points around the land" : "Double-click or Enter to confirm · Backspace removes a point · right-click cancels";
+    public override string Hint => Points.Count < 3 ? "Click to add points around the land (snaps to roads, junctions and corners · Alt places freely · Shift 15°)"
+        : "Click the first point, double-click or Enter to confirm · Backspace removes a point · right-click cancels";
+
+    float Reach => Mathf.Max(3f, Game.Cam.OrthoSize * 0.016f);
+
+    /// <summary>Where a click at p would put the next point: snapped to junctions, corners, roads and guide lines unless Alt is held.</summary>
+    PlotSnap SnapAt(SV2 p) => Input.IsKeyPressed(Key.Alt) ? new PlotSnap { Pos = p } : City.SnapPlot(p, Reach, Points, Input.IsKeyPressed(Key.Shift));
 
     public override void OnClick(SV2 p, MouseButton button, bool dbl)
     {
         if (button == MouseButton.Right) { Cancel(); return; }
         if (button != MouseButton.Left) return;
         if (dbl && Points.Count >= 3) { Confirm(); return; }
-        if (Points.Count > 0 && SV2.Distance(Points[^1], p) < 3) return;
-        Points.Add(p);
+        var snap = SnapAt(p);
+        if (snap.Kind == PlotSnapKind.Close) { Confirm(); return; }
+        if (Points.Count > 0 && SV2.Distance(Points[^1], snap.Pos) < 3) return;
+        Points.Add(snap.Pos);
     }
 
     public void Confirm()
@@ -388,7 +396,24 @@ public sealed class ZoneTool : Tool
     public override void Draw(Overlay o)
     {
         var pts = Points.ToList();
-        if (HoverValid && pts.Count > 0) pts.Add(Hover);
+        var snap = HoverValid ? SnapAt(Hover) : new PlotSnap { Pos = Hover };
+        if (HoverValid && pts.Count > 0 && snap.Kind != PlotSnapKind.Close) pts.Add(snap.Pos);
+        string snapText = snap.Label;
+        if (HoverValid)
+        {
+            // show what the cursor has caught
+            var white = new Color(1, 1, 1, 0.95f); var amber = new Color(1, 0.85f, 0.3f, 0.95f); var blue = new Color(0.45f, 0.75f, 1f, 0.8f);
+            switch (snap.Kind)
+            {
+                case PlotSnapKind.Close: o.Ring(snap.Pos, 3.2f, 0.7f, new Color(0.31f, 0.9f, 0.55f, 0.95f)); break;
+                case PlotSnapKind.Junction: o.Ring(snap.Pos, 3.2f, 0.7f, amber); break;
+                case PlotSnapKind.Corner: o.Ring(snap.Pos, 2.2f, 0.5f, white); o.Marker(snap.Pos, 0.9f, white); break;
+                case PlotSnapKind.Road: o.Marker(snap.Pos, 2.0f, white); break;
+                case PlotSnapKind.Guide: o.Line(snap.GuideFrom, snap.GuideFrom + (snap.Pos - snap.GuideFrom) * 1.5f, 0.3f, blue); o.Marker(snap.Pos, 1.4f, blue); break;
+                default: if (pts.Count == 0) o.Marker(Hover, 1.5f, new Color(0.3f, 0.9f, 0.55f, 0.8f)); break;
+            }
+        }
+        if (pts.Count < 3) Game.Hud.SetCursorText(pts.Count == 2 ? $"{SV2.Distance(pts[0], pts[1]):F0} m{(snapText != null ? " · " + snapText : "")}" : snapText);
         var col = Type switch { ZoneType.Residential => new Color(0.31f, 0.9f, 0.55f), ZoneType.Commercial => new Color(0.35f, 0.66f, 0.94f), _ => new Color(0.96f, 0.77f, 0.25f) };
         if (pts.Count >= 3)
         {
@@ -409,8 +434,9 @@ public sealed class ZoneTool : Tool
                     o.Ribbon(curve.Flatten(2f).P, 3.5f, new Color(1, 1, 1, 0.35f));
                 }
                 foreach (var lot in _plan.Lots) o.Outline(lot, 0.35f, new Color(1, 1, 1, 0.75f));
-                Game.Hud.SetCursorText(_plan.Error ?? $"{_plan.Lots.Count} lots · {(_plan.Homes > 0 ? _plan.Homes + " homes" : _plan.Jobs + " jobs")}" +
-                    (_plan.SaleIncome > 0 ? $" · sells for £{_plan.SaleIncome:N0}" : Type == ZoneType.Residential ? " · council housing" : ""));
+                Game.Hud.SetCursorText((_plan.Error ?? $"{_plan.Lots.Count} lots · {(_plan.Homes > 0 ? _plan.Homes + " homes" : _plan.Jobs + " jobs")}" +
+                    (_plan.SaleIncome > 0 ? $" · sells for £{_plan.SaleIncome:N0}" : Type == ZoneType.Residential ? " · council housing" : "")) +
+                    (snapText != null ? " · " + snapText : ""));
             }
         }
         if (pts.Count >= 2) o.Outline(pts, 0.8f, new Color(col, 0.95f), pts.Count >= 3);
@@ -454,6 +480,17 @@ public sealed class BulldozeTool : Tool
     public override string Name => "Bulldoze";
     public override string Hint => "Click a building to clear its lot, or a road to remove it";
 
+    /// <summary>Roads are grabbed anywhere on their surface, and from a little further when zoomed out.</summary>
+    float RoadReach
+    {
+        get
+        {
+            float reach = Mathf.Max(3f, Game.Cam.OrthoSize * 0.016f);
+            int near = City.Roads.NearestSegment(Hover, reach + 12, out _);
+            return near >= 0 ? Mathf.Max(reach, City.Roads.Segments[near].HalfWidth + reach * 0.5f) : reach;
+        }
+    }
+
     int HoverLot() => City.Zones.LotsNear(Hover, 40).FirstOrDefault(l => Geo.PointInPolygon(Hover, City.Zones.Lots[l].Corners), -1);
 
     public override void OnClick(SV2 p, MouseButton button, bool dbl)
@@ -461,7 +498,7 @@ public sealed class BulldozeTool : Tool
         if (button != MouseButton.Left) return;
         int lot = HoverLot();
         if (lot >= 0) { City.DemolishLot(lot); Audio.AudioManager.Play("demolish"); Say("Lot cleared"); return; }
-        int seg = City.Roads.NearestSegment(p, 3, out _);
+        int seg = City.Roads.NearestSegment(p, RoadReach, out _);
         if (seg >= 0) { City.RemoveRoad(seg); Audio.AudioManager.Play("demolish"); Say("Road removed"); }
     }
 
@@ -469,8 +506,8 @@ public sealed class BulldozeTool : Tool
     {
         int lot = HoverLot();
         if (lot >= 0) { o.Fill(City.Zones.Lots[lot].Corners, new Color(1, 0.25f, 0.2f, 0.45f)); return; }
-        int seg = City.Roads.NearestSegment(Hover, 3, out _);
-        if (seg >= 0) { var s = City.Roads.Segments[seg]; o.Ribbon(s.Center.P, s.RT.HalfWidthWithPavement, new Color(1, 0.25f, 0.2f, 0.45f)); }
+        int seg = City.Roads.NearestSegment(Hover, RoadReach, out _);
+        if (seg >= 0) { var s = City.Roads.Segments[seg]; o.Ribbon(s.Center.P, s.HalfWidthWithPavement, new Color(1, 0.25f, 0.2f, 0.45f)); }
     }
 
     public override void BuildOptions(VBoxContainer box)

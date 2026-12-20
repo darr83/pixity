@@ -106,6 +106,7 @@ public partial class Main : Node
         ToolList.Add(new ServiceTool { Game = this });
         ToolList.Add(new BulldozeTool { Game = this });
         ToolList.Add(new TransportTool { Game = this });
+        ToolList.Add(new JunctionTool { Game = this });
         CurrentTool = ToolList[0];
 
         var ui = new CanvasLayer();
@@ -397,7 +398,7 @@ public partial class Main : Node
                 case Key.Equal or Key.KpAdd: Cam.Zoom(-1); break;
                 case Key.Minus or Key.KpSubtract: Cam.Zoom(1); break;
                 case Key.Space: Speed = Speed == 0 ? 1 : 0; Hud.RebuildSpeeds(); break;
-                case Key.Key1 when CurrentTool is not RoadTool: Speed = 1; Hud.RebuildSpeeds(); break;
+                case Key.Key1 when CurrentTool is not (RoadTool or JunctionTool): Speed = 1; Hud.RebuildSpeeds(); break;
                 case Key.Key2 when CurrentTool is not RoadTool: Speed = 2; Hud.RebuildSpeeds(); break;
                 case Key.Key3 when CurrentTool is not RoadTool: Speed = 3; Hud.RebuildSpeeds(); break;
                 case Key.Escape: CurrentTool.Cancel(); SetTool(ToolList[0]); break;
@@ -408,6 +409,7 @@ public partial class Main : Node
                 case Key.B: SetTool(ToolList[5]); break;
                 case Key.M: Hud.ToggleBudget(); break;
                 case Key.T: SetTool(ToolList[6]); break;
+                case Key.J: SetTool(ToolList[7]); break;
                 case Key.L: if (Hud.LinesOpen) Hud.CloseLines(); else Hud.OpenLines(-1); break;
                 case Key.Tab when CurrentTool is not ServiceTool: SetTool(ToolList[4]); break;
                 case Key.I: SetTool(ToolList[0]); break;

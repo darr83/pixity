@@ -13,7 +13,7 @@ public sealed class ServiceTool : Tool
     public override string Name => "Services";
     public ServiceCategory Category = ServiceCategory.Education;
     public ServiceType Type = ServiceType.PrimarySchool;
-    public override string Hint => "Click beside a road to build · Ctrl+wheel changes building · Tab changes group";
+    public override string Hint => "Click beside a road to build (slides along to fit beside neighbours) · Ctrl+wheel changes building · Tab changes group";
 
     static readonly Dictionary<ServiceCategory, string> Tabs = new()
     {
@@ -29,7 +29,7 @@ public sealed class ServiceTool : Tool
     public override void OnClick(SV2 p, MouseButton button, bool dbl)
     {
         if (button != MouseButton.Left) return;
-        City.PlaceService(Type, p);
+        City.PlaceService(Type, p, nudge: true);
         Say(City.LastMessage);
     }
 
@@ -71,7 +71,8 @@ public sealed class ServiceTool : Tool
             if (bi.Radius > 0) o.Ring(b.Centre, bi.Radius, 1.2f, new Color(0.35f, 0.66f, 0.94f, 0.55f));
             o.Outline(City.Zones.Lots[b.Lot].Corners, 0.5f, new Color(0.35f, 0.66f, 0.94f, 0.8f));
         }
-        var q = City.Services.Preview(Type, Hover, out var err);
+        var q = City.Services.Preview(Type, Hover, out var err, nudge: true);
+        bool moved = q != null && err == null && City.Services.NudgeToFit(Type, Hover) != Hover;
         if (q == null) { o.Marker(Hover, 2, new Color(1, 0.3f, 0.3f, 0.8f)); Game.Hud.SetCursorText(err ?? "Must be next to a road"); return; }
         bool afford = City.Settings.FreeBuilding || City.Council.CanAfford(info.Cost);
         var ok = err == null && afford;
@@ -79,7 +80,7 @@ public sealed class ServiceTool : Tool
         o.Outline(q, 0.6f, new Color(1, 1, 1, 0.9f));
         var c = (q[0] + q[1] + q[2] + q[3]) * 0.25f;
         if (info.Radius > 0) o.Ring(c, info.Radius, 1.5f, new Color(0.31f, 0.9f, 0.55f, 0.7f));
-        Game.Hud.SetCursorText(err ?? (afford ? $"{info.Name} · £{info.Cost:N0} · {info.Jobs} jobs" : "Not enough money"));
+        Game.Hud.SetCursorText(err ?? (afford ? $"{info.Name} · £{info.Cost:N0} · {info.Jobs} jobs{(moved ? " · moved along to fit" : "")}" : "Not enough money"));
     }
 
     public override void BuildOptions(VBoxContainer box)

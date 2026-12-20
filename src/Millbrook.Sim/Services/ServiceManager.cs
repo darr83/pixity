@@ -94,9 +94,32 @@ public sealed class ServiceManager
 
     // ---------------------------------------------------------------- placing
 
-    public Vector2[] Preview(ServiceType t, Vector2 p, out string error)
+    /// <summary>
+    /// Where the building would really go for a click at p: if a neighbour or a side road is in the
+    /// way, it slides along the road to the nearest spot that fits (up to its own width away).
+    /// </summary>
+    public Vector2 NudgeToFit(ServiceType t, Vector2 p)
     {
         var info = ServiceInfo.Get(t);
+        var q = _c.Zones.FitServiceLot(p, info.Width, info.Depth, out int seg, out _, out string error);
+        if (error == null || seg < 0 || (error != "Something is already built there" && error != "A road is in the way")) return p;
+        var s = _c.Roads.Segments[seg];
+        s.Center.Closest(p, out float at);
+        var dir = s.Center.DirAt(at);
+        for (float k = 2; k <= info.Width + 8; k += 2)
+            foreach (float sign in new[] { 1f, -1f })
+            {
+                var cand = p + dir * (k * sign);
+                var q2 = _c.Zones.FitServiceLot(cand, info.Width, info.Depth, out int seg2, out _, out string e2);
+                if (q2 != null && e2 == null && seg2 == seg) return cand;
+            }
+        return p;
+    }
+
+    public Vector2[] Preview(ServiceType t, Vector2 p, out string error, bool nudge = false)
+    {
+        var info = ServiceInfo.Get(t);
+        if (nudge) p = NudgeToFit(t, p);
         var q = _c.Zones.FitServiceLot(p, info.Width, info.Depth, out _, out _, out error);
         if (q != null && info.NearWater && !NearWater((q[0] + q[1] + q[2] + q[3]) * 0.25f, 70))
         { error = "Must be built by the river or a lake"; return q; }
@@ -111,9 +134,10 @@ public sealed class ServiceManager
         return false;
     }
 
-    public Building Place(ServiceType t, Vector2 p, out string error)
+    public Building Place(ServiceType t, Vector2 p, out string error, bool nudge = false)
     {
         var info = ServiceInfo.Get(t);
+        if (nudge) p = NudgeToFit(t, p);
         var q = Preview(t, p, out error);
         if (q == null || error != null) return null;
         if (!_c.Settings.FreeBuilding && !_c.Council.CanAfford(info.Cost)) { error = "Not enough money"; return null; }

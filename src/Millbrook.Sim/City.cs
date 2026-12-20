@@ -403,11 +403,12 @@ public sealed partial class City
     }
 
     /// <summary>Builds a school, hospital, station, power station… next to the road nearest p.</summary>
-    public Building PlaceService(ServiceType type, Vector2 p)
+    /// <param name="nudge">The service tool asks for this: slide along the road past a neighbour that is in the way.</param>
+    public Building PlaceService(ServiceType type, Vector2 p, bool nudge = false)
     {
         var info = ServiceInfo.Get(type);
         if (info.Unique && Zones.Buildings.Any(x => x.Alive && x.IsService && x.Service == type)) { LastMessage = $"The town already has a {info.Name.ToLower()}"; return null; }
-        var b = Services.Place(type, p, out var err);
+        var b = Services.Place(type, p, out var err, nudge);
         if (b != null && type == ServiceType.Stadium) Football.OnStadiumBuilt(b);
         LastMessage = b == null ? err : $"{info.Name} built (£{info.Cost:N0}); {info.Jobs} jobs to fill";
         if (b != null && Settings.FastGrowth) Pop.MatchJobs();
