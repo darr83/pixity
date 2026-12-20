@@ -41,6 +41,8 @@ public sealed class RoadNode
     public bool ControlLocked;   // set by the player; not recalculated
     public byte GreenSeconds;    // length of each green at traffic lights (0 = the usual 20 s)
     public int RoundaboutId = -1;
+    /// <summary>A railway crosses the road here on the level: traffic is held while the barriers are down.</summary>
+    public bool RailCrossing;
     /// <summary>Traffic lights run this junction: lights at an ordinary junction, or a roundabout the player has signalled
     /// (on a roundabout's nodes ControlLocked means "signalled", so older saves need no new data).</summary>
     public bool Signalled => Control == JunctionControl.Lights || (RoundaboutId >= 0 && ControlLocked);
@@ -539,6 +541,9 @@ public sealed partial class RoadNetwork
     // ---------------------------------------------------------------- junction data
 
     /// <summary>Recomputes trims and junction controls after any change.</summary>
+    /// <summary>How far back from the middle of a level crossing the stop lines are.</summary>
+    public const float RailCrossingTrim = 8.5f;
+
     public void Finish()
     {
         foreach (var n in Nodes)
@@ -578,6 +583,7 @@ public sealed partial class RoadNetwork
         {
             var other = Segments[n.Segs[0] == s.Id ? n.Segs[1] : n.Segs[0]];
             float turn = MathF.Abs(Geo.TurnAngle(EndDir(s, nodeId, true), -EndDir(other, nodeId, true)));
+            if (n.RailCrossing) return RailCrossingTrim;
             return turn > 0.35f ? MathF.Min(s.HalfWidth, other.HalfWidth) + 1f : 0.5f;
         }
         return otherHalf + 2.5f;

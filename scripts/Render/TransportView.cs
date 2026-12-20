@@ -95,7 +95,7 @@ public partial class TransportView : Node3D
         }
         foreach (var st in _city.Transit.Stops)
         {
-            if (!st.Alive) continue;
+            if (!st.Alive || st.Kind == StopKind.Station || st.Seg < 0) continue; // stations are drawn with the railway
             var s = net.Segments[st.Seg];
             var c = s.Center.PointAt(st.S);
             var dir = s.Center.DirAt(st.S);

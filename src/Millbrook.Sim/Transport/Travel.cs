@@ -38,7 +38,7 @@ public sealed class Travel
     public double BikeLaneMetresToday;
     public long Choices, WalkRoutes;
     public Action<string> Debug;
-    public readonly int[] ModeToday = new int[7];
+    public readonly int[] ModeToday = new int[8];
 
     public Travel(City c)
     {
@@ -132,7 +132,8 @@ public sealed class Travel
                 foreach (var lg in j.Legs) if (lg.Ride) fare += FareFor(_c.Transit.Lines[lg.Line].Fare, p);
                 double weighted = j.Duration + j.WaitSeconds * 0.5 + j.WalkMetres / WalkNetwork.Speed * 0.5;
                 double cost = weighted / 60 * vot + fare + (j.Rides - 1) * 0.6 + 0.4 - p.TransitTaste * 0.4;
-                var mode = j.Legs.First(l => l.Ride).Line is int li && _c.Transit.Lines[li].Mode == TransitMode.Tram ? TravelMode.Tram : TravelMode.Bus;
+                var mode = j.Legs.Any(l => l.Ride && _c.Transit.Lines[l.Line].Mode == TransitMode.Train) ? TravelMode.Train
+                    : j.Legs.First(l => l.Ride).Line is int li && _c.Transit.Lines[li].Mode == TransitMode.Tram ? TravelMode.Tram : TravelMode.Bus;
                 opts.Add(new Option(mode, cost, j.Duration, j));
             }
         }
@@ -221,6 +222,7 @@ public sealed class Travel
             case TravelMode.Lift: t.LiftTrips++; break;
             case TravelMode.Bus: t.BusTrips++; break;
             case TravelMode.Tram: t.TramTrips++; break;
+            case TravelMode.Train: t.TrainTrips++; break;
             case TravelMode.Taxi: t.TaxiTrips++; break;
             case TravelMode.Cycle: t.CycleTrips++; break;
         }

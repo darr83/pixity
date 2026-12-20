@@ -571,9 +571,15 @@ public sealed class TrafficSim
         }
     }
 
+    /// <summary>Set by the railway: is the level crossing at this road junction closed to traffic?</summary>
+    public Func<int, bool> NodeClosed;
+    public int LevelCrossingStops;
+
     bool CanEnter(Vehicle v, Lane c, float remaining)
     {
         var node = _net.Nodes[c.Node];
+        // level crossing: the barriers are down (everyone waits, blue lights too)
+        if (node.RailCrossing && NodeClosed != null && NodeClosed(node.Id)) { if (v.Deny != 8) LevelCrossingStops++; v.Deny = 8; return false; }
         // trams have their own signals: priority at roundabouts and give-way junctions
         bool priority = v.Blue || v.Kind == VehicleKind.Tram;
         // keep roundabouts from filling up: entries wait while the ring is busy

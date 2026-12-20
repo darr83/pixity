@@ -43,6 +43,7 @@ public partial class Main : Node
     double _simDebt;
     public double LastSimMs, LastViewMs;
     TransportView _transport;
+    RailView _rail;
     public string SavePath => ProjectSettings.GlobalizePath("user://millbrook.sav");
     Vector2 _dragFrom; bool _dragging;
     double _lastClickTime; SV2 _lastClickPos;
@@ -94,6 +95,7 @@ public partial class Main : Node
         _traffic = new TrafficView(); _world.AddChild(_traffic);
         _services = new ServiceView(); _world.AddChild(_services);
         _transport = new TransportView(); _world.AddChild(_transport);
+        _rail = new RailView(); _world.AddChild(_rail);
         Data = new DataOverlay(); _world.AddChild(Data);
         _overlay = new Overlay(); _world.AddChild(_overlay);
         _weather = new WeatherView(); _world.AddChild(_weather);
@@ -107,6 +109,7 @@ public partial class Main : Node
         ToolList.Add(new BulldozeTool { Game = this });
         ToolList.Add(new TransportTool { Game = this });
         ToolList.Add(new JunctionTool { Game = this });
+        ToolList.Add(new RailTool { Game = this });
         CurrentTool = ToolList[0];
 
         var ui = new CanvasLayer();
@@ -115,7 +118,7 @@ public partial class Main : Node
         ui.AddChild(Hud);
 
         // a new game starts on the empty map; the demo town is for showing off, screenshots and tests
-        bool demo = args.Contains("--demo") || args.Any(a => a.StartsWith("--artshots") || a.StartsWith("--roadshots") || a.StartsWith("--junctionshots") || a.StartsWith("--roundaboutshots") || a.StartsWith("--autotest"));
+        bool demo = args.Contains("--demo") || args.Any(a => a.StartsWith("--artshots") || a.StartsWith("--roadshots") || a.StartsWith("--junctionshots") || a.StartsWith("--roundaboutshots") || a.StartsWith("--railshots") || a.StartsWith("--autotest"));
         NewCity(demo, setupHud: false);
         Hud.Setup(this);
 
@@ -151,6 +154,12 @@ public partial class Main : Node
             var dir = args.First(a => a.StartsWith("--junctionshots")).Split('=').ElementAtOrDefault(1) ?? "user://junctionshots";
             AddChild(new Testing.JunctionShots { Game = this, OutDir = dir });
         }
+        else if (args.Any(a => a.StartsWith("--railshots")))
+        {
+            var dir = args.First(a => a.StartsWith("--railshots")).Split('=').ElementAtOrDefault(1) ?? "user://railshots";
+            if (args.Contains("--big")) NewCity(true, big: true);
+            AddChild(new Testing.RailShots { Game = this, OutDir = dir });
+        }
         else if (args.Any(a => a.StartsWith("--roadshots")))
         {
             var dir = args.First(a => a.StartsWith("--roadshots")).Split('=').ElementAtOrDefault(1) ?? "user://roadshots";
@@ -183,6 +192,7 @@ public partial class Main : Node
         {
             settings.FastGrowth = true;
             DemoTown.Build(city, new DemoTown.Options { City = big, Leisure = true });
+            DemoRail.Build(city);
             settings.FastGrowth = false;
             city.StartDay();
         }
@@ -207,6 +217,7 @@ public partial class Main : Node
         _traffic.Setup(city);
         _services.Setup(city, _world3d);
         _transport.Setup(city, _world3d, _traffic.Mat);
+        _rail.Setup(city, _world3d, _traffic.Mat);
         Data.Setup(city);
         _overlay.Setup(city);
         _weather.Setup(city, Cam);
@@ -281,6 +292,7 @@ public partial class Main : Node
         _services.Refresh(delta);
         _transport.ShowRoutes = CurrentTool is TransportTool || Hud.LinesOpen;
         _transport.Refresh(delta);
+        _rail.Refresh(delta);
         Data.Refresh(delta);
         _weather.Refresh(delta);
         LastViewMs = sw.Elapsed.TotalMilliseconds;
@@ -420,6 +432,7 @@ public partial class Main : Node
                 case Key.M: Hud.ToggleBudget(); break;
                 case Key.T: SetTool(ToolList[6]); break;
                 case Key.J: SetTool(ToolList[7]); break;
+                case Key.Y: SetTool(ToolList[8]); break;
                 case Key.L: if (Hud.LinesOpen) Hud.CloseLines(); else Hud.OpenLines(-1); break;
                 case Key.Tab when CurrentTool is not ServiceTool: SetTool(ToolList[4]); break;
                 case Key.I: SetTool(ToolList[0]); break;

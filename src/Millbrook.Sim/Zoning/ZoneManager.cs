@@ -32,6 +32,28 @@ public sealed class ZoneManager
     const float Cell = 32f;
     readonly Dictionary<long, List<int>> _lotGrid = new();
 
+    /// <summary>Other things lots must keep clear of (the railway).</summary>
+    public Func<Vector2, bool> Blocked;
+
+    /// <summary>Does any part of this four-cornered lot lie on blocked ground? (Sampled every few metres.)</summary>
+    bool HitsBlocked(Vector2[] q)
+    {
+        if (Blocked == null || _noRail()) return false;
+        int nu = Math.Max(2, (int)(Vector2.Distance(q[0], q[1]) / 5) + 1), nv = Math.Max(2, (int)(Vector2.Distance(q[1], q[2]) / 5) + 1);
+        for (int i = 0; i <= nu; i++)
+        for (int j = 0; j <= nv; j++)
+        {
+            float u = i / (float)nu, v = j / (float)nv;
+            var a = Vector2.Lerp(q[0], q[1], u); var b = Vector2.Lerp(q[3], q[2], u);
+            if (Blocked(Vector2.Lerp(a, b, v))) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Quick way out for the usual case of nothing to keep clear of.</summary>
+    public Func<bool> NothingBlocked;
+    bool _noRail() => NothingBlocked != null && NothingBlocked();
+
     public ZoneManager(RoadNetwork net, Terrain terrain)
     {
         _net = net; _terrain = terrain;
@@ -214,6 +236,7 @@ public sealed class ZoneManager
             if (_net.NearRoad(p, 0.3f)) return false;
         }
         if (_terrain.Slope(centre) > 0.2f) return false;
+        if (HitsBlocked(q)) return false;
         if (plannedRoads != null)
             foreach (var (a, c, b) in plannedRoads)
             {
@@ -341,6 +364,7 @@ public sealed class ZoneManager
             if (_terrain.IsWater(c)) { error = "Can't build on water"; return null; }
             if (_net.NearRoad(c, 0.3f)) { error = "A road is in the way"; return null; }
         }
+        if (HitsBlocked(q)) { error = "The railway is in the way"; return null; }
         foreach (var id in LotsNear(centre, MathF.Max(width, depth) + 40))
             if (Geo.PolygonsOverlap(q, Lots[id].Corners)) { error = "Something is already built there"; return null; }
         centreS = bs;

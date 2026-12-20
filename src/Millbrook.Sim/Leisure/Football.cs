@@ -250,6 +250,7 @@ public sealed class Football
         int coaches = Math.Min(6, away / 50);
         for (int i = 0; i < coaches; i++) _c.Visitors.Book(g.Id, ko - Rng.Range(40f, 70f) * 60, ko + 120 * 60, VehicleKind.Coach, $"{Table[f.Away].Name} supporters' coach");
         for (int i = 0; i < Math.Min(10, away / 40); i++) _c.Visitors.Book(g.Id, ko - Rng.Range(30f, 80f) * 60, ko + 125 * 60, VehicleKind.Car, $"{Table[f.Away].Name} fans");
+        _c.Rail.BookVisitors(ko - 50 * 60, away / 4, 3.3f);   // some away fans come by train
         // pubs and takeaways near the ground do well before and after
         _c.Market.VisitorSpend(g.Centre, crowd * 6f, 900, evening: true);
         HighestCrowd = Math.Max(HighestCrowd, crowd);

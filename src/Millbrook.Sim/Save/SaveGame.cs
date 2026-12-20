@@ -15,7 +15,7 @@ namespace Millbrook.Save;
 public static class SaveGame
 {
     const int Magic = 0x4D424B31; // "MBK1"
-    public const int Version = 7;
+    public const int Version = 8;
 
     public static void Save(City city, string path)
     {
@@ -176,6 +176,7 @@ public static class SaveGame
         SaveV5.Write(city, w);
         if (asVersion >= 6) SaveV6.Write(city, w);
         if (asVersion >= 7) SaveV7.Write(city, w);
+        if (asVersion >= 8) SaveV8.Write(city, w);
     }
 
     public static City Load(string path)
@@ -375,6 +376,7 @@ public static class SaveGame
         if (ver >= 5) SaveV5.Read(city, r); else SaveV5.Upgrade(city);
         if (ver >= 6) SaveV6.Read(city, r);
         if (ver >= 7) SaveV7.Read(city, r);
+        if (ver >= 8) SaveV8.Read(city, r);
 
         city.RefreshNetwork();
         city.SyncClockMarkers();
