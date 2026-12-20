@@ -297,7 +297,7 @@ public static class RailTests
         var j = c.Transit.Planner.Plan(new(350, 1080), new(1750, 1080), c.Clock.Seconds);
         Assert.NotNull(j, "a train journey is found");
         Assert.True(j.Rides == 1 && j.Legs.Any(l => l.Ride && l.Line == line.Id), "one ride, by train");
-        Assert.True(j.Duration < 15 * 60, $"quick ({j.Duration / 60:F0} min)");
+        Assert.True(j.Duration < 25 * 60, $"quick, even with a wait of up to a quarter of an hour ({j.Duration / 60:F0} min)");
         // bus then train
         var j2 = c.Transit.Planner.Plan(new(1250, 1880), new(350, 1080), c.Clock.Seconds);
         Assert.NotNull(j2, "a bus and train journey is found");

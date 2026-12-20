@@ -272,7 +272,7 @@ public sealed class RailNetwork
             foreach (float off in new[] { 0f, HalfWidth + 1, -HalfWidth - 1 })
             {
                 var p = c + left * off;
-                foreach (var id in zones.LotsNear(p, 40))
+                foreach (var id in zones.LotsNear(p, 112))   // lots are indexed by their centre, and the biggest are 150 m across
                     if (Geo.PointInPolygon(p, zones.Lots[id].Corners)) return "Buildings are in the way";
             }
         }
@@ -289,6 +289,9 @@ public sealed class RailNetwork
                 if (!Geo.SegmentIntersect(pl.P[i], pl.P[i + 1], rs.Center.P[j], rs.Center.P[j + 1], out float u, out float w)) continue;
                 var at = Vector2.Lerp(pl.P[i], pl.P[i + 1], u);
                 if (rs.Type == RoadType.RoundaboutRing) return "Can't cross a roundabout";
+                if ((rs.Bridge != null && (rs.Bridge[j] || rs.Bridge[j + 1])) || _c.Terrain.HeightAt(at) < _c.Terrain.WaterLevel + 0.4f) return "Can't cross a road on its bridge";
+                for (int k = 0; rs.Bridge != null && k < rs.Center.P.Length; k++)
+                    if (rs.Bridge[k] && Vector2.Distance(rs.Center.P[k], at) < 30) return "Too close to a road bridge for a level crossing";
                 float ang = MathF.Abs(Geo.TurnAngle(pl.P[i + 1] - pl.P[i], rs.Center.P[j + 1] - rs.Center.P[j]));
                 if (ang < 0.6f || ang > MathF.PI - 0.6f) return "Crosses a road at too shallow an angle for a level crossing";
                 foreach (int nid in new[] { rs.A, rs.B })
@@ -457,7 +460,7 @@ public sealed class RailNetwork
             {
                 var p = c + left * off * side;
                 if (off > HalfWidth + 6 && _c.Roads.NearRoad(p, 0.5f)) { error = "A road is in the way"; return false; }
-                foreach (var id in zones.LotsNear(p, 40))
+                foreach (var id in zones.LotsNear(p, 112))   // lots are indexed by their centre, and the biggest are 150 m across
                     if (Geo.PointInPolygon(p, zones.Lots[id].Corners)) { error = "Buildings are in the way"; return false; }
             }
         }

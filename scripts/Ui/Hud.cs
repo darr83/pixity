@@ -508,7 +508,14 @@ public partial class Hud : Control
     {
         var c = _game.City; var tr = c.Transit;
         UiKit.Title(_info, st.Name);
-        UiKit.Small(_info, $"{(st.Kind == StopKind.Bus ? "Bus stop" : st.Kind == StopKind.Tram ? "Tram stop" : "Taxi rank")} · {c.StreetName(st.Seg)}");
+        UiKit.Small(_info, st.Kind == StopKind.Station
+            ? (st.Portal >= 0 ? "The main line to the rest of the country" : "Railway station" + (st.Seg >= 0 ? $" · {c.StreetName(st.Seg)}" : ""))
+            : $"{(st.Kind == StopKind.Bus ? "Bus stop" : st.Kind == StopKind.Tram ? "Tram stop" : "Taxi rank")} · {c.StreetName(st.Seg)}");
+        if (st.Portal >= 0)
+        {
+            UiKit.Label(_info, $"Waiting to come in {c.Rail.WaitingOutside(c.Clock.Seconds):N0} · arrived today {c.Rail.InToday:N0} · left today {c.Rail.OutToday:N0}", 13);
+            UiKit.Small(_info, $"Yesterday {c.Rail.InYesterday:N0} in, {c.Rail.OutYesterday:N0} out · since the line opened {c.Rail.InTotal:N0} arrivals");
+        }
         if (st.Kind == StopKind.TaxiRank)
         {
             UiKit.Label(_info, $"Cabs waiting {st.Cabs.Count} / {st.RankSpaces}", 13);
@@ -577,24 +584,25 @@ public partial class Hud : Control
         head.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
         UiKit.Button(head, "Close", () => _linesPanel.Visible = false, false, 0);
         var t = c.Pop.Today;
-        UiKit.Small(_lines, $"Today: {tr.BoardingsToday:N0} boardings · bus {t.BusTrips:N0} and tram {t.TramTrips:N0} journeys · taxis {c.Taxis.JobsToday} fares ({c.Taxis.FreeCabs}/{c.Taxis.Licensed} free) · {c.Pop.Today.CarTrips:N0} car trips, {t.WalkTrips:N0} walks, {t.CycleTrips:N0} by bike");
-        if (!tr.Lines.Any(l => l.Alive)) UiKit.Label(_lines, "No lines yet. Use the Transport tool (T): build stops, then click them in order to make a line. A line needs a depot (Services → Transport).", 13, UiKit.Amber);
+        UiKit.Small(_lines, $"Today: {tr.BoardingsToday:N0} boardings · bus {t.BusTrips:N0}, tram {t.TramTrips:N0} and train {t.TrainTrips:N0} journeys{(c.Rail.MainLineOk ? $" · {c.Rail.InToday:N0} in and {c.Rail.OutToday:N0} out by main line" : "")} · taxis {c.Taxis.JobsToday} fares ({c.Taxis.FreeCabs}/{c.Taxis.Licensed} free) · {c.Pop.Today.CarTrips:N0} car trips, {t.WalkTrips:N0} walks, {t.CycleTrips:N0} by bike");
+        if (!tr.Lines.Any(l => l.Alive)) UiKit.Label(_lines, "No lines yet. Use the Transport tool (T): build stops, then click them in order to make a line. A line needs a depot (Services → Transport). Trains are in the Railway tool (Y).", 13, UiKit.Amber);
         foreach (var l in tr.Lines.Where(l => l.Alive))
         {
             var row = new HBoxContainer(); _lines.AddChild(row);
             var swatch = new ColorRect { Color = Pal.Lines[l.Color % Pal.Lines.Length], CustomMinimumSize = new Vector2(14, 14), SizeFlagsVertical = SizeFlags.ShrinkCenter };
             row.AddChild(swatch);
             var lid = l.Id;
-            UiKit.Button(row, $"{(l.Mode == TransitMode.Tram ? "Tram" : "Bus")} {l.Name}", () => { _lineSel = _lineSel == lid ? -1 : lid; RebuildLines(); }, _lineSel == l.Id, 90);
+            UiKit.Button(row, $"{(l.Mode == TransitMode.Train ? "Train" : l.Mode == TransitMode.Tram ? "Tram" : "Bus")} {l.Name}", () => { _lineSel = _lineSel == lid ? -1 : lid; RebuildLines(); }, _lineSel == l.Id, 90);
             UiKit.Label(row, $"{tr.Stops[l.Stops[0]].Name} – {tr.Stops[l.Stops[^1]].Name}{(l.Circular ? " (circular)" : "")}", 13);
-            UiKit.Label(_lines, l.Ok ? $"   {l.Allocated} vehicles · every {l.Headway[0]:F0} min at peak · {l.BoardingsToday} boardings today ({l.BoardingsYesterday} yesterday) · {l.Punctuality:P0} on time · {l.AvgLoad:P0} full"
+            UiKit.Label(_lines, l.Ok ? $"   {l.Allocated} {(l.Mode == TransitMode.Train ? $"trains of {l.Cars} cars" : "vehicles")} · every {l.Headway[0]:F0} min at peak · {l.BoardingsToday} boardings today ({l.BoardingsYesterday} yesterday) · {l.Punctuality:P0} on time · {l.AvgLoad:P0} full"
                                      : $"   Not running: {l.Problem}", 12, l.Ok ? UiKit.Muted : UiKit.Red);
             if (_lineSel != l.Id) continue;
             UiKit.Small(_lines, "   Stops: " + string.Join(" → ", l.Stops.Select(i => tr.Stops[i].Name)));
             UiKit.Small(_lines, $"   Round trip {l.CycleSeconds / 60:F0} min · {l.SuggestedVehicles} vehicles needed for the peak timetable · this month fares £{l.FaresMonth:N0}, costs £{l.CostMonth:N0}");
-            Stepper("Vehicles", l.Vehicles, v => { l.Vehicles = (int)v; tr.MarkDirty(l); }, 1, 40, 1, "");
+            Stepper(l.Mode == TransitMode.Train ? "Trains" : "Vehicles", l.Vehicles, v => { l.Vehicles = (int)v; tr.MarkDirty(l); }, 1, 40, 1, "");
+            if (l.Mode == TransitMode.Train) Stepper("Carriages", l.Cars, v => c.SetCars(l, (int)v), 3, 8, 1, $" ({l.Capacity} passengers)");
             string[] periods = { "Peak", "Off-peak", "Evening", "Sunday" };
-            for (int i = 0; i < 4; i++) { int k = i; Stepper($"{periods[i]} every", l.Headway[i], v => { l.Headway[k] = (float)v; tr.MarkDirty(l); }, 4, 60, 2, " min"); }
+            for (int i = 0; i < 4; i++) { int k = i; Stepper($"{periods[i]} every", l.Headway[i], v => { l.Headway[k] = (float)v; tr.MarkDirty(l); }, 4, 60, l.Headway[k] % 2 == 0 ? 2 : 1, " min"); }
             Stepper("Fare", l.Fare, v => { l.Fare = (float)v; tr.MarkDirty(l); }, 0, 6, 0.1, "", "£");
             var opts = new HBoxContainer(); _lines.AddChild(opts);
             if (l.Mode == TransitMode.Bus) UiKit.Button(opts, l.DoubleDeckers ? "Double-deckers ✓" : "Single-deckers", () => { l.DoubleDeckers = !l.DoubleDeckers; RebuildLines(); }, l.DoubleDeckers, 0);

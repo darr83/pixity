@@ -62,27 +62,47 @@ public static class DemoRail
         }
 
         // ---- the main line: west edge to east edge through four gentle S-curves, the best-serving route
+        // (tried west to east first, then north to south, and with finer steps if the town is in the way)
         float[] cols = { 4, size * 0.25f, size * 0.5f, size * 0.75f, size - 4 };
-        CubicBezier MainLeg(int k, int y0, int y1) => S(new(cols[k], y0), new(cols[k + 1], y1), true);
-        var layer = new Dictionary<int, (float score, int[] ys)>();
-        for (int y0 = 120; y0 <= size - 120; y0 += 20) layer[y0] = (0, new[] { y0 });
-        for (int k = 0; k < 4; k++)
+        bool vert = false;
+        Vector2 T(Vector2 v) => vert ? new Vector2(v.Y, v.X) : v;
+        CubicBezier MainLeg(int k, int y0, int y1) => S(T(new(cols[k], y0)), T(new(cols[k + 1], y1)), !vert);
+        (float score, int[] ys)? Search(int startStep, int reach, int step)
         {
-            var next = new Dictionary<int, (float score, int[] ys)>();
-            foreach (var (y0, (score, ys)) in layer)
-                for (int dy = -200; dy <= 200; dy += 40)
-                {
-                    int ny = y0 + dy;
-                    if (ny < 120 || ny > size - 120) continue;
-                    var leg = MainLeg(k, y0, ny);
-                    if (net.CheckTrack(leg) != null) continue;
-                    float sc = score + Score(new[] { leg });
-                    if (!next.TryGetValue(ny, out var cur) || sc > cur.score) next[ny] = (sc, ys.Append(ny).ToArray());
-                }
-            layer = next;
+            var layer = new Dictionary<int, (float score, int[] ys)>();
+            for (int y0 = 120; y0 <= size - 120; y0 += startStep) layer[y0] = (0, new[] { y0 });
+            for (int k = 0; k < 4; k++)
+            {
+                var next = new Dictionary<int, (float score, int[] ys)>();
+                foreach (var (y0, (score, ys)) in layer)
+                    for (int dy = -reach; dy <= reach; dy += step)
+                    {
+                        int ny = y0 + dy;
+                        if (ny < 120 || ny > size - 120) continue;
+                        var leg = MainLeg(k, y0, ny);
+                        if (net.CheckTrack(leg) != null) continue;
+                        float sc = score + Score(new[] { leg });
+                        if (!next.TryGetValue(ny, out var cur) || sc > cur.score) next[ny] = (sc, ys.Append(ny).ToArray());
+                    }
+                layer = next;
+            }
+            if (layer.Count == 0) return null;
+            return layer.Values.OrderByDescending(v => v.score).First();
         }
-        if (layer.Count == 0) { res.Problem = "No clear route for a main line"; return; }
-        var best = layer.Values.OrderByDescending(v => v.score).First().ys;
+        (float score, int[] ys)? found = null; bool foundVert = false;
+        foreach (var (startStep, reach, step) in new[] { (20, 200, 40), (10, 260, 20) })
+        {
+            foreach (bool v in new[] { false, true })
+            {
+                vert = v;
+                var r = Search(startStep, reach, step);
+                if (r != null && (found == null || r.Value.score > found.Value.score * (v ? 1.15f : 1f))) { found = r; foundVert = v; }
+            }
+            if (found != null) break;
+        }
+        if (found == null) { res.Problem = "No clear route for a main line"; return; }
+        vert = foundVert;
+        var best = found.Value.ys;
         var mainTracks = new List<int>();
         for (int i = 0; i < 4; i++)
         {
@@ -105,24 +125,24 @@ public static class DemoRail
         {
             var from = new Vector2(cols[j], best[j]);
             var end = new Vector2(from.X + dx * heading, from.Y + dy * sign);
-            var turn = new CubicBezier(from, from + new Vector2(dx * 0.55f * heading, 0), end - new Vector2(0, dy * 0.55f * sign), end);
+            var turn = new CubicBezier(T(from), T(from + new Vector2(dx * 0.55f * heading, 0)), T(end - new Vector2(0, dy * 0.55f * sign)), T(end));
             if (end.Y < 150 || end.Y > size - 150 || net.CheckTrack(turn) != null) continue;
             for (int x1 = -200; x1 <= 200; x1 += 40)
             {
                 var mid = new Vector2(end.X + x1, end.Y + 480 * sign);
                 if (mid.Y < 100 || mid.Y > size - 100 || mid.X < 100 || mid.X > size - 100) continue;
-                var leg1 = S(end, mid, false);
+                var leg1 = S(T(end), T(mid), vert);
                 if (net.CheckTrack(leg1) != null) continue;
                 float sc1 = Score(new[] { turn, leg1 });
-                if (sc1 > bScore) { bScore = sc1; bBest = new[] { turn, leg1 }; J = from; bHeading = heading; }
+                if (sc1 > bScore) { bScore = sc1; bBest = new[] { turn, leg1 }; J = T(from); bHeading = heading; }
                 for (int x2 = -200; x2 <= 200; x2 += 40)
                 {
                     var far = new Vector2(mid.X + x2, Math.Clamp(mid.Y + 420 * sign, 90, size - 90));
                     if (MathF.Abs(far.Y - mid.Y) < 250 || far.X < 100 || far.X > size - 100) continue;
-                    var leg2 = S(mid, far, false);
+                    var leg2 = S(T(mid), T(far), vert);
                     if (net.CheckTrack(leg2) != null) continue;
                     float sc2 = Score(new[] { turn, leg1, leg2 });
-                    if (sc2 > bScore) { bScore = sc2; bBest = new[] { turn, leg1, leg2 }; J = from; bHeading = heading; }
+                    if (sc2 > bScore) { bScore = sc2; bBest = new[] { turn, leg1, leg2 }; J = T(from); bHeading = heading; }
                 }
             }
         }
@@ -166,22 +186,27 @@ public static class DemoRail
         res.BranchStations.AddRange(Stations(branchTracks, 3, res.MainStations));
 
         // ---- the depot: on the main line, out of the way
-        var spots = new List<(float score, Vector2 click)>();
-        foreach (int id in mainTracks)
+        // (the branch is the fallback: its trains reach the main line by changing ends at a station)
+        foreach (var tracks in new[] { mainTracks, branchTracks })
         {
-            var t = net.Tracks[id];
-            for (float s = RailNetwork.EndMargin; s <= t.Length - RailNetwork.EndMargin; s += 60)
+            var spots = new List<(float score, Vector2 click)>();
+            foreach (int id in tracks)
             {
-                var p = t.Center.PointAt(s);
-                if (res.MainStations.Concat(res.BranchStations).Any(o => Vector2.Distance(o.Pos, p) < 300)) continue;
-                var left = Geo.Left(t.Center.DirAt(s));
-                foreach (var click in new[] { p + left * 20, p - left * 20 })
-                    if (net.NearestTrack(click, 50, out _) == id) spots.Add((Near(p, 300), click));
+                var t = net.Tracks[id];
+                for (float s = RailNetwork.EndMargin; s <= t.Length - RailNetwork.EndMargin; s += 20)
+                {
+                    var p = t.Center.PointAt(s);
+                    if (res.MainStations.Concat(res.BranchStations).Any(o => Vector2.Distance(o.Pos, p) < 240)) continue;
+                    var left = Geo.Left(t.Center.DirAt(s));
+                    foreach (var click in new[] { p + left * 20, p - left * 20 })
+                        if (net.NearestTrack(click, 50, out _) == id) spots.Add((Near(p, 300), click));
+                }
             }
-        }
-        foreach (var (_, click) in spots.OrderBy(c => c.score))
-        {
-            res.Depot = city.BuildTrainDepot(click);
+            foreach (var (_, click) in spots.OrderBy(c => c.score))
+            {
+                res.Depot = city.BuildTrainDepot(click);
+                if (res.Depot != null) break;
+            }
             if (res.Depot != null) break;
         }
         res.Crossings = net.Tracks.Where(t => t.Alive).Sum(t => t.Crossings.Count);
@@ -190,9 +215,9 @@ public static class DemoRail
 
         // ---- train lines: the main line from edge to edge, and a local service off the branch
         city.Transit.RebuildNow();
-        var west = city.PortalStopNear(new Vector2(cols[0], best[0]));
-        var east = city.PortalStopNear(new Vector2(cols[4], best[4]));
-        var inOrder = res.MainStations.OrderBy(s => s.Pos.X).ToList();
+        var west = city.PortalStopNear(T(new Vector2(cols[0], best[0])));
+        var east = city.PortalStopNear(T(new Vector2(cols[4], best[4])));
+        var inOrder = res.MainStations.OrderBy(s => T(s.Pos).X).ToList();
         var stops = inOrder.Select(s => s.Stop).ToList();
         if (west >= 0) stops.Insert(0, west);
         if (east >= 0) stops.Add(east);
@@ -205,7 +230,7 @@ public static class DemoRail
         {
             // from the end of the branch, through the junction, and on along the main line the way the junction faces
             var branch = res.BranchStations.OrderByDescending(s => Vector2.Distance(s.Pos, J)).Select(s => s.Stop).ToList();
-            branch.AddRange(inOrder.Where(s => (s.Pos.X - J.X) * -bHeading > 60).OrderBy(s => MathF.Abs(s.Pos.X - J.X)).Select(s => s.Stop));
+            branch.AddRange(inOrder.Where(s => (T(s.Pos).X - T(J).X) * -bHeading > 60).OrderBy(s => MathF.Abs(T(s.Pos).X - T(J).X)).Select(s => s.Stop));
             // and off the map that way too, so its trains don't stand at a main-line platform while they change ends
             int beyond = bHeading < 0 ? east : west;
             if (beyond >= 0) branch.Add(beyond);

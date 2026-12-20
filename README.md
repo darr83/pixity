@@ -1,7 +1,7 @@
-# Millbrook – version 1 release candidate (Phases 1 to 6)
+# Millbrook – version 1 plus the railway (Phases 1 to 7)
 
 A free-form city builder for **Godot 4.8 .NET** (C#, .NET 10), drawn in a clean, modern low-poly style.
-This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people), Phase 3 (life and services), Phase 4 (getting around), Phase 5 (economy and society) and Phase 6 (life and polish), which makes it the version 1 release candidate.
+This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people), Phase 3 (life and services), Phase 4 (getting around), Phase 5 (economy and society) and Phase 6 (life and polish), which made the version 1 release candidate, and Phase 7, the railway, the first thing after version 1.
 
 ## Opening it
 
@@ -20,9 +20,10 @@ Keep the whole folder together: the game project references the simulation libra
 | Zoom | Mouse wheel, `+` / `-` |
 | Rotate 90° | `Q` / `E` |
 | Speed | `Space` pause, `1` `2` `3` (10×, 60×, 240× time-lapse) |
-| Tools | `I` inspect, `R` roads, `O` roundabout, `Z` zoning, `V` services, `T` transport, `J` junctions, `B` bulldoze, `Esc` back to inspect |
+| Tools | `I` inspect, `R` roads, `O` roundabout, `Z` zoning, `V` services, `T` transport, `J` junctions, `Y` railway, `B` bulldoze, `Esc` back to inspect |
 | Transport | `1`–`8`: bus stop, tram stop, taxi rank, tram rails, footpath, new bus line, new tram line, remove. Lines: click stops in order, `Enter` or double-click to create, click the first stop again for a circular line |
-| Lines | `L` opens lines and timetables: vehicles, headways (peak, off-peak, evening, Sunday), fares, double-deckers, colour; taxi licences, fare cap and car park charge |
+| Railway | `Y`, then `1`–`5`: track, station, depot, new train line, remove. Track: click the start and the end (`C` adds a bend point); it snaps to track and joins it smoothly; right-click stops. Train line: click stations in order, `Enter` or double-click to create |
+| Lines | `L` opens lines and timetables: vehicles, headways (peak, off-peak, evening, Sunday), fares, double-deckers, carriages per train, colour; taxi licences, fare cap and car park charge |
 | Roads | `1`–`9` road type, `C` straight/curved, `K` kerbside (bays, pay & display, yellow lines), `G` bike lanes, `U` upgrade mode, `Shift` snaps angles to 15°, `Alt` frees a bend from the road end, right-click stops |
 | Upgrade roads | In upgrade mode (`U`) click a road to change it to the chosen type, kerbside and bike lanes; `Shift`-click changes the whole street; click a one-way street again to turn it round |
 | Roundabout | `[` `]` or Ctrl+wheel to resize |
@@ -121,6 +122,25 @@ Open the **Junctions** tool (`J`) and click any junction where three or more roa
 - **Crossings.** A **zebra** (£4,000: stripes and flashing beacons) makes drivers stop for anyone crossing or about to step out. A **push-button crossing** (£15,000) makes walkers wait for the green man, and gives traffic at least 15 seconds between. At traffic lights a push-button crossing becomes a stage of the lights when all traffic is held. Crossings go on any arm of a junction (from the panel), or anywhere along a road with the crossing buttons, which cuts the road in two at that point.
 - **Walkers** now go round the corners of a junction and cross each road kerb to kerb, instead of cutting through the middle. They pick the side of each street that means the least crossing, and they go a little out of their way to use a zebra or push-button crossing rather than cross a main road without one.
 
+## The railway (Phase 7)
+
+Open the **Railway** tool (`Y`). It has five modes.
+
+- **Track** (£3,200 a metre, £12,200 on a viaduct over water). Click where it starts and where it ends. It is always double track, drawn like a road but with gentle curves only (radius 140 m or more) and gentle slopes. Start or finish on track that is already there and the new piece leaves along its line, which is how you carry a line on and how you make a junction or a branch. The preview is green with the length and cost, or red with the reason it can't be built. Roads the track crosses get a **level crossing** with barriers and flashing lights. Take the track to the edge of the map and it joins the **main line** to the rest of the country.
+- **Station** (£2.5m). Click beside a straight or gently curved stretch. You get two 170 m platforms (long enough for eight carriages), canopies, a footbridge and a station building on the side you clicked, with a path to the nearest road. People walk to a station from up to 800 m; buses, trams and taxi ranks nearby bring more, and the journey planner mixes train, bus and tram in one trip.
+- **Depot** (£6m). Sidings and a shed for six trains. Trains come out of it in the morning and go back at night.
+- **New train line.** Click stations in the order the trains call. The yellow markers at the edge of the map are the main line: start or end a line there and its trains run off the map and come back. In **Lines and timetables** (`L`) a train line has the same settings as a bus line (trains, how often at peak, off-peak, evening and Sunday, fare, colour) plus **carriages**: 3 to 8, 100 passengers each, so 300 to 800 a train.
+- **Remove** lifts a stretch of track, a station or a depot.
+
+How it runs:
+
+- **Signals.** The line is cut into blocks of about 320 m and a junction is a block of its own. Only one train is ever in a block; a train brakes to a stand at a red signal and goes when the block ahead clears. Signal lamps show red or green. Trains keep to the left-hand line and change ends at a terminus.
+- **Level crossings.** The barriers come down about half a minute before a train arrives and go up once it has passed. Cars, buses and lorries queue at them.
+- **Trains from outside.** Once a running train line reaches the edge of the map, some of the city's **tourists** (45%), **commuters** into the city (40%) and residents with **jobs elsewhere** (30%) travel by train instead of by road. Away fans and festival crowds come by train too, and a rail link lifts the town's draw for visitors by a quarter. They pay 2.5 times the line's fare (a longer journey). The main-line marker shows how many are waiting to come in.
+- **Money.** Each carriage costs £4,000 a month to lease and 30p a minute to run. Track costs £1.20 a metre a month, a station £12,000 and a depot £30,000 (staff and maintenance). Fares go to the council like bus fares.
+- The **demo town** and **demo city** come with a railway: a main line across the map with stations, a branch, a depot and two train lines.
+- Saves from before this update load with no railway (save format 8).
+
 ## Building polish
 
 - **Zone outlines** snap to junctions and road ends (amber ring), the corners of zones and lots already there (so plots next door share a corner and leave no gap), the middle of a road, and blue guide lines square to the last edge or to the road you started from. Coming back to a road, the point squares itself off the last one. Clicking the first point again closes the plot.
@@ -150,6 +170,7 @@ Results from this build:
 | Phase 4: 50,000 sims through the rush hour | 54,194 people; 05:30–10:00 averages 0.07 ms of simulation per tick (p99 0.3 ms), so even at ×240 the simulation takes about 0.6 ms of a 16.7 ms frame. All 25,333 workers got to work, 5% late, 8 car trips failed; 4,190 bus and tram boardings, 41 riders gave up waiting |
 | Phase 5: a 20-year headless run stays stable | The 54,197-person city ran 20 game years in fast-forward (19 min), with a save and load at year 10. Each year every reading stayed in range: population 56k–68k (it levels off at about 68k), unemployment 14% falling to 7%, 95–99% of businesses trading (271 closures, 263 re-lets), 23–350 people homeless, crime 32–44 per 1,000 a year with 12–13% solved, happiness 59–60, approval 46–57, wages and rents within bounds. Memory 48 → 57 MB over years 2–9 and 60 → 70 MB over years 11–20 (about 1 KB per resident), with 16,126 person slots reused |
 | Phase 6: life stays balanced for 20 years (version 1 release candidate) | The 54,197-person city with its leisure quarter, football club, events and visitors ran 20 game years (24 min) with a save and load at year 10, the finance officer on. Funds stayed between £3.2m and £60.5m (they ended at over £1bn before balancing); the council made £1–8 a resident a month, council tax stayed at 85–95%, happiness 64–70, approval 50–60. Population 56k–68k. The club played 21 seasons (it tops its league but can't go up until stands are added), 2,128 events were held, the attraction score rose from 54 to 66–69 and visitors from about 5,000 to 7,500–11,500 a month. The Phase 5 gate (no finance officer) still passes, ending at £107m |
+| Phase 7: the railway carries the city | The 54,197-person city gets a railway from the demo builder (2.1 km of main line edge to edge, a 0.9 km branch, 5 stations, a depot, 2 level crossings, two train lines). Four full days are driven tick by tick with a save and load after the first, then a year in fast-forward. No two trains were ever in one block. Residents' train trips grew from 106 on day 1 to 856 on day 4, and about 100–200 people a day came in from outside and went home again; both lines ran 100% on time; drivers were held at level crossings about 250–330 times a day and work attendance stayed at 100%. After the year the council's funds had gone from £1.9m to £14.0m, with 113,562 arrivals by train and railway upkeep of £93,550 a month |
 | Phase 3: the town's services keep up for 120 days (with a save and load halfway) | 100% school and work attendance, GP waits under half a day, fire 3.4 / police 3.9 / ambulance 3.8 min average response, all funerals kept up, power and water everywhere, council in surplus |
 
 **Frame rate.** The 60 fps half of the gate needs a real graphics card, so there is a benchmark that builds the 50k city, runs it to the rush hour and measures every frame at ×10 and ×60:
@@ -172,6 +193,7 @@ The Phase 6 play-through starts a new game with the tutorial and follows every s
 godot --path . -- --playtest=/path/for/screenshots
 godot --path . -- --demo --weather=snow --shot=snow.png --zoom=2      # one screenshot in any weather (sunny, cloudy, showers, rain, fog, snow, heatwave)
 godot --path . -- --junctionshots=/path/for/screenshots              # junction control, crossings in use, the junction tool and zone snapping
+godot --path . -- --railshots=/path/for/screenshots [--big]          # the railway: stations, trains, a level crossing, the depot and the railway tool
 ```
 
 ## Art style (clean look)
@@ -209,12 +231,20 @@ godot --path . -- --roadshots=/path/for/screenshots
 ## Layout
 
 ```
-src/Millbrook.Sim/    simulation (no Godot): Core, World, Roads, Nav, Traffic, Zoning, People, Services, Transport, Economy, Leisure (weather, sport, football, events, tourism, Gazette, advisers, tutorial), Save, StartingMap, DemoTown
+src/Millbrook.Sim/    simulation (no Godot): Core, World, Roads, Nav, Traffic, Zoning, People, Services, Transport, Economy, Leisure (weather, sport, football, events, tourism, Gazette, advisers, tutorial), Rail (track, signals, trains, main line), Save, StartingMap, DemoTown, DemoRail
 tests/Millbrook.Tests tiny test runner, unit tests and phase gates
 project.godot         Godot project (top folder): Millbrook.csproj, scenes, scripts/Render, scripts/Tools, scripts/Ui, scripts/Audio, scripts/Testing, shaders
 ```
 
 ## Known limits (planned for after version 1)
+
+- Railway: people who come in from outside by train are counted at the station, not drawn walking through the town, and railway staff are a monthly cost, not jobs for residents. A small town with no tourists and no commuters gets no outside passengers; the demo town's railway is quiet for that reason.
+- Railway: on the first day after a line opens nobody from outside travels (they are booked each morning). Residents take a few days to switch to the train.
+- Railway: the track crosses roads on the level only. There are no bridges over roads or under them, no tunnels, and track can't cross other track except at a junction. Viaducts are for water.
+- Railway: a train that ends its run at a station on a through line stands in the platform while it changes ends, which holds up the train behind. End a line at the end of the track, or run it off the map.
+- Railway: laying or lifting track sends every train back to the depot while the timetables are redrawn. All track is double, there are no sidings other than the depot's, and no freight trains.
+- Railway: on hilly ground the land is cut and banked up bluntly along the track, which leaves bare grey slopes, and a road meets a level crossing at whatever slope it had. Barriers are a single arm on each side.
+- Railway: the demo town's own train fares don't cover the lease of its trains; the city's main line pays its way through outside passengers. Trains mid-journey when you save start again from the depot on load.
 
 - Events don't close roads: a carnival parade is a crowd in the market square, not a procession down the high street.
 - Football is one club in a fictional pyramid; other teams exist only as names and results. Concerts and festivals are drawn as a crowd, a stage and lights, not as performers.
@@ -229,7 +259,7 @@ project.godot         Godot project (top folder): Millbrook.csproj, scenes, scri
 - Business rent goes to landlords outside the city; the state pension is paid by central government. Losing an election is a warning only (sandbox).
 - Fast-forward (used by the 20-year test) times journeys instead of driving them; it isn't offered in the game yet.
 - Community service tidies the streets (less litter) but the work parties aren't drawn yet.
-- The railway comes after version 1, as planned. No bus lanes, park and ride or bus stations yet.
+- No bus lanes, park and ride or bus stations yet.
 - Roads: parking bays, yellow lines and bike lanes are always on both sides of a road. Bike lanes stop at junctions. Cyclists ride beside the traffic but cars don't slow for them.
 - Roads: which bays are taken isn't saved, so after loading the bays start empty and fill again as people drive.
 - Roads: an upgrade that widens a road along terraced houses can still clear them when the room runs out (terraces have short front gardens); the preview shows those lots in red before you click.
