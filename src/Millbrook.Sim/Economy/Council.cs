@@ -23,14 +23,19 @@ public sealed class Council
     /// <summary>The finance officer keeps the books near balance by nudging council tax each month (a policy the player can switch on).</summary>
     public bool AutoBalance;
 
-    /// <summary>Called after each month's accounts: moves council tax 5% towards a small surplus.</summary>
+    /// <summary>Called after each month's accounts: looks at the last three months (one-off building and
+    /// borrowing left out) and moves council tax 5% towards a small surplus.</summary>
     public void Balance(int residents)
     {
-        if (!AutoBalance || History.Count == 0 || residents <= 0) return;
-        var m = History[^1];
-        double net = (m.Income - m.Spending - m.LoanIn - m.LotSales + m.ServiceBuilding + m.RoadBuilding) / residents;
-        if (net < 2 || Funds < 0) TaxRate = Math.Min(1.5, TaxRate + 0.05);
-        else if (net > 20 && Funds > 5_000_000) TaxRate = Math.Max(0.5, TaxRate - 0.05);
+        if (!AutoBalance || History.Count < 3 || residents <= 0) return;
+        double net = 0;
+        for (int i = History.Count - 3; i < History.Count; i++)
+        {
+            var m = History[i];
+            net += (m.Income - m.Spending - m.LoanIn - m.LotSales + m.ServiceBuilding + m.RoadBuilding) / residents / 3;
+        }
+        if (net < 0 || Funds < 0) TaxRate = Math.Min(1.5, TaxRate + 0.05);
+        else if (net > 12 && Funds > 5_000_000) TaxRate = Math.Max(0.5, TaxRate - 0.05);
         TaxRate = Math.Round(TaxRate, 2);
     }
     public double UtilityBillHome = 55, UtilityBillPerJob = 6;

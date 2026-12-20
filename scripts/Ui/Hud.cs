@@ -60,19 +60,33 @@ public partial class Hud : Control
         _demandR = DemandBar(bars, UiKit.Mint); _demandC = DemandBar(bars, UiKit.Blue); _demandI = DemandBar(bars, UiKit.Amber);
         UiKit.Button(bar, "Lines", () => { if (_linesPanel.Visible) _linesPanel.Visible = false; else OpenLines(-1); }, false, 0);
         UiKit.Button(bar, "Council", ToggleBudget, false, 0);
-        Button soundBtn = null;
-        soundBtn = UiKit.Button(bar, "Sound", () => { if (_game.Audio != null) Toast(_game.Audio.CycleVolume() + (_game.Audio.Music ? " · music on (N toggles)" : "")); }, false, 0);
-        UiKit.Button(bar, "Save", () => _game.SaveGame(), false, 0);
-        UiKit.Button(bar, "Load", () => _game.LoadGame(), false, 0);
-        var newGame = new PopupMenu();
-        newGame.AddItem("Empty map (one road in)", 0);
-        newGame.AddItem("Demo town (10,000 people)", 1);
-        newGame.AddItem("Demo city (54,000 people)", 2);
-        newGame.AddItem("Empty map with the tutorial", 3);
-        newGame.IdPressed += id => { if (id is 0 or 3) _game.NewCity(false, tutorial: id == 3); else _game.NewCity(true, big: id == 2); };
-        AddChild(newGame);
-        Button newBtn = null;
-        newBtn = UiKit.Button(bar, "New game", () => newGame.Popup(new Rect2I((Vector2I)(newBtn.GlobalPosition + new Vector2(0, newBtn.Size.Y + 4)), Vector2I.Zero)), false, 0);
+        // one Game menu: save, load, new games and sound
+        var menu = new PopupMenu();
+        menu.AddItem("Save (F5)", 10);
+        menu.AddItem("Load (F9)", 11);
+        menu.AddSeparator();
+        menu.AddItem("New game: empty map (one road in)", 0);
+        menu.AddItem("New game: empty map with the tutorial", 3);
+        menu.AddItem("New game: demo town (10,000 people)", 1);
+        menu.AddItem("New game: demo city (54,000 people)", 2);
+        menu.AddSeparator();
+        menu.AddItem("Sound volume", 20);
+        menu.AddItem("Music on/off (N)", 21);
+        menu.IdPressed += id =>
+        {
+            switch (id)
+            {
+                case 10: _game.SaveGame(); break;
+                case 11: _game.LoadGame(); break;
+                case 0 or 3: _game.NewCity(false, tutorial: id == 3); break;
+                case 1 or 2: _game.NewCity(true, big: id == 2); break;
+                case 20: if (_game.Audio != null) Toast(_game.Audio.CycleVolume()); break;
+                case 21: if (_game.Audio != null) { _game.Audio.Music = !_game.Audio.Music; Toast(_game.Audio.Music ? "Music on" : "Music off"); } break;
+            }
+        };
+        AddChild(menu);
+        Button menuBtn = null;
+        menuBtn = UiKit.Button(bar, "Game ▾", () => menu.Popup(new Rect2I((Vector2I)(menuBtn.GlobalPosition + new Vector2(-180, menuBtn.Size.Y + 4)), Vector2I.Zero)), false, 0);
         SetupLife(bar, _date);
 
         // tool rail

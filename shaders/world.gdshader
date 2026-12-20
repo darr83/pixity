@@ -23,7 +23,7 @@ void fragment() {
 	float up = clamp(world_n.y, 0.0, 1.0);
 	// greens: leaves (not flat) turn orange and brown; flat grass yellows a little; everything green dulls in winter
 	float green = clamp((c.g - max(c.r, c.b)) * 8.0, 0.0, 1.0);
-	float leafy = 1.0 - smoothstep(0.82, 0.97, up);
+	float leafy = 1.0 - smoothstep(0.6, 0.8, up);   // hillsides stay green; foliage has steep faces
 	vec3 turned = vec3(c.g * 1.25, c.g * 0.62, c.b * 0.4);
 	c = mix(c, turned, green * autumn * (0.75 * leafy + 0.18));
 	float lum = dot(c, vec3(0.3, 0.59, 0.11));
@@ -31,9 +31,11 @@ void fragment() {
 	// rain: darker, a touch glossier
 	c *= 1.0 - 0.18 * wet;
 	// snow lies on anything facing up, thinner on dark roads (they're gritted and driven on)
-	float dark = 1.0 - smoothstep(0.04, 0.12, lum);
-	float lying = snow * smoothstep(0.55, 0.85, up) * (1.0 - 0.75 * dark);
-	c = mix(c, vec3(0.93, 0.95, 0.98), lying);
+	// roads and tarmac: dark, colourless surfaces (works whether the colours arrive linear or not)
+	float sat = max(max(c.r, c.g), c.b) - min(min(c.r, c.g), c.b);
+	float dark = (1.0 - smoothstep(0.035, 0.07, sat)) * (1.0 - smoothstep(0.4, 0.5, lum));
+	float lying = snow * smoothstep(0.55, 0.85, up) * (1.0 - 0.85 * dark);
+	c = mix(c, vec3(0.86, 0.89, 0.94), lying * 0.92);
 	ALBEDO = c * tint;
 	ROUGHNESS = mix(0.88, 0.45, wet * up);
 	SPECULAR = 0.25 + 0.25 * wet;

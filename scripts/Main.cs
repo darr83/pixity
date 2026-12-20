@@ -35,6 +35,7 @@ public partial class Main : Node
     public DataOverlay Data;
     Overlay _overlay;
     ShaderMaterial _world3d;
+    public WeatherView WeatherFx => _weather;
     WeatherView _weather;
     public MillbrookGame.Audio.AudioManager Audio;
     DirectionalLight3D _sun;
@@ -117,6 +118,15 @@ public partial class Main : Node
         NewCity(demo, setupHud: false);
         Hud.Setup(this);
 
+        // --weather=rain|snow|fog|sunny forces the sky (handy with --shot)
+        if (args.FirstOrDefault(a => a.StartsWith("--weather="))?.Split('=')[1] is { } wx && Enum.TryParse<Millbrook.Leisure.Sky>(wx, true, out var sky))
+        {
+            City.Weather.Force = sky; City.Weather.Daily(City.Clock.Day);
+            if (sky == Millbrook.Leisure.Sky.Snow) City.Weather.SnowCover = 1;
+            if (sky == Millbrook.Leisure.Sky.Rain) City.Weather.RainNow = 1;
+            if (sky == Millbrook.Leisure.Sky.Fog) City.Weather.FogNow = 0.9f;
+            _weather.Snap = true;
+        }
         if (args.Any(a => a.StartsWith("--benchmark")))
         {
             var file = args.First(a => a.StartsWith("--benchmark")).Split('=').ElementAtOrDefault(1) ?? "user://benchmark.txt";
@@ -139,6 +149,11 @@ public partial class Main : Node
         {
             int Arg(string name) => int.TryParse(args.FirstOrDefault(a => a.StartsWith(name))?.Split('=')[1], out int v) ? v : -1;
             AddChild(new Testing.Shot { Game = this, File = args.First(a => a.StartsWith("--shot=")).Split('=')[1], Zoom = Arg("--zoom="), Yaw = Arg("--yaw=") });
+        }
+        else if (args.Any(a => a.StartsWith("--playtest")))
+        {
+            var dir = args.First(a => a.StartsWith("--playtest")).Split('=').ElementAtOrDefault(1) ?? "user://playtest";
+            AddChild(new Testing.PlayTest { Game = this, OutDir = dir });
         }
         else if (args.Any(a => a.StartsWith("--autotest")))
         {

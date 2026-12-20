@@ -30,7 +30,7 @@ public partial class Hud
         _weather = UiKit.Label(bar, "", 14, UiKit.Blue);
         bar.MoveChild(_weather, dateNeighbour.GetIndex() + 1);
         _lifeBtn = UiKit.Button(bar, "Town life", () => ToggleLife(-1), false, 0);
-        bar.MoveChild(_lifeBtn, bar.GetChildCount() - 5);
+        bar.MoveChild(_lifeBtn, bar.GetChildCount() - 2);
 
         _lifePanel = new PanelContainer { Visible = false };
         _lifePanel.AnchorLeft = 0.5f; _lifePanel.AnchorRight = 0.5f; _lifePanel.OffsetLeft = -340; _lifePanel.OffsetRight = 340; _lifePanel.OffsetTop = 72;
@@ -216,7 +216,7 @@ public partial class Hud
         var c = _game.City; var f = c.Football;
         if (!f.Active) { UiKit.Label(_life, $"Build a football ground (Services → Leisure) and {Football.ClubName} will start playing the next August.", 14); return; }
         UiKit.Label(_life, $"{Football.ClubName} · {f.DivisionName}", 16, UiKit.Mint);
-        UiKit.Small(_life, f.InSeason ? $"Season {f.SeasonNo + 1} · {Ordinal(f.Position)} · form {(f.Form.Length == 0 ? "–" : f.Form)} · squad strength {f.Squad:F0} · town mood {f.Mood:+0.0;-0.0;0}"
+        UiKit.Small(_life, f.InSeason ? $"Season {f.SeasonNo} · {Ordinal(f.Position)} · form {(f.Form.Length == 0 ? "–" : f.Form)} · squad strength {f.Squad:F0} · town mood {f.Mood:+0.0;-0.0;0}"
                                        : $"Between seasons · next season starts {Millbrook.Core.GameClock.Epoch.AddDays(f.NextSeasonDay):d MMMM yyyy}");
         if (f.LastReport.Length > 0) UiKit.Label(_life, f.LastReport, 13);
         if (f.NextOurs is { } nx) UiKit.Label(_life, $"Next: {f.Describe(nx)}, {Millbrook.Core.GameClock.Epoch.AddDays(nx.Day):ddd d MMM}, {(int)nx.Hour}:{(int)((nx.Hour % 1) * 60):00}" + (nx.Home == f.Us ? $" · about {f.ExpectedCrowd(nx):N0} expected" : ""), 13, UiKit.Amber);
@@ -224,7 +224,7 @@ public partial class Hud
         var grow = new HBoxContainer(); _life.AddChild(grow);
         UiKit.Label(grow, $"Ground: {f.Capacity:N0} seats", 13);
         if (f.StandLevel < Football.StandCost.Length - 1)
-            UiKit.Button(grow, $"Build the {Football.StandNames[f.StandLevel + 1].ToLower()} (£{Football.StandCost[f.StandLevel + 1] / 1e6:F1}m)", () => { var err = f.UpgradeStand(); Toast(err ?? "Work starts on the new stand"); RebuildLife(); }, false, 0);
+            UiKit.Button(grow, $"Build the {Football.StandNames[f.StandLevel + 1]} (£{Football.StandCost[f.StandLevel + 1] / 1e6:F1}m)", () => { var err = f.UpgradeStand(); Toast(err ?? "Work starts on the new stand"); RebuildLife(); }, false, 0);
         int need = Football.GroundNeeded[Math.Min(f.Division + 1, Football.GroundNeeded.Length - 1)];
         if (need > f.Capacity) UiKit.Small(_life, $"Promotion needs a ground of {need:N0}: a club that goes up without one stays down.");
         var trow = new HBoxContainer(); _life.AddChild(trow);

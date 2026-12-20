@@ -732,7 +732,7 @@ public partial class ServiceView : Node3D
             bool built = s == 0 || s <= lvl || (s == 3 && lvl >= 3);
             if (s == 3 && lvl < 3) { // a low terrace along the road until the last end is built
                 StandSteps(mb, l, sides[s], g, 3, 0.9f, Pal.Concrete, full * 0.6f, seed + 9); continue; }
-            if (!built) { Ground(mb, R(l, sides[s].u0, sides[s].v0, sides[s].u1, sides[s].v1), g + 0.02f, Pal.Concrete); continue; }
+            if (!built) { Ground(mb, R(l, sides[s].u0, sides[s].v0, sides[s].u1, sides[s].v1), g + 0.02f, Pal.GrassD); continue; }   // a grass bank where a stand will go
             int rows = 5 + Math.Min(lvl, 3) * 2 + (s == 0 ? 2 : 0) + (lvl >= 4 ? 4 : 0);
             float top = StandSteps(mb, l, sides[s], g, rows, 0.75f, s % 2 == 0 ? Claret : Sky.Darkened(0.2f), full, seed + (uint)s);
             // the roof: a thin slab held up at the back
@@ -859,6 +859,81 @@ public partial class ServiceView : Node3D
                 var smoke = new Color(0.36f, 0.37f, 0.39f).Lerp(new Color(0.62f, 0.63f, 0.65f), i / 7f);
                 float sz = 0.9f + i * 0.25f;
                 mb.Cylinder(p + new SV2(1.2f, -1.2f) * (1 + i * 0.7f), sz, roof + tall + i * 1.4f, roof + tall + i * 1.4f + sz * 1.3f, smoke, smoke.Lightened(0.08f), 8);
+            }
+        }
+        // the match: two teams and a ball on the pitch while a home game is on
+        var fb = _city.Football;
+        if (fb.Ground is { } ground && CrowdAt(ground.Id) > 0)
+        {
+            var lot = zm.Lots[ground.Lot];
+            float g = lot.Ground + 0.06f;
+            float t = (float)(_city.Clock.Seconds / 6.0);
+            var ball = new SV2(0.5f + 0.22f * Mathf.Sin(t * 0.7f) * Mathf.Cos(t * 0.23f), 0.5f + 0.18f * Mathf.Sin(t * 0.41f + 1));
+            for (int i = 0; i < 22; i++)
+            {
+                bool home = i < 11;
+                uint h = (uint)(i * 2654435761u);
+                float bu = 0.2f + 0.6f * ((h >> 3) % 100) / 100f, bv = 0.25f + 0.5f * ((h >> 11) % 100) / 100f;
+                if (i % 11 == 0) { bu = 0.5f; bv = home ? 0.26f : 0.74f; }            // the keepers stay home
+                // players drift towards the ball a little and jog about their spot
+                var spot = new SV2(bu, bv);
+                var at = SV2.Lerp(spot, ball, i % 11 == 0 ? 0.05f : 0.3f) + 0.015f * new SV2(Mathf.Sin(t * 2.3f + i), Mathf.Cos(t * 1.9f + i * 1.3f));
+                var p = lot.At(at.X, at.Y);
+                var kit = home ? (i % 11 == 0 ? Pal.Mustard : Claret) : (i % 11 == 0 ? Pal.Teal : Pal.White);
+                mb.Box(p, Across(lot), 0.25f, 0.18f, g, g + 1.0f, home ? Pal.White : Pal.Navy, kit);  // shorts
+                mb.Box(p, Across(lot), 0.28f, 0.2f, g + 1.0f, g + 1.55f, kit, kit);                  // shirt
+                mb.Box(p, Across(lot), 0.13f, 0.13f, g + 1.55f, g + 1.85f, new Color("e0b9a0"), new Color("4a3628"));
+            }
+            mb.Cylinder(lot.At(ball.X, ball.Y), 0.25f, g, g + 0.45f, Pal.White, Pal.White, 6);
+        }
+        // events: a crowd on the venue (one figure for about every 12 people), with a stage, a bonfire or stalls
+        foreach (var e in _city.Events.Calendar)
+        {
+            if (e.State != Millbrook.Leisure.EventState.On || e.Venue < 0) continue;
+            var vb = zm.Buildings[e.Venue];
+            if (!vb.Alive || !vb.IsService || vb.Service == ServiceType.Stadium && e.Type != Millbrook.Leisure.EventType.Concert) continue;
+            var lot = zm.Lots[vb.Lot];
+            float g = lot.Ground + 0.06f;
+            var t = e.Type;
+            var focus = new SV2(0.5f, 0.62f);
+            if (t is Millbrook.Leisure.EventType.MusicFestival or Millbrook.Leisure.EventType.Concert)
+            {
+                var st = R(lot, 0.35f, 0.82f, 0.65f, 0.95f);
+                mb.Prism(st, g, g + 1.4f, Pal.Ink, Pal.Ink, Pal.Asphalt);
+                mb.Box(lot.At(0.5f, 0.95f), Across(lot), 0.15f * SV2.Distance(lot.Corners[0], lot.Corners[1]), 0.3f, g, g + 6, Pal.Ink, Pal.Ink);
+                foreach (var u in new[] { 0.37f, 0.63f }) mb.Box(lot.At(u, 0.9f), Across(lot), 0.6f, 0.6f, g + 1.4f, g + 4.5f, Pal.Ink, new Color(1f, 0.4f, 0.7f, 0.3f));
+                focus = new SV2(0.5f, 0.7f);
+            }
+            else if (t == Millbrook.Leisure.EventType.BonfireNight)
+            {
+                var bp = lot.At(0.5f, 0.6f);
+                mb.Cone(bp, 4.5f, 0.3f, g, g + 4, Pal.Trunk, 8);
+                float fl = 0.7f + 0.3f * Mathf.Sin((float)_t * 7);
+                mb.Cone(bp, 3.2f, 0.1f, g + 1, g + 1 + 6 * fl, new Color(0.95f, 0.42f, 0.12f, 0.3f), 7);
+            }
+            else if (t is Millbrook.Leisure.EventType.SummerFair or Millbrook.Leisure.EventType.ChristmasLights)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    var p = lot.At(0.15f + i * 0.14f, 0.3f);
+                    var col = i % 2 == 0 ? new Color("d9443a") : Pal.White;
+                    mb.Box(p, Across(lot), 1.6f, 1.6f, g, g + 2.2f, Pal.White, col);
+                    mb.Cone(p, 1.9f, 0.1f, g + 2.2f, g + 3.4f, col, 4);
+                }
+            }
+            int n = Math.Clamp(Math.Max(e.Attended, e.Expected / 2) / 12, 10, 380);
+            float tt = (float)_t;
+            for (int i = 0; i < n; i++)
+            {
+                uint h = (uint)(e.Id * 7919 + i) * 2654435761u;
+                // gathered round the focus: closer in, thicker
+                float ang = ((h >> 4) % 1000) / 1000f * Mathf.Tau, rad = MathF.Sqrt(((h >> 14) % 1000) / 1000f) * 0.4f;
+                var uv = focus + new SV2(MathF.Cos(ang) * rad, MathF.Sin(ang) * rad * 0.8f - 0.12f);
+                uv = SV2.Clamp(uv, new SV2(0.06f, 0.08f), new SV2(0.94f, 0.92f));
+                var p = lot.At(uv.X, uv.Y) + 0.25f * new SV2(Mathf.Sin(tt * 1.3f + i), Mathf.Cos(tt * 1.1f + i * 0.7f));
+                var coat = Pal.Cars[(h >> 20) % (uint)Pal.Cars.Length];
+                mb.Box(p, Across(lot), 0.22f, 0.16f, g, g + 1.3f, coat.Darkened(0.3f), coat);
+                mb.Box(p, Across(lot), 0.12f, 0.12f, g + 1.3f, g + 1.6f, new Color("e0b9a0"), new Color("4a3628"));
             }
         }
         // bin bags piling up outside homes that missed their collection
