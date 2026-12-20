@@ -387,6 +387,9 @@ public sealed class City
         }
         Utilities.Hourly(Clock.HourOfDay);
         Education.Daily(Clock.Day);
+        // rebuild timetables and vehicle allocations now: in fast-forward the transit system never ticks,
+        // so without this nobody could plan a bus or tram ride (and no fares or leases) after loading
+        Transit.Tick(Clock.Seconds);
     }
 
     public void OnPersonLeaves(People.Person p)

@@ -930,6 +930,7 @@ public partial class ServiceView : Node3D
                 float ang = ((h >> 4) % 1000) / 1000f * Mathf.Tau, rad = MathF.Sqrt(((h >> 14) % 1000) / 1000f) * 0.4f;
                 var uv = focus + new SV2(MathF.Cos(ang) * rad, MathF.Sin(ang) * rad * 0.8f - 0.12f);
                 uv = SV2.Clamp(uv, new SV2(0.06f, 0.08f), new SV2(0.94f, 0.92f));
+                if (vb.Service == ServiceType.Park && SV2.Distance(lot.At(uv.X, uv.Y), lot.At(0.25f, 0.62f)) < 11) continue;   // not in the pond
                 var p = lot.At(uv.X, uv.Y) + 0.25f * new SV2(Mathf.Sin(tt * 1.3f + i), Mathf.Cos(tt * 1.1f + i * 0.7f));
                 var coat = Pal.Cars[(h >> 20) % (uint)Pal.Cars.Length];
                 mb.Box(p, Across(lot), 0.22f, 0.16f, g, g + 1.3f, coat.Darkened(0.3f), coat);

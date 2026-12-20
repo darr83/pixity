@@ -38,6 +38,25 @@ if (args.Length > 0 && args[0] == "budget-report")
     Console.WriteLine($"  INCOME {mo.Income:N0}  SPENDING {mo.Spending:N0}  net/res £{(mo.Income - mo.Spending) / city.Pop.Count:F1}");
     return 0;
 }
+if (args.Length > 0 && args[0] == "reload-report")
+{
+    // does saving and loading change the council's monthly accounts?
+    var a = Millbrook.Tests.Phase6Tests.Town(false, true, args.Contains("city"));
+    for (int i = 0; i < 2; i++) a.RunFor(Millbrook.Core.GameClock.At((a.Clock.Day / 30 + 1) * 30, 0.6) - a.Clock.Seconds);
+    var ms = new MemoryStream(); Millbrook.Save.SaveGame.Save(a, ms); ms.Position = 0;
+    var b = Millbrook.Save.SaveGame.Load(ms); b.Settings.FastForward = true;
+    for (int i = 0; i < 3; i++)
+    {
+        foreach (var c in new[] { a, b }) c.RunFor(Millbrook.Core.GameClock.At((c.Clock.Day / 30 + 1) * 30, 0.6) - c.Clock.Seconds);
+        var ma = a.Council.History[^1]; var mb = b.Council.History[^1];
+        Console.WriteLine($"month {i + 1}: pop {a.Pop.Count}/{b.Pop.Count}");
+        foreach (var f in typeof(Millbrook.Economy.Council.Month).GetFields())
+            if (f.FieldType == typeof(double)) { double x = (double)f.GetValue(ma)!, y = (double)f.GetValue(mb)!; if (Math.Abs(x - y) > Math.Max(5000, Math.Abs(x) * 0.05)) Console.WriteLine($"  {f.Name,-16} {x,14:N0} {y,14:N0}"); }
+        for (int k = 0; k < Millbrook.Economy.Council.Categories; k++) if (Math.Abs(ma.ServiceUpkeep[k] - mb.ServiceUpkeep[k]) > 1000) Console.WriteLine($"  upkeep {k} {ma.ServiceUpkeep[k],14:N0} {mb.ServiceUpkeep[k],14:N0}");
+        Console.WriteLine($"  net {(ma.Income - ma.Spending) / a.Pop.Count:F1} vs {(mb.Income - mb.Spending) / b.Pop.Count:F1}");
+    }
+    return 0;
+}
 if (args.Length > 0 && args[0] == "services-report")
 {
     var sw = System.Diagnostics.Stopwatch.StartNew();

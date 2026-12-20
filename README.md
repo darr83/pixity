@@ -1,14 +1,14 @@
-# Millbrook – Phases 1 to 5
+# Millbrook – version 1 release candidate (Phases 1 to 6)
 
 A free-form city builder for **Godot 4.8 .NET** (C#, .NET 10), drawn in a clean, modern low-poly style.
-This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people), Phase 3 (life and services), Phase 4 (getting around) and Phase 5 (economy and society).
+This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people), Phase 3 (life and services), Phase 4 (getting around), Phase 5 (economy and society) and Phase 6 (life and polish), which makes it the version 1 release candidate.
 
 ## Opening it
 
 1. Install the **.NET 10 SDK** (Godot 4.8 .NET requires it).
 2. Clone this repository (or download it as a zip), open **Godot 4.8 .NET**, choose *Import*, and pick `project.godot` in the top folder.
-3. Press **Build** (the hammer), then **Run**. A new game starts on an empty map: the valley, the river and one A-road coming in from the south edge, which is the city's link to the outside world (freight, imports and commuters use it). Everything else is yours to build. The full £1.5m starting funds are untouched.
-4. **New game** in the top bar offers an empty map, the ready-made demo town (about 10,000 people) or the demo city (54,000 people, used for the Phase 4 and 5 gates). Run with `godot --path . -- --demo` to open on the demo town, or add `--shot=file.png [--zoom=5]` to save one screenshot of the opening view and quit.
+3. Press **Build** (the hammer), then **Run**. A new game starts on an empty map: the valley, the river and one A-road coming in from the south edge, which is the city's link to the outside world (freight, imports and commuters use it). Everything else is yours to build, with £12m in the bank (enough for the first streets, power, water and a school).
+4. The **Game** menu in the top bar saves and loads, and starts a new game: an empty map, an empty map with the **tutorial**, the ready-made demo town (about 10,000 people) or the demo city (54,000 people, used for the Phase 4 to 6 gates). It also sets the sound volume and turns the music on and off. Run with `godot --path . -- --demo` to open on the demo town, or add `--shot=file.png [--zoom=5]` to save one screenshot of the opening view and quit.
 
 Keep the whole folder together: the game project references the simulation library in `src/`. The game's `Millbrook.csproj` leaves `src/` and `tests/` out of the game assembly, and `.gdignore` files keep them out of the Godot editor.
 
@@ -27,10 +27,12 @@ Keep the whole folder together: the game project references the simulation libra
 | Upgrade roads | In upgrade mode (`U`) click a road to change it to the chosen type, kerbside and bike lanes; `Shift`-click changes the whole street; click a one-way street again to turn it round |
 | Roundabout | `[` `]` or Ctrl+wheel to resize |
 | Zoning | Click points, double-click or `Enter` to confirm, `Backspace` undo point |
-| Services | `Tab` changes group (education, health, emergency, death care, utilities, transport, welfare, justice), `1`–`9` or Ctrl+wheel picks the building, click beside a road to build |
+| Services | `Tab` changes group (education, health, emergency, death care, utilities, transport, welfare, justice, leisure, tourism), `1`–`9` or Ctrl+wheel picks the building, click beside a road to build |
 | Council | **Council** in the top bar (or `M`): Budget (tax, service budgets, accounts, borrowing), Economy (jobs, wages, businesses), Housing, Welfare (benefit levels, strict/generous rules), Justice (case log) and Policies |
 | Overlays | Buttons at the bottom right: power, water, bins, health, schools, happiness, police, fire cover, bus & tram coverage, parking, land value, crime, jobs, money |
 | Inspect | Click a car, bus, tram, cab, van, lorry, walker, stop or building (shops and firms show their accounts); double-click or `F` follows a vehicle or walker |
+| Town life | **Town life** in the top bar (or `G`): advisers, events calendar (book and cancel events), the football club, visitors and the Gazette |
+| Sound | **Game ▾ → Sound volume** steps the volume; `N` turns the music on and off |
 | Save / load | `F5` / `F9` (saved to Godot's user folder) |
 
 ## What's in it
@@ -83,6 +85,19 @@ Keep the whole folder together: the game project references the simulation libra
 - **Fast-forward** mode for headless runs: journeys are timed rather than driven, so 20 years of the 54,000-person city take about 18 minutes. Slots of people who left long ago are reused, so memory doesn't grow.
 - The demo town gains a Job Centre, hostel, food bank, magistrates' court, probation office, CCTV and a distribution park; the city adds a business park, crown court and prison.
 
+**Phase 6 – life and polish**
+- **Seasons and weather**: spring, summer, autumn and winter follow the calendar, and each day rolls a sky (sunny, cloudy, showers, rain, fog, snow, heatwave) that comes in spells. Rain and snow make people less keen to walk or cycle, slow the traffic a little and keep crowds away from outdoor events; sunny days lift the mood. On screen the light greys over, rain and snow fall round the camera, fog closes in, snow settles on roofs and fields (roads stay clear), and the trees turn orange in autumn.
+- **Sport**: a park, playing fields, a leisure centre (with a free swimming policy for children and pensioners) and a football ground. Residents go and play, which keeps them healthier and happier. Regulars form local clubs (Sunday league football, cricket, running and swimming), and the Sunday league results are in the paper.
+- **Millbrook Town FC**: build the ground and the club starts the next August in a 24-team league, playing home and away on Saturdays and Tuesday evenings. Fans walk and drive to home games, away fans come by coach, and the pubs and takeaways near the ground do well. Results move the town's mood. Finish in the top two to go up, as long as the ground is big enough: add stands (five stages, 2,500 to 34,000 seats) from the Town life panel. The ground grows on screen with each stand; there are floodlights, a crowd in the stands and players on the pitch on match days.
+- **Events calendar**: the town holds its own weekly market, park runs, a summer fair, bonfire night, the Christmas lights switch-on, Remembrance Sunday and New Year's Eve. You can book a music festival, carnival parade, town 10k or concert, choosing the venue, size, stewards and police. Each event draws a crowd (residents and visitors), costs money to put on, brings in tickets and spending in nearby shops, and gets a rating: too many people for the venue, no stewards or trouble with no police all bring it down, and so does rain. Crowds, stages, stalls and bonfires appear on the venue.
+- **Tourism**: an attraction score from landmarks, the hills and the river, heritage, shops and cafés, nightlife, events and reviews (less for crime and pollution). Day-trippers arrive by car and coach, hotel guests stay over and spend more, and a tourist tax policy brings in a little more. Museum, hotel and visitor centre buildings.
+- **The Millbrook Gazette**: a paper every Monday morning with the week's news, the figures, sport, what's on, visitors, the weather and letters from residents.
+- **Advisers**: your officers check the town every morning and list what needs doing (no power or water, full schools, waiting lists, homelessness, traffic jams, unstaffed events, the budget…), most urgent first, with a fix and a **Show** button that takes you there.
+- **Tutorial**: eleven steps from an empty valley to a working small town, each finishing by itself when you've done it.
+- **Sound**: made as the game plays, with no sound files: the hum of traffic under the camera, wind, rain, birdsong on fine mornings, the football crowd, sirens on blue-light runs, a quiet music bed, and clicks and thuds for the tools.
+- **Balancing**: social care, libraries and the town hall cost more per resident as the town grows (£2 a month plus £2 for each thousand people up to 50,000, then 50p), so a big city no longer piles up money. New games start with £12m. The **finance officer** (a button on the Council budget page) can keep the books near balance for you by nudging council tax 5% at a time.
+- Saves are version 6; saves from Phases 2 to 5 still load, with weather, sport, events and tourism starting fresh.
+
 ## Road building
 
 - **Snapping.** The start and end of a road snap to **road ends** (white ring, grabbed from about twice as far as anything else), **junctions** (amber ring) and **onto roads** (a T-junction). A point within a few metres of a junction joins the junction instead of leaving a sliver of road. Snapping reaches about 14 pixels at any zoom.
@@ -132,6 +147,13 @@ There is also an in-game end-to-end check that builds the town, drives every too
 godot --path . -- --autotest=/path/for/screenshots
 ```
 
+The Phase 6 play-through starts a new game with the tutorial and follows every step with the player's own money, then goes to a match in the demo town, books a festival, reads the advisers and the Gazette, shows each kind of weather and the seasons, saves, loads and runs flat out. It writes a screenshot per step and fails if anything goes wrong:
+
+```
+godot --path . -- --playtest=/path/for/screenshots
+godot --path . -- --demo --weather=snow --shot=snow.png --zoom=2      # one screenshot in any weather (sunny, cloudy, showers, rain, fog, snow, heatwave)
+```
+
 ## Art style (clean look)
 
 The game is drawn in a clean, modern style: soft sunlight with shadows, ambient occlusion, a sky that turns from dawn to dusk to night, and nothing pixelated. Every building is generated from a seed, so no two look the same.
@@ -167,15 +189,21 @@ godot --path . -- --roadshots=/path/for/screenshots
 ## Layout
 
 ```
-src/Millbrook.Sim/    simulation (no Godot): Core, World, Roads, Nav, Traffic, Zoning, People, Services, Transport, Economy, Save, StartingMap, DemoTown
+src/Millbrook.Sim/    simulation (no Godot): Core, World, Roads, Nav, Traffic, Zoning, People, Services, Transport, Economy, Leisure (weather, sport, football, events, tourism, Gazette, advisers, tutorial), Save, StartingMap, DemoTown
 tests/Millbrook.Tests tiny test runner, unit tests and phase gates
-project.godot         Godot project (top folder): Millbrook.csproj, scenes, scripts/Render, scripts/Tools, scripts/Ui, scripts/Testing, shaders
+project.godot         Godot project (top folder): Millbrook.csproj, scenes, scripts/Render, scripts/Tools, scripts/Ui, scripts/Audio, scripts/Testing, shaders
 ```
 
-## Known limits (planned for later phases)
+## Known limits (planned for after version 1)
+
+- Events don't close roads: a carnival parade is a crowd in the market square, not a procession down the high street.
+- Football is one club in a fictional pyramid; other teams exist only as names and results. Concerts and festivals are drawn as a crowd, a stage and lights, not as performers.
+- Weather is one sky for the whole map each day (showers come and go by the hour). Snow doesn't block roads, and there's no flooding.
+- Sound is generated as the game plays and is simple by design (no sound files); the music is a soft chord loop.
+- The tutorial follows what you build, but it doesn't point at the screen or stop you doing other things.
+- Visitors' cars and coaches drive in from the map edge and back the same day or after their stay; hotel guests aren't drawn walking about the town.
 
 - Ageing runs in real time, so a lifetime takes many game years; the life-journey test skips ahead by changing birthdays.
-- The council runs a large surplus if you don't spend it (the 54k city builds up over £1bn in 20 untouched years); balancing is part of Phase 6.
 - Saves from Phase 2 still load (version 1); they start with no service buildings. Phase 4 saves (version 3) load with a fresh economy: businesses, tenures and land values are set up on loading.
 - Commuters into the city and residents working outside it are counted, not driven. Factories' raw materials are bought from outside without lorries. There is one kind of goods (crates).
 - Business rent goes to landlords outside the city; the state pension is paid by central government. Losing an election is a warning only (sandbox).
