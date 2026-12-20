@@ -11,6 +11,7 @@ namespace MillbrookGame.Render;
 public partial class RoadView : Node3D
 {
     City _city;
+    RoadJoins _joins;
     MeshInstance3D _mesh, _pools;
     int _version = -1;
     readonly List<(SV2 p, float h)> _lamps = new();
@@ -45,25 +46,45 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
         var mb = new MeshBuilder();
         var net = _city.Roads;
         _lamps.Clear();
+        _joins = new RoadJoins(net);
         foreach (var s in net.Segments)
         {
             if (!s.Alive) continue;
             var rt = s.RT;
-            float hw = s.HalfWidth, hwp = s.HalfWidthWithPavement;
-            Strip(mb, s, -hwp, hwp, 0.10f, rt.Verge ? Verge : Pal.Pave, 0, s.Length);
-            Strip(mb, s, -hw, hw, 0.16f, RoadType.IsRing(s.Type) ? Pal.AsphaltL : s.Type == RoadType.IndustrialRoad ? IndustrialTop : Pal.Asphalt, 0, s.Length);
-            if (hwp > hw + 0.3f && !rt.Verge)
+            float c0 = _joins.End(s.Id, 0).Cut, c1 = s.Length - _joins.End(s.Id, 1).Cut;
+            bool tapered = _joins.End(s.Id, 0).TaperLen > 0 || _joins.End(s.Id, 1).TaperLen > 0;
+            if (tapered)
+            {
+                StripF(mb, s, x => { var (_, p) = _joins.WidthAt(s, x); return (-p, p); }, 0.10f, rt.Verge ? Verge : Pal.Pave, c0, c1);
+                StripF(mb, s, x => { var (w, _) = _joins.WidthAt(s, x); return (-w, w); }, 0.16f, TopColour(s), c0, c1);
+            }
+            else
+            {
+                Strip(mb, s, -s.HalfWidthWithPavement, s.HalfWidthWithPavement, 0.10f, rt.Verge ? Verge : Pal.Pave, c0, c1);
+                Strip(mb, s, -s.HalfWidth, s.HalfWidth, 0.16f, TopColour(s), c0, c1);
+            }
+            if (s.HalfWidthWithPavement > s.HalfWidth + 0.3f && !rt.Verge)
             {
                 // kerbstones between the road and the pavement
-                Strip(mb, s, hw, hw + 0.25f, 0.13f, Kerb, 0, s.Length);
-                Strip(mb, s, -hw - 0.25f, -hw, 0.13f, Kerb, 0, s.Length);
+                if (tapered)
+                {
+                    StripF(mb, s, x => { var (w, _) = _joins.WidthAt(s, x); return (w, w + 0.25f); }, 0.13f, Kerb, c0, c1);
+                    StripF(mb, s, x => { var (w, _) = _joins.WidthAt(s, x); return (-w - 0.25f, -w); }, 0.13f, Kerb, c0, c1);
+                }
+                else
+                {
+                    Strip(mb, s, s.HalfWidth, s.HalfWidth + 0.25f, 0.13f, Kerb, c0, c1);
+                    Strip(mb, s, -s.HalfWidth - 0.25f, -s.HalfWidth, 0.13f, Kerb, c0, c1);
+                }
             }
             Extras(mb, s, rt);
             Markings(mb, s, rt);
+            Hatching(mb, s);
             Crossings(mb, s);
             StreetLights(mb, s, rt);
             if (s.Bridge != null && s.Bridge.Any(b => b)) Bridge(mb, s, rt);
         }
+        foreach (var shape in _joins.Junctions.Values) JunctionSurface(mb, shape);
         foreach (var n in net.Nodes)
         {
             if (!n.Alive) continue;
@@ -112,7 +133,7 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
     /// cycle track behind the kerb, and parking bays.</summary>
     void Extras(MeshBuilder mb, RoadSegment s, RoadType rt)
     {
-        float a = s.TrimA + 1, b = s.Length - s.TrimB - 1;
+        var (a, b) = Plain(s, 1);
         if (b - a < 2) return;
         if (rt.Median > 0)
         {
@@ -141,8 +162,8 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
             float o0 = s.HalfWidth + 0.25f, o1 = o0 + RoadType.TrackWidth;
             foreach (float side in new[] { 1f, -1f })
             {
-                Strip(mb, s, side > 0 ? o0 : -o1, side > 0 ? o1 : -o0, 0.12f, BikeRed, s.TrimA, s.Length - s.TrimB);
-                Strip(mb, s, side > 0 ? o1 : -o1 - 0.12f, side > 0 ? o1 + 0.12f : -o1, 0.14f, Kerb, s.TrimA, s.Length - s.TrimB);
+                Strip(mb, s, side > 0 ? o0 : -o1, side > 0 ? o1 : -o0, 0.12f, BikeRed, a - 1, b + 1);
+                Strip(mb, s, side > 0 ? o1 : -o1 - 0.12f, side > 0 ? o1 + 0.12f : -o1, 0.14f, Kerb, a - 1, b + 1);
                 for (float x = a + 10; x < b - 4; x += 30f) BikeSymbol(mb, s, x, side * (o0 + RoadType.TrackWidth * 0.5f), side, 0.13f - 0.2f);
             }
         }
@@ -150,7 +171,7 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
         {
             // the bay edge line with a short tick between each bay
             float inner = s.HalfWidth - RoadType.BayWidth;
-            float x0 = s.TrimA + 6, x1 = s.Length - s.TrimB - 6;
+            float x0 = a + 5, x1 = b - 5;
             foreach (float side in new[] { 1f, -1f })
             {
                 Dash(mb, s, x0, x1, side * inner - 0.09f, side * inner + 0.09f, Pal.Mark);
@@ -191,7 +212,7 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
     void StreetLights(MeshBuilder mb, RoadSegment s, RoadType rt)
     {
         if (RoadType.IsRing(s.Type) || !rt.Lit) return;
-        float a = s.TrimA + 6, b = s.Length - s.TrimB - 6;
+        var (a, b) = Plain(s, 6);
         int k = 0;
         for (float x = a; x <= b; x += 32f, k++)
         {
@@ -407,31 +428,208 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
         mb.GroundQuad(c - a - n, c + a - n, c + a + n, c - a + n, h, col);
     }
 
-    static void Strip(MeshBuilder mb, RoadSegment s, float o0, float o1, float dh, Color col, float s0, float s1)
+    static void Strip(MeshBuilder mb, RoadSegment s, float o0, float o1, float dh, Color col, float s0, float s1) =>
+        StripF(mb, s, _ => (o0, o1), dh, col, s0, s1);
+
+    /// <summary>A strip whose sideways offsets can change along the road (tapers). It starts and ends exactly at s0 and s1.</summary>
+    static void StripF(MeshBuilder mb, RoadSegment s, Func<float, (float, float)> off, float dh, Color col, float s0, float s1)
     {
         var P = s.Center.P; var cum = s.Center.Cum;
+        s0 = Mathf.Max(s0, 0); s1 = Mathf.Min(s1, s.Length);
+        if (s1 - s0 < 0.01f) return;
+        var at = new List<float> { s0 };
+        for (int i = 0; i < P.Length; i++) if (cum[i] > s0 + 0.05f && cum[i] < s1 - 0.05f) at.Add(cum[i]);
+        at.Add(s1);
         SV2 prevL = default, prevR = default; float prevH = 0; bool have = false;
-        for (int i = 0; i < P.Length; i++)
+        foreach (float si in at)
         {
-            float si = cum[i];
-            if (si < s0 - 0.01f || si > s1 + 0.01f) continue;
-            var d = Geo.Norm(i == 0 ? P[1] - P[0] : i == P.Length - 1 ? P[i] - P[i - 1] : P[i + 1] - P[i - 1]);
+            var d = DirNear(s, si);
             var left = Geo.Left(d);
-            var L = P[i] + left * o1; var R = P[i] + left * o0;
-            float h = s.Heights[i] + dh;
+            var c = s.Center.PointAt(si);
+            var (o0, o1) = off(si);
+            var L = c + left * o1; var R = c + left * o0;
+            float h = s.HeightAtS(si) + dh;
             if (have)
             {
                 var a = MeshBuilder.P(prevL, prevH); var b = MeshBuilder.P(L, h);
-                var c = MeshBuilder.P(R, h); var e = MeshBuilder.P(prevR, prevH);
-                if ((b - a).Cross(c - a).Y < 0) mb.Quad(a, e, c, b, col); else mb.Quad(a, b, c, e, col);
+                var cc = MeshBuilder.P(R, h); var e = MeshBuilder.P(prevR, prevH);
+                if ((b - a).Cross(cc - a).Y < 0) mb.Quad(a, e, cc, b, col); else mb.Quad(a, b, cc, e, col);
             }
             prevL = L; prevR = R; prevH = h; have = true;
         }
     }
 
-    static void Markings(MeshBuilder mb, RoadSegment s, RoadType rt)
+    /// <summary>The direction of a road at s, smoothed across polyline corners so strips meet without notches.</summary>
+    static SV2 DirNear(RoadSegment s, float si)
     {
-        float a = s.TrimA + 2, b = s.Length - s.TrimB - 2;
+        var P = s.Center.P; var cum = s.Center.Cum;
+        for (int i = 0; i < P.Length; i++)
+            if (Mathf.Abs(cum[i] - si) < 0.05f)
+                return Geo.Norm(i == 0 ? P[1] - P[0] : i == P.Length - 1 ? P[i] - P[i - 1] : P[i + 1] - P[i - 1]);
+        return s.Center.DirAt(Mathf.Clamp(si, 0.01f, s.Length - 0.01f));
+    }
+
+    /// <summary>Asphalt colour of a road's top.</summary>
+    static Color TopColour(RoadSegment s) => RoadType.IsRing(s.Type) ? Pal.AsphaltL : s.Type == RoadType.IndustrialRoad ? IndustrialTop : Pal.Asphalt;
+
+    /// <summary>The stretch of a road clear of junctions, tapers and hatching, padded by 'pad' metres (the old trim + pad when nothing else applies).</summary>
+    (float a, float b) Plain(RoadSegment s, float pad)
+    {
+        var e0 = _joins.End(s.Id, 0); var e1 = _joins.End(s.Id, 1);
+        float a = Mathf.Max(s.TrimA + pad, e0.MarkFrom + pad - 2), b = s.Length - Mathf.Max(s.TrimB + pad, e1.MarkFrom + pad - 2);
+        return (a, b);
+    }
+
+    // ---------------------------------------------------------------- junction surfaces and hatching
+
+    /// <summary>The paved middle of a junction, its kerbed corners and pavements, and any hatched gores.</summary>
+    void JunctionSurface(MeshBuilder mb, JunctionShape j)
+    {
+        var node = _city.Roads.Nodes[j.Node];
+        var top = Pal.Asphalt;
+        if (node.Segs.All(id => _city.Roads.Segments[id].Type == RoadType.IndustrialRoad)) top = IndustrialTop;
+        var o = j.Outline; var oh = j.OutlineH;
+        for (int t = 0; t + 2 < j.Tris.Length; t += 3)
+        {
+            int ia = j.Tris[t], ib = j.Tris[t + 1], ic = j.Tris[t + 2];
+            Flat(mb, MeshBuilder.P(o[ia], oh[ia] + 0.16f), MeshBuilder.P(o[ib], oh[ib] + 0.16f), MeshBuilder.P(o[ic], oh[ic] + 0.16f), top);
+        }
+        foreach (var c in j.Corners)
+        {
+            bool kerbed = !c.Verge;
+            for (int i = 0; i + 1 < c.Kerb.Length; i++)
+            {
+                float h0 = c.H[i], h1 = c.H[i + 1];
+                FlatQuad(mb, c.Kerb[i], c.Kerb[i + 1], c.Back[i + 1], c.Back[i], h0 + 0.10f, h1 + 0.10f, c.Verge ? Verge : Pal.Pave);
+                if (kerbed)
+                {
+                    var k0 = c.Kerb[i] + Geo.Norm(c.Back[i] - c.Kerb[i]) * 0.25f;
+                    var k1 = c.Kerb[i + 1] + Geo.Norm(c.Back[i + 1] - c.Kerb[i + 1]) * 0.25f;
+                    FlatQuad(mb, c.Kerb[i], c.Kerb[i + 1], k1, k0, h0 + 0.13f, h1 + 0.13f, Kerb);
+                }
+            }
+        }
+        for (int i = 0; i < j.Noses.Count; i++)
+        {
+            var nose = j.Noses[i]; float nh = j.NoseH[i];
+            mb.GroundPoly(nose, nh + 0.11f, Pal.Pave);
+            var k0 = nose[0] + Geo.Norm(nose[3] - nose[0]) * 0.25f; var k1 = nose[3] + Geo.Norm(nose[0] - nose[3]) * 0.25f;
+            mb.GroundQuad(nose[0], k0, k1, nose[3], nh + 0.14f, Kerb);
+        }
+        foreach (var g in j.Gores)
+        {
+            var mid = (g.Left + g.Right) * 0.5f;
+            float len = SV2.Distance(g.Apex, mid);
+            if (len < 1) continue;
+            var ax = (mid - g.Apex) / len; var side = Geo.Left(ax);
+            // which way the gore opens: Left is on the +side, Right on the -side
+            float wNose = SV2.Distance(g.Left, g.Right);
+            float sgn = SV2.Dot(g.Left - mid, side) >= 0 ? 1 : -1;
+            HatchArea(mb, (x, u) => g.Apex + ax * x + side * u * sgn, _ => g.Height + 0.205f, x => wNose * x / len, 0, len, g.Kind, g.Flow, 2.2f, false);
+        }
+    }
+
+    /// <summary>The hatched areas down the middle of a road near its ends: lane drops, ghost islands and roundabout splitters.</summary>
+    void Hatching(MeshBuilder mb, RoadSegment s)
+    {
+        for (int e = 0; e < 2; e++)
+        {
+            var es = _joins.End(s.Id, e);
+            if (es.Hatch == null) continue;
+            float x0 = es.Hatch[0].x, x1 = es.Hatch[^1].x;
+            float Sa(float x) => e == 0 ? x : s.Length - x;
+            float spacing = s.RT.SpeedMph >= 40 ? 3.2f : 2.4f;
+            HatchArea(mb, (x, u) =>
+            {
+                float sa = Mathf.Clamp(Sa(x), 0, s.Length);
+                var d = s.Center.DirAt(Mathf.Clamp(sa, 0.01f, s.Length - 0.01f)) * (e == 0 ? 1 : -1);
+                return s.Center.PointAt(sa) - Geo.Left(d) * u;
+            }, x => s.HeightAtS(Mathf.Clamp(Sa(x), 0, s.Length)) + 0.205f, x => RoadJoins.HatchWidth(es, x), x0, x1, es.Kind, es.Flow, spacing, true);
+        }
+    }
+
+    /// <summary>
+    /// A UK hatched area in a local frame: x runs along it, u across (width w(x), centred on u = 0).
+    /// White boundary lines either side, closed across any blunt end, filled with diagonal stripes
+    /// (diagram 1040) or with chevrons pointing the way the traffic goes (diagram 1040.4).
+    /// </summary>
+    static void HatchArea(MeshBuilder mb, Func<float, float, SV2> map, Func<float, float> height, Func<float, float> width,
+        float x0, float x1, HatchKind kind, int flow, float spacing, bool edges)
+    {
+        const float Line = 0.15f, Stripe = 0.2f;
+        float step = 0.6f;
+        // boundary lines
+        for (float x = x0; x < x1 - 0.01f; x += step)
+        {
+            float xa = x, xb = Mathf.Min(x + step, x1);
+            float wa = width(xa), wb = width(xb);
+            if (wa < 0.05f && wb < 0.05f) continue;
+            foreach (float sd in new[] { 1f, -1f })
+            {
+                float ua = sd * wa * 0.5f, ub = sd * wb * 0.5f;
+                float ia = sd * Mathf.Max(0, wa * 0.5f - Line), ib = sd * Mathf.Max(0, wb * 0.5f - Line);
+                FlatQuad(mb, map(xa, ia), map(xb, ib), map(xb, ub), map(xa, ua), height(xa) + 0.004f, height(xb) + 0.004f, Pal.Mark);
+            }
+        }
+        if (edges)
+            foreach (float xe in new[] { x0, x1 })
+            {
+                float we = width(xe);
+                if (we < 0.4f) continue;
+                float dx = xe == x0 ? Line : -Line;
+                FlatQuad(mb, map(xe, -we * 0.5f), map(xe, we * 0.5f), map(xe + dx, we * 0.5f), map(xe + dx, -we * 0.5f), height(xe) + 0.004f, height(xe) + 0.004f, Pal.Mark);
+            }
+        // the fill
+        for (float x = x0 + spacing * 0.5f; x < x1; x += spacing)
+        {
+            float w = width(x);
+            if (w < 0.6f) continue;
+            float half = w * 0.5f - Line;
+            if (kind == HatchKind.Chevron)
+            {
+                // a V with its point the way the traffic goes
+                float dir = flow >= 0 ? 1 : -1;
+                float tip = x + dir * half * 0.9f;
+                if (tip < x0 || tip > x1) continue;
+                foreach (float sd in new[] { 1f, -1f })
+                    Bar2(mb, map(x, sd * half), map(tip, 0), Stripe, height(x) + 0.002f, height(tip) + 0.002f);
+            }
+            else
+            {
+                // a diagonal across, at about 45 degrees
+                float xb = x + w * 0.9f;
+                if (xb > x1) { xb = x1; }
+                float wb = width(xb);
+                if (wb < 0.3f) { // run out to where the area closes
+                    for (float t = xb; t > x; t -= 0.25f) { if (width(t) >= 0.6f) { xb = t; wb = width(t); break; } }
+                }
+                Bar2(mb, map(x, half), map(xb, -(wb * 0.5f - Line)), Stripe, height(x) + 0.002f, height(xb) + 0.002f);
+            }
+        }
+    }
+
+    /// <summary>A painted bar from a to b, 'wide' across.</summary>
+    static void Bar2(MeshBuilder mb, SV2 a, SV2 b, float wide, float ha, float hb)
+    {
+        var d = Geo.Norm(b - a); var l = Geo.Left(d) * (wide * 0.5f);
+        FlatQuad(mb, a - l, b - l, b + l, a + l, ha, hb, Pal.Mark);
+    }
+
+    /// <summary>A quad on the ground, a-b-c-d round its edge, with a height at the a/d end and the b/c end. Faces up whatever the winding.</summary>
+    static void FlatQuad(MeshBuilder mb, SV2 a, SV2 b, SV2 c, SV2 d, float hStart, float hEnd, Color col)
+    {
+        var pa = MeshBuilder.P(a, hStart); var pb = MeshBuilder.P(b, hEnd); var pc = MeshBuilder.P(c, hEnd); var pd = MeshBuilder.P(d, hStart);
+        Flat(mb, pa, pb, pc, col); Flat(mb, pa, pc, pd, col);
+    }
+
+    static void Flat(MeshBuilder mb, Vector3 a, Vector3 b, Vector3 c, Color col)
+    {
+        if ((b - a).Cross(c - a).Y < 0) mb.Tri(a, c, b, col); else mb.Tri(a, b, c, col);
+    }
+
+    void Markings(MeshBuilder mb, RoadSegment s, RoadType rt)
+    {
+        var (a, b) = Plain(s, 2);
         if (b - a < 4) return;
         float m = rt.Median * 0.5f;
         if (rt.OneWay)

@@ -154,6 +154,11 @@ public partial class Main : Node
             var dir = args.First(a => a.StartsWith("--junctionshots")).Split('=').ElementAtOrDefault(1) ?? "user://junctionshots";
             AddChild(new Testing.JunctionShots { Game = this, OutDir = dir });
         }
+        else if (args.Any(a => a.StartsWith("--hatchshots")))
+        {
+            var dir = args.First(a => a.StartsWith("--hatchshots")).Split('=').ElementAtOrDefault(1) ?? "user://hatchshots";
+            AddChild(new Testing.HatchShots { Game = this, OutDir = dir });
+        }
         else if (args.Any(a => a.StartsWith("--railshots")))
         {
             var dir = args.First(a => a.StartsWith("--railshots")).Split('=').ElementAtOrDefault(1) ?? "user://railshots";
