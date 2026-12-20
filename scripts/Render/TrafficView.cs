@@ -231,6 +231,38 @@ public partial class TrafficView : Node3D
                 i++;
             }
         }
+        // crossings: Belisha beacons flash; push-button crossings show red to traffic while the green man is on
+        double now = _city.Clock.Seconds;
+        bool flash = (Time.GetTicksMsec() / 500) % 2 == 0;
+        foreach (var s in net.Segments)
+        {
+            if (!s.Alive) continue;
+            for (int e = 0; e < 2; e++)
+            {
+                var kind = s.Cross[e];
+                if (kind == Crossing.None) continue;
+                float at = s.CrossingS(e);
+                var c = s.Center.PointAt(at); var d = s.Center.DirAt(at); var l = Millbrook.Core.Geo.Left(d);
+                float h = s.HeightAtS(at);
+                if (kind == Crossing.Signal && net.Nodes[s.NodeAt(e)].Control == JunctionControl.Lights) continue; // the junction's own lights
+                bool held = kind == Crossing.Signal && _city.Crossings.Busy(RoadSegment.CrossKey(s.Id, e), now);
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    if (mm.InstanceCount <= i) mm.InstanceCount = i + 64;
+                    if (kind == Crossing.Zebra)
+                    {
+                        mm.SetInstanceTransform(i, Xf(c + l * side * (s.HalfWidth + 0.55f) + d * side * 1.5f, h + 2.42f, d));
+                        mm.SetInstanceColor(i, Colors.White); mm.SetInstanceCustomData(i, flash ? new Color(1f, 0.72f, 0.1f, 2f) : new Color(0.55f, 0.38f, 0.05f, 1f));
+                    }
+                    else
+                    {
+                        mm.SetInstanceTransform(i, Xf(c + l * side * (s.HalfWidth + 0.6f) - d * side * 1.9f, h + 2.5f, d * side));
+                        mm.SetInstanceColor(i, Colors.White); mm.SetInstanceCustomData(i, held ? new Color(1f, 0.25f, 0.2f, 2f) : new Color(0.3f, 1f, 0.4f, 2f));
+                    }
+                    i++;
+                }
+            }
+        }
         mm.VisibleInstanceCount = i;
     }
 

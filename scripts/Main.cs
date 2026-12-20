@@ -106,6 +106,7 @@ public partial class Main : Node
         ToolList.Add(new ServiceTool { Game = this });
         ToolList.Add(new BulldozeTool { Game = this });
         ToolList.Add(new TransportTool { Game = this });
+        ToolList.Add(new JunctionTool { Game = this });
         CurrentTool = ToolList[0];
 
         var ui = new CanvasLayer();
@@ -114,7 +115,7 @@ public partial class Main : Node
         ui.AddChild(Hud);
 
         // a new game starts on the empty map; the demo town is for showing off, screenshots and tests
-        bool demo = args.Contains("--demo") || args.Any(a => a.StartsWith("--artshots") || a.StartsWith("--roadshots") || a.StartsWith("--autotest"));
+        bool demo = args.Contains("--demo") || args.Any(a => a.StartsWith("--artshots") || a.StartsWith("--roadshots") || a.StartsWith("--junctionshots") || a.StartsWith("--autotest"));
         NewCity(demo, setupHud: false);
         Hud.Setup(this);
 
@@ -139,6 +140,11 @@ public partial class Main : Node
             var only = args.FirstOrDefault(a => a.StartsWith("--only="))?.Split('=')[1].Split(',');
             if (args.Contains("--big")) NewCity(true, big: true);
             AddChild(new Testing.ArtShots { Game = this, OutDir = dir, Only = only });
+        }
+        else if (args.Any(a => a.StartsWith("--junctionshots")))
+        {
+            var dir = args.First(a => a.StartsWith("--junctionshots")).Split('=').ElementAtOrDefault(1) ?? "user://junctionshots";
+            AddChild(new Testing.JunctionShots { Game = this, OutDir = dir });
         }
         else if (args.Any(a => a.StartsWith("--roadshots")))
         {
@@ -397,7 +403,7 @@ public partial class Main : Node
                 case Key.Equal or Key.KpAdd: Cam.Zoom(-1); break;
                 case Key.Minus or Key.KpSubtract: Cam.Zoom(1); break;
                 case Key.Space: Speed = Speed == 0 ? 1 : 0; Hud.RebuildSpeeds(); break;
-                case Key.Key1 when CurrentTool is not RoadTool: Speed = 1; Hud.RebuildSpeeds(); break;
+                case Key.Key1 when CurrentTool is not (RoadTool or JunctionTool): Speed = 1; Hud.RebuildSpeeds(); break;
                 case Key.Key2 when CurrentTool is not RoadTool: Speed = 2; Hud.RebuildSpeeds(); break;
                 case Key.Key3 when CurrentTool is not RoadTool: Speed = 3; Hud.RebuildSpeeds(); break;
                 case Key.Escape: CurrentTool.Cancel(); SetTool(ToolList[0]); break;
@@ -408,6 +414,7 @@ public partial class Main : Node
                 case Key.B: SetTool(ToolList[5]); break;
                 case Key.M: Hud.ToggleBudget(); break;
                 case Key.T: SetTool(ToolList[6]); break;
+                case Key.J: SetTool(ToolList[7]); break;
                 case Key.L: if (Hud.LinesOpen) Hud.CloseLines(); else Hud.OpenLines(-1); break;
                 case Key.Tab when CurrentTool is not ServiceTool: SetTool(ToolList[4]); break;
                 case Key.I: SetTool(ToolList[0]); break;

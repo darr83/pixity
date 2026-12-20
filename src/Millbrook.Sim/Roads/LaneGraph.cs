@@ -20,6 +20,8 @@ public sealed class Lane
     public int From = -1, To = -1;
     public Turn Turn;
     public int ApproachRank;
+    public bool StopLine;                 // a stop sign faces this approach
+    public int CrossIn = -1, CrossOut = -1; // pedestrian crossings driven over on the way in and out (RoadSegment.CrossKey)
     public int FromSegDir = -1, ToSegDir = -1;
     public readonly List<int> Conflicts = new();
 
@@ -144,11 +146,23 @@ public sealed class LaneGraph
                 options.Add((outSd, outSeg, turn));
             }
             int k = inLanes.Length;
+            int inEnd = inSeg.EndAt(n.Id);
+            // lane control set by the player (ignored if the road has since changed its number of lanes)
+            byte[] mask = isRb ? null : inSeg.LaneTurns[inEnd];
+            if (mask != null && mask.Length != k) mask = null;
+            var sign = isRb ? ApproachSign.Auto : inSeg.Sign[inEnd];
+            int rank = isRb ? (inRing ? 10 : 0) : sign switch { ApproachSign.Priority => 10, ApproachSign.GiveWay => -1, ApproachSign.Stop => -2, _ => inSeg.RT.Priority };
             foreach (var (outSd, outSeg, turn) in options)
             {
-                Turn kind = outSeg.Id == inSeg.Id ? Turn.UTurn : turn < -0.6f ? Turn.Left : turn > 0.6f ? Turn.Right : Turn.Straight;
+                Turn kind = outSeg.Id == inSeg.Id ? Turn.UTurn : KindOf(turn);
                 var outLanes = BySegDir[outSd];
-                IEnumerable<int> fromIdx = kind switch
+                IEnumerable<int> fromIdx;
+                if (mask != null && kind != Turn.UTurn)
+                {
+                    byte bit = TurnBits.Of(kind);
+                    fromIdx = Enumerable.Range(0, k).Where(i => (mask[i] & bit) != 0).ToArray();
+                }
+                else fromIdx = kind switch
                 {
                     Turn.Left => new[] { k - 1 },            // kerbside lane turns left
                     Turn.Right or Turn.UTurn => new[] { 0 }, // centre lane turns right
@@ -158,14 +172,18 @@ public sealed class LaneGraph
                 {
                     int ti = kind switch
                     {
-                        Turn.Left => outLanes.Length - 1,
-                        Turn.Right or Turn.UTurn => 0,
+                        Turn.Left => Math.Max(0, outLanes.Length - 1 - (k - 1 - fi)),
+                        Turn.Right or Turn.UTurn => Math.Min(fi, outLanes.Length - 1),
                         _ => Math.Min(fi, outLanes.Length - 1),
                     };
                     var from = Lanes[inLanes[fi]];
                     var to = Lanes[outLanes[ti]];
                     var c = MakeConnector(from, to, n, kind);
-                    c.ApproachRank = isRb ? (inRing ? 10 : 0) : inSeg.RT.Priority;
+                    c.ApproachRank = rank;
+                    c.StopLine = sign == ApproachSign.Stop;
+                    c.CrossIn = inSeg.Cross[inEnd] != Crossing.None ? RoadSegment.CrossKey(inSeg.Id, inEnd) : -1;
+                    int outEnd = outSeg.EndAt(n.Id);
+                    c.CrossOut = outSeg.Cross[outEnd] != Crossing.None && outSeg.Id != inSeg.Id ? RoadSegment.CrossKey(outSeg.Id, outEnd) : -1;
                     c.FromSegDir = inSd; c.ToSegDir = outSd;
                     from.Next.Add(c.Id);
                     made.Add(c.Id);
@@ -186,6 +204,34 @@ public sealed class LaneGraph
             }
         }
         ConnectorsByNode[n.Id] = made;
+    }
+
+    static Turn KindOf(float turn) => turn < -0.6f ? Turn.Left : turn > 0.6f ? Turn.Right : Turn.Straight;
+
+    /// <summary>The ways traffic arriving at a junction along a road could go (TurnBits), whatever the lane control says.</summary>
+    public static byte TurnsAvailable(RoadNetwork net, RoadSegment inSeg, int nodeId)
+    {
+        var n = net.Nodes[nodeId];
+        if (inSeg.LanesInto(inSeg.EndAt(nodeId)) == 0) return 0;
+        var inHead = net.EndDir(inSeg, nodeId, true);
+        byte bits = 0;
+        foreach (var sid in n.Segs)
+        {
+            if (sid == inSeg.Id) continue;
+            var o = net.Segments[sid];
+            if (o.LanesInto(1 - o.EndAt(nodeId)) == 0) continue; // nothing drives away along it
+            bits |= TurnBits.Of(KindOf(Geo.TurnAngle(inHead, net.EndDir(o, nodeId, false))));
+        }
+        return bits;
+    }
+
+    /// <summary>What the lanes do when there is no lane control: kerbside lane left, centre lane right, all straight on.</summary>
+    public static byte[] DefaultLaneTurns(int lanes)
+    {
+        var m = new byte[lanes];
+        for (int i = 0; i < lanes; i++)
+            m[i] = (byte)(TurnBits.Straight | (i == lanes - 1 ? TurnBits.Left : 0) | (i == 0 ? TurnBits.Right : 0));
+        return m;
     }
 
     Lane MakeConnector(Lane from, Lane to, RoadNode n, Turn kind)

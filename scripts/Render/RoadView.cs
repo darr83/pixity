@@ -60,6 +60,7 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
             }
             Extras(mb, s, rt);
             Markings(mb, s, rt);
+            Crossings(mb, s);
             StreetLights(mb, s, rt);
             if (s.Bridge != null && s.Bridge.Any(b => b)) Bridge(mb, s, rt);
         }
@@ -73,7 +74,7 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
                 Disc(mb, n.Pos, s.HalfWidth + 1.2f, n.Height + 0.15f, Pal.Asphalt, 10);
             }
             if (n.Control == JunctionControl.Lights) LightPoles(mb, n);
-            if (n.Segs.Count >= 3) StopLines(mb, n);
+            if (n.Segs.Count >= 2) StopLines(mb, n);
         }
         foreach (var r in net.Roundabouts)
         {
@@ -213,41 +214,182 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
         return false;
     }
 
-    /// <summary>A solid stop line at traffic lights, and give-way dashes where a smaller road meets a bigger one.
+    /// <summary>How an arm ranks at a junction (the same rule the traffic uses): signs first, then the size of the road.</summary>
+    static int Rank(RoadSegment s, int node) => s.Sign[s.EndAt(node)] switch
+    {
+        ApproachSign.Priority => 10, ApproachSign.GiveWay => -1, ApproachSign.Stop => -2, _ => s.RT.Priority,
+    };
+
+    /// <summary>The part of a road's width that carries traffic into a node (sideways offsets left of the way in). False if nothing drives in.</summary>
+    static bool InboundSpan(RoadSegment s, int node, out float o0, out float o1)
+    {
+        var rt = s.RT;
+        o0 = rt.Median * 0.5f; o1 = rt.HalfWidth;
+        if (!rt.OneWay) return true;
+        o0 = -rt.HalfWidth;
+        return (s.B == node) == (s.OneWayDir > 0);
+    }
+
+    /// <summary>A line across the lanes coming into a node: solid (stop) or dashed (give way; two rows at a junction, one at a zebra).</summary>
+    void LineAcross(MeshBuilder mb, RoadNode n, RoadSegment s, bool solid, int rows = 2)
+    {
+        if (!InboundSpan(s, n.Id, out float o0, out float o1)) return;
+        var into = _city.Roads.EndDir(s, n.Id, true);
+        float trim = s.A == n.Id ? s.TrimA : s.TrimB;
+        var l = Geo.Left(into);
+        float h = n.Height + 0.21f;
+        if (solid)
+        {
+            var c = n.Pos - into * (trim + 0.6f) + l * (o0 + o1) * 0.5f;
+            Bar(mb, c, l, (o1 - o0) * 0.5f - 0.15f, 0.2f, h, Pal.Mark);
+        }
+        else
+            for (int r = 0; r < rows; r++)
+                for (float u = o0 + 0.2f; u < o1 - 0.3f; u += 1.2f)
+                    Bar(mb, n.Pos - into * (trim + 0.5f + r * 0.6f) + l * (u + 0.3f), l, 0.3f, 0.09f, h, Pal.Mark);
+    }
+
+    /// <summary>Stop lines at traffic lights and stop signs, give-way dashes where a road gives way (by its sign,
+    /// or because it is the smaller road), the lines before crossings, the signs themselves and lane arrows.
     /// Traffic drives on the left, so the lines cross the left half of each road as it comes in.</summary>
     void StopLines(MeshBuilder mb, RoadNode n)
     {
         var net = _city.Roads;
-        float widest = 0;
-        foreach (var sid in n.Segs) widest = Mathf.Max(widest, net.Segments[sid].HalfWidth);
+        bool junction = n.Segs.Count >= 3 && n.RoundaboutId < 0;
+        bool lights = n.Control == JunctionControl.Lights;
+        float widest = 0; int top = int.MinValue; bool signed = false;
+        foreach (var sid in n.Segs)
+        {
+            var s = net.Segments[sid];
+            widest = Mathf.Max(widest, s.HalfWidth);
+            top = Math.Max(top, Rank(s, n.Id));
+            signed |= s.Sign[s.EndAt(n.Id)] != ApproachSign.Auto;
+        }
         foreach (var sid in n.Segs)
         {
             var s = net.Segments[sid];
             if (s.Type == RoadType.RoundaboutRing) continue;
-            bool lights = n.Control == JunctionControl.Lights;
-            if (!lights && s.HalfWidth >= widest - 0.01f) continue;
-            var rt = s.RT;
-            // which part of the road comes in: the left-hand lanes, or all of a one-way street flowing in
-            float o0 = rt.Median * 0.5f, o1 = rt.HalfWidth;
-            if (rt.OneWay)
+            int e = s.EndAt(n.Id);
+            var sign = junction && !lights ? s.Sign[e] : ApproachSign.Auto;
+            // a crossing on this arm, or (where a road has been cut for one) on the road straight ahead
+            var cross = s.Cross[e];
+            if (n.Segs.Count == 2) foreach (var o in n.Segs) if (o != sid && net.Segments[o].Cross[net.Segments[o].EndAt(n.Id)] != Crossing.None) cross = net.Segments[o].Cross[net.Segments[o].EndAt(n.Id)];
+            bool givesWay = n.Segs.Count >= 3 && !lights && (junction && signed ? Rank(s, n.Id) < top : s.HalfWidth < widest - 0.01f);
+            if (junction && lights || sign == ApproachSign.Stop || cross == Crossing.Signal) LineAcross(mb, n, s, true);
+            else if (givesWay) LineAcross(mb, n, s, false);
+            else if (cross == Crossing.Zebra) LineAcross(mb, n, s, false, 1);
+            if (sign is ApproachSign.Stop or ApproachSign.GiveWay) SignPost(mb, n, s, sign);
+            if (junction) LaneArrows(mb, n, s);
+        }
+    }
+
+    static readonly Color SignRed = new("c8102e"), PoleGrey = new("8a8f98"), Amber = new("f2a900"), BeaconBlack = new("1d1f24");
+
+    /// <summary>A stop sign (red octagon) or give way sign (white triangle, red border) on a pole at the near-side kerb, facing the traffic.</summary>
+    void SignPost(MeshBuilder mb, RoadNode n, RoadSegment s, ApproachSign sign)
+    {
+        if (!InboundSpan(s, n.Id, out _, out _)) return;
+        var into = _city.Roads.EndDir(s, n.Id, true);
+        float trim = s.A == n.Id ? s.TrimA : s.TrimB;
+        var l = Geo.Left(into);
+        var at = n.Pos - into * (trim + 1.6f) + l * (s.HalfWidth + 0.75f);
+        float h = n.Height + 0.1f;
+        mb.Cylinder(at, 0.06f, h, h + 2.3f, PoleGrey, PoleGrey, 6);
+        var up = Vector3.Up; var side = new Vector3(l.X, 0, l.Y); var face = new Vector3(-into.X, 0, -into.Y);
+        var c = new Vector3(at.X, h + 2.7f, at.Y) + face * 0.07f;
+        void Poly(Vector3 centre, float r, int sides, float rot, Color col)
+        {
+            for (int i = 0; i < sides; i++)
             {
-                bool inbound = (s.B == n.Id) == (s.OneWayDir > 0);
-                if (!inbound) continue;
-                o0 = -rt.HalfWidth;
+                float a0 = rot + Mathf.Tau * i / sides, a1 = rot + Mathf.Tau * (i + 1) / sides;
+                var p0 = centre + side * (r * Mathf.Cos(a0)) + up * (r * Mathf.Sin(a0));
+                var p1 = centre + side * (r * Mathf.Cos(a1)) + up * (r * Mathf.Sin(a1));
+                mb.Tri(centre, p0, p1, col); mb.Tri(centre, p1, p0, col);
             }
-            var into = net.EndDir(s, n.Id, true);
-            float trim = s.A == n.Id ? s.TrimA : s.TrimB;
-            var l = Geo.Left(into);
-            float h = n.Height + 0.21f;
-            if (lights)
+        }
+        if (sign == ApproachSign.Stop)
+        {
+            Poly(c, 0.62f, 8, Mathf.Tau / 16, SignRed);
+            Poly(c + face * 0.02f, 0.27f, 4, Mathf.Tau / 8, Pal.Mark); // the white lettering, as a block
+        }
+        else
+        {
+            Poly(c, 0.75f, 3, -Mathf.Tau / 4, SignRed);                 // point down
+            Poly(c + face * 0.02f, 0.45f, 3, -Mathf.Tau / 4, Pal.Mark);
+        }
+    }
+
+    /// <summary>Arrows painted in each lane before a junction, where the road has more than one lane in or the player has set lane control.</summary>
+    void LaneArrows(MeshBuilder mb, RoadNode n, RoadSegment s)
+    {
+        int e = s.EndAt(n.Id);
+        int lanes = s.LanesInto(e);
+        var set = s.LaneTurns[e];
+        if (set != null && set.Length != lanes) set = null;
+        if (lanes == 0 || (lanes < 2 && set == null)) return;
+        float trim = e == 0 ? s.TrimA : s.TrimB;
+        if (s.Length - s.TrimA - s.TrimB < 22) return;
+        byte can = LaneGraph.TurnsAvailable(_city.Roads, s, n.Id);
+        var mask = set ?? LaneGraph.DefaultLaneTurns(lanes);
+        var rt = s.RT;
+        float x = e == 1 ? s.Length - trim - 7.5f : trim + 7.5f;
+        var d = s.Center.DirAt(x) * (e == 1 ? 1 : -1);
+        var l = Geo.Left(d);
+        float h = s.HeightAtS(x) + 0.207f;
+        for (int i = 0; i < lanes; i++)
+        {
+            int bits = mask[i] & can;
+            if (bits == 0) continue;
+            float off = rt.OneWay ? ((lanes - 1) * 0.5f - i) * rt.LaneWidth : rt.Median * 0.5f + (i + 0.5f) * rt.LaneWidth;
+            var c = s.Center.PointAt(x) + l * off;
+            bool ahead = (bits & TurnBits.Straight) != 0;
+            Bar(mb, c - d * (ahead ? 0.5f : 1.0f), d, ahead ? 1.9f : 1.4f, 0.1f, h, Pal.Mark);
+            if (ahead) mb.GroundPoly(new[] { c + d * 2.5f, c + d * 1.4f + l * 0.45f, c + d * 1.4f - l * 0.45f }, h, Pal.Mark);
+            foreach (var (bit, sd) in new[] { (TurnBits.Left, 1f), (TurnBits.Right, -1f) })
             {
-                var c = n.Pos - into * (trim + 0.6f) + l * (o0 + o1) * 0.5f;
-                Bar(mb, c, l, (o1 - o0) * 0.5f - 0.15f, 0.2f, h, Pal.Mark);
+                if ((bits & bit) == 0) continue;
+                var t = l * sd;
+                var elbow = c + d * 0.3f;
+                Bar(mb, elbow + t * 0.4f, t, 0.45f, 0.1f, h, Pal.Mark);
+                mb.GroundPoly(sd > 0 ? new[] { elbow + t * 1.35f, elbow + t * 0.7f - d * 0.42f, elbow + t * 0.7f + d * 0.42f }
+                                     : new[] { elbow + t * 1.35f, elbow + t * 0.7f + d * 0.42f, elbow + t * 0.7f - d * 0.42f }, h, Pal.Mark);
+            }
+        }
+    }
+
+    /// <summary>Zebra stripes with Belisha beacons, or the studs and signal poles of a push-button crossing.</summary>
+    void Crossings(MeshBuilder mb, RoadSegment s)
+    {
+        for (int e = 0; e < 2; e++)
+        {
+            var kind = s.Cross[e];
+            if (kind == Crossing.None) continue;
+            float at = s.CrossingS(e);
+            var c = s.Center.PointAt(at); var d = s.Center.DirAt(at); var l = Geo.Left(d);
+            float h = s.HeightAtS(at) + 0.208f, hw = s.HalfWidth;
+            var node = _city.Roads.Nodes[s.NodeAt(e)];
+            if (kind == Crossing.Zebra)
+            {
+                for (float u = -hw + 0.35f; u < hw - 0.6f; u += 1.0f)
+                    Bar(mb, c + l * (u + 0.25f), d, 1.3f, 0.25f, h, Pal.Mark);
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    // Belisha beacon: black and white pole, amber globe (the glow is a lamp drawn with the traffic)
+                    var p = c + l * side * (hw + 0.55f) + d * side * 1.5f;
+                    float g = s.HeightAtS(at) + 0.1f;
+                    for (int k = 0; k < 4; k++) mb.Cylinder(p, 0.07f, g + k * 0.55f, g + (k + 1) * 0.55f, k % 2 == 0 ? BeaconBlack : Pal.Mark, Pal.Mark, 6);
+                    mb.Cylinder(p, 0.2f, g + 2.2f, g + 2.55f, Amber, Amber, 8);
+                }
             }
             else
-                foreach (float back in new[] { 0.5f, 1.1f })
-                    for (float u = o0 + 0.2f; u < o1 - 0.3f; u += 1.2f)
-                        Bar(mb, n.Pos - into * (trim + back) + l * (u + 0.3f), l, 0.3f, 0.09f, h, Pal.Mark);
+            {
+                foreach (float edge in new[] { -1.35f, 1.35f })
+                    for (float u = -hw + 0.3f; u < hw - 0.2f; u += 0.7f)
+                        Bar(mb, c + d * edge + l * u, l, 0.14f, 0.09f, h, Pal.Mark);
+                if (node.Control != JunctionControl.Lights)
+                    foreach (float side in new[] { -1f, 1f })
+                        Models.Place(mb, "props", "prop_trafficlight", c + l * side * (hw + 0.6f) - d * side * 1.9f, s.HeightAtS(at) + 0.1f, d * side);
+            }
         }
     }
 

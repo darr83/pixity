@@ -284,7 +284,11 @@ public sealed class Travel
                 // bike lanes are quicker to ride: no weaving round parked cars or waiting behind traffic
                 float secs = bike ? (len - bikeM) / CycleSpeed + bikeM / (CycleSpeed * BikeLaneBoost) : len / speed;
                 if (bike) BikeLaneMetresToday += bikeM;
-                if (p != null) trip.Walker = Peds.Add(path, now, path.Length / Math.Max(1, secs), trip.Person, (byte)(bike ? 255 : p.Traits % 12));
+                if (p != null)
+                {
+                    trip.Walker = Peds.Add(path, now, path.Length / Math.Max(1, secs), trip.Person, (byte)(bike ? 255 : p.Traits % 12));
+                    secs += Peds.All[trip.Walker].Extra; // waiting for the green man
+                }
                 Schedule(now + secs, trip.Id, EvLegDone);
                 break;
             }

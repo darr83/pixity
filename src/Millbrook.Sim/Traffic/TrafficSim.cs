@@ -64,6 +64,13 @@ public sealed class TrafficSim
     public long Detours;
     readonly HashSet<int> _touched = new();
 
+    /// <summary>The town clock (seconds). Pedestrian signals run on it, so walkers can plan their wait.</summary>
+    public double Now;
+    /// <summary>Asked whether a pedestrian crossing (RoadSegment.CrossKey) is in use at a time.</summary>
+    public Func<int, double, bool> CrossingBusy;
+    public const float DefaultGreen = 20f, ClearTime = 4f, PedGreen = 9f;
+    public long CrossingStops; // times a driver was held at a pedestrian crossing
+
     LaneGraph _lg;
     RoadNetwork _net;
     Router _router;
@@ -538,6 +545,15 @@ public sealed class TrafficSim
         foreach (var cc in c.Conflicts) if (_res[cc].Count > 0) { v.Deny = 2; return false; }
         // lights
         if (!v.Blue && node.Control == JunctionControl.Lights && !IsGreen(node, c.FromSegDir)) { v.Deny = 3; return false; }
+        // someone on a pedestrian crossing on the way in or out (after a long wait, edge through)
+        if (!v.Blue && (c.CrossIn >= 0 || c.CrossOut >= 0) && CrossingBusy != null && v.Wait < 45f &&
+            ((c.CrossIn >= 0 && CrossingBusy(c.CrossIn, Now)) || (c.CrossOut >= 0 && CrossingBusy(c.CrossOut, Now))))
+        {
+            if (v.Deny != 6) CrossingStops++;
+            v.Deny = 6; return false;
+        }
+        // stop sign: come to rest at the line first
+        if (!priority && c.StopLine && node.Control == JunctionControl.Priority && (v.Speed > 0.3f || v.Wait < 1f || remaining > 8f)) { v.Deny = 7; return false; }
         // give way
         if (!priority && v.Wait < 20f && node.Control != JunctionControl.None)
         {
@@ -570,13 +586,41 @@ public sealed class TrafficSim
     {
         if (!_phases.TryGetValue(node.Id, out var phases)) _phases[node.Id] = phases = BuildPhases(node);
         if (phases.Count <= 1) return true;
-        const float green = 20f, clear = 4f;
-        float cycle = phases.Count * (green + clear);
-        double t = (Time + node.Id * 7.31) % cycle;
-        int k = (int)(t / (green + clear));
-        double within = t - k * (green + clear);
-        return within < green && phases[k].Contains(segDir);
+        float green = node.GreenSeconds > 0 ? node.GreenSeconds : DefaultGreen;
+        float step = green + ClearTime;
+        if (phases[^1].Count > 0)
+        {
+            float cycle = phases.Count * step;
+            double t = (Time + node.Id * 7.31) % cycle;
+            int k = (int)(t / step);
+            return t - k * step < green && phases[k].Contains(segDir);
+        }
+        else
+        {
+            // the last stage is the green man: every road is held
+            int nv = phases.Count - 1;
+            double t = (Now + node.Id * 7.31) % (nv * step + PedGreen + ClearTime);
+            int k = (int)(t / step);
+            return k < nv && t - k * step < green && phases[k].Contains(segDir);
+        }
     }
+
+    /// <summary>How long someone reaching a signalled crossing at traffic lights at time t waits for the green man (-1: these lights have no pedestrian stage).</summary>
+    public float PedWait(int nodeId, double t)
+    {
+        var node = _net.Nodes[nodeId];
+        if (node.Control != JunctionControl.Lights) return -1;
+        if (!_phases.TryGetValue(node.Id, out var phases)) _phases[node.Id] = phases = BuildPhases(node);
+        if (phases.Count < 2 || phases[^1].Count > 0) return -1;
+        float step = (node.GreenSeconds > 0 ? node.GreenSeconds : DefaultGreen) + ClearTime;
+        double pedStart = (phases.Count - 1) * step, cycle = pedStart + PedGreen + ClearTime;
+        double w = (t + node.Id * 7.31) % cycle;
+        if (w >= pedStart && w < pedStart + PedGreen - 3) return 0;
+        return (float)(w < pedStart ? pedStart - w : cycle - w + pedStart);
+    }
+
+    /// <summary>True while the green man shows at a junction's signalled crossings.</summary>
+    public bool PedGreenAt(int nodeId, double t) => PedWait(nodeId, t) == 0;
 
     List<HashSet<int>> BuildPhases(RoadNode node)
     {
@@ -599,10 +643,13 @@ public sealed class TrafficSim
                 if (!used.Contains(b.sd) && Vector2.Dot(a.dir, b.dir) < -0.75f) { ph.Add(b.sd); used.Add(b.sd); break; }
             phases.Add(ph);
         }
+        // signalled crossings on any arm: add a stage when all traffic stops and people cross
+        if (phases.Count >= 1 && node.Segs.Any(sid => _net.Segments[sid].Cross[_net.Segments[sid].EndAt(node.Id)] == Crossing.Signal))
+            phases.Add(new HashSet<int>());
         return phases;
     }
 
-    public bool IsGreenPublic(int nodeId, int segDir) => IsGreen(_net.Nodes[nodeId], segDir);
+    public bool IsGreenPublic(int nodeId, int segDir) => _net.Nodes[nodeId].Control != JunctionControl.Lights || IsGreen(_net.Nodes[nodeId], segDir);
 
     // ---------------------------------------------------------------- congestion feedback
 

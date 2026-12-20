@@ -31,7 +31,7 @@ public sealed class CitySettings
 /// The whole simulation. Tools call the command methods; the game calls Tick() as often as the
 /// chosen speed needs. Nothing in here knows about Godot.
 /// </summary>
-public sealed class City
+public sealed partial class City
 {
     public const float Dt = 0.5f; // seconds of game time per tick
 
@@ -43,6 +43,7 @@ public sealed class City
     public readonly LaneGraph Lanes = new();
     public readonly Router Router = new();
     public readonly TrafficSim Traffic = new();
+    public CrossingControl Crossings;
     public ZoneManager Zones;
     public Population Pop;
     public readonly Council Council = new();
@@ -114,6 +115,9 @@ public sealed class City
         Parking = new Parking(this);
         Travel = new Travel(this);
         Travel.Attach();
+        Crossings = new CrossingControl(this);
+        Travel.Peds.Crossings = Crossings;
+        Traffic.CrossingBusy = Crossings.Busy;
         Policies = new Policies(this);
         Freight = new Freight(this);
         Labour = new Labour(this);
@@ -399,11 +403,12 @@ public sealed class City
     }
 
     /// <summary>Builds a school, hospital, station, power station… next to the road nearest p.</summary>
-    public Building PlaceService(ServiceType type, Vector2 p)
+    /// <param name="nudge">The service tool asks for this: slide along the road past a neighbour that is in the way.</param>
+    public Building PlaceService(ServiceType type, Vector2 p, bool nudge = false)
     {
         var info = ServiceInfo.Get(type);
         if (info.Unique && Zones.Buildings.Any(x => x.Alive && x.IsService && x.Service == type)) { LastMessage = $"The town already has a {info.Name.ToLower()}"; return null; }
-        var b = Services.Place(type, p, out var err);
+        var b = Services.Place(type, p, out var err, nudge);
         if (b != null && type == ServiceType.Stadium) Football.OnStadiumBuilt(b);
         LastMessage = b == null ? err : $"{info.Name} built (£{info.Cost:N0}); {info.Jobs} jobs to fill";
         if (b != null && Settings.FastGrowth) Pop.MatchJobs();
@@ -615,6 +620,7 @@ public sealed class City
     {
         bool fast = Settings.FastForward;
         Clock.Seconds += fast ? FastDt : Dt;
+        Traffic.Now = Clock.Seconds;
         if (!fast) Traffic.Step(Dt);
         if (Prof.On) { Prof.Time("events", () => { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }); }
         else { Pop.ProcessEvents(Clock.Seconds); Travel.Process(Clock.Seconds); }

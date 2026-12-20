@@ -55,6 +55,10 @@ public sealed class TransportTool : Tool
         return best;
     }
 
+    string _snapLabel;
+    /// <summary>Footpath ends snap to other path ends and to pavements (Alt places freely).</summary>
+    PlotSnap PathSnap(SV2 p) => Input.IsKeyPressed(Key.Alt) ? new PlotSnap { Pos = p } : City.SnapPath(p, Mathf.Max(3f, Game.Cam.OrthoSize * 0.016f));
+
     public override void OnClick(SV2 p, MouseButton button, bool dbl)
     {
         if (button == MouseButton.Right) { Cancel(); return; }
@@ -68,6 +72,7 @@ public sealed class TransportTool : Tool
                 City.LayTramTrack(_start.Value, p); Say(City.LastMessage); _start = p;
                 break;
             case Mode.Footpath:
+                p = PathSnap(p).Pos; // path ends and pavements
                 if (_start == null) { _start = p; break; }
                 City.BuildFootpath(_start.Value, null, p); Say(City.LastMessage); _start = p;
                 break;
@@ -131,7 +136,14 @@ public sealed class TransportTool : Tool
                 foreach (var s in City.Roads.Segments) if (s.Alive && s.Tram) o.Ribbon(s.Center.P, 1.4f, new Color(0.31f, 0.9f, 0.55f, 0.6f));
                 break;
         }
-        if (_start != null) { o.Line(_start.Value, Hover, 1.6f, new Color(1, 1, 1, 0.8f)); o.Marker(_start.Value, 1.5f, Colors.White); }
+        var end = Hover;
+        if (Current == Mode.Footpath)
+        {
+            var snap = PathSnap(Hover);
+            end = snap.Pos;
+            if (snap.Snapped) { o.Ring(end, 2.2f, 0.5f, new Color(1, 1, 1, 0.95f)); _snapLabel = snap.Label; } else _snapLabel = null;
+        }
+        if (_start != null) { o.Line(_start.Value, end, 1.6f, new Color(1, 1, 1, 0.8f)); o.Marker(_start.Value, 1.5f, Colors.White); }
         if (Current is Mode.BusLine or Mode.TramLine)
         {
             for (int i = 0; i < _lineStops.Count; i++)
@@ -160,7 +172,9 @@ public sealed class TransportTool : Tool
             else Game.Hud.SetCursorText("Must be beside a road");
         }
         else if (Current == Mode.Footpath && _start != null)
-            Game.Hud.SetCursorText($"£{SV2.Distance(_start.Value, Hover) * City.FootpathCostPerMetre:N0}");
+            Game.Hud.SetCursorText($"{SV2.Distance(_start.Value, end):F0} m · £{SV2.Distance(_start.Value, end) * City.FootpathCostPerMetre:N0}{(_snapLabel != null ? " · " + _snapLabel : "")}");
+        else if (Current == Mode.Footpath)
+            Game.Hud.SetCursorText(_snapLabel ?? "");
         else if (Current == Mode.TramTrack && _start != null)
             Game.Hud.SetCursorText("Rails follow the quickest road route");
         else Game.Hud.SetCursorText("");

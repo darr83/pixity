@@ -19,16 +19,34 @@ public sealed class WalkPath
     public Vector2[] Pts;
     public float[] Cum;
     public float Length => Cum[^1];
+    /// <summary>Marked pedestrian crossings on the way, in order.</summary>
+    public CrossMark[] Marks = Array.Empty<CrossMark>();
 
-    public WalkPath(List<Vector2> pts)
+    /// <param name="marks">Crossings used: the points where the walker steps off and back onto the kerb, and the crossing's key.</param>
+    public WalkPath(List<Vector2> pts, List<(int i0, int i1, int key)> marks = null)
     {
         // drop repeated points
         var clean = new List<Vector2>(pts.Count);
-        foreach (var p in pts) if (clean.Count == 0 || Vector2.DistanceSquared(clean[^1], p) > 0.04f) clean.Add(p);
+        var map = marks != null && marks.Count > 0 ? new int[pts.Count] : null;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            if (clean.Count == 0 || Vector2.DistanceSquared(clean[^1], pts[i]) > 0.04f) clean.Add(pts[i]);
+            if (map != null) map[i] = clean.Count - 1;
+        }
         if (clean.Count == 1) clean.Add(clean[0] + new Vector2(0.1f, 0));
         Pts = clean.ToArray();
         Cum = new float[Pts.Length];
         for (int i = 1; i < Pts.Length; i++) Cum[i] = Cum[i - 1] + Vector2.Distance(Pts[i - 1], Pts[i]);
+        if (map != null)
+        {
+            var list = new List<CrossMark>();
+            foreach (var (i0, i1, key) in marks)
+            {
+                float d0 = Cum[map[i0]], d1 = Cum[map[i1]];
+                if (d1 > d0 + 0.5f) list.Add(new CrossMark(d0, d1, key));
+            }
+            Marks = list.ToArray();
+        }
     }
 
     public Vector2 At(float s, out Vector2 dir)
@@ -42,6 +60,9 @@ public sealed class WalkPath
         return Vector2.Lerp(Pts[lo], Pts[lo + 1], f);
     }
 }
+
+/// <summary>A marked crossing on a walk: from D0 to D1 metres along the path, over the crossing with this key (RoadSegment.CrossKey).</summary>
+public readonly record struct CrossMark(float D0, float D1, int Key);
 
 /// <summary>Where a walk starts or ends: a point beside a road (a front door, a stop, a car park).</summary>
 public readonly record struct Spot(Vector2 Pos, int Seg, float S);
@@ -97,7 +118,7 @@ public sealed class WalkNetwork
         var net = _c.Roads;
         if (_builtRoads == net.Version && _builtPaths == Version) return;
         _builtRoads = net.Version; _builtPaths = Version;
-        _pos.Clear(); _adj.Clear();
+        _pos.Clear(); _adj.Clear(); _rings.Clear();
         foreach (var n in net.Nodes) { _pos.Add(n.Pos); _adj.Add(new List<Edge>()); }
         _roadNodes = net.Nodes.Count;
         foreach (var s in net.Segments)
@@ -203,6 +224,7 @@ public sealed class WalkNetwork
         var chain = new List<int>();
         for (int v = bestEnd; v >= 0; v = prev[v]) { chain.Add(v); if (prev[v] == -1) break; }
         chain.Reverse();
+        if (!cycle) { var walked = WalkChain(from, to, chain, prevEdge); length = walked.Length; return walked; }
         var outPts = new List<Vector2> { from.Pos };
         int first = chain[0];
         AddPavement(outPts, fs, from.S, first == fs.A ? 0 : fs.Length, SideOf(fs, from), 0, cycle);
@@ -228,6 +250,198 @@ public sealed class WalkNetwork
         var path = new WalkPath(outPts);
         length = path.Length;
         return path;
+    }
+
+    // ---------------------------------------------------------------- walking round junctions
+
+    /// <summary>The kerb corners round a junction: two per road (either side of where people cross it), in order round the junction.</summary>
+    sealed class Ring
+    {
+        public int[] Seg, End;
+        public Vector2[] K;      // 2 per arm: [2i] and [2i+1] are the two kerbs of arm i; [2i+1] and [2i+2] share a corner
+        public float[] Cost;     // per arm: what crossing it is worth, in metres walked
+        public int[] Key;        // per arm: the marked crossing's key, or -1
+    }
+    readonly Dictionary<int, Ring> _rings = new();
+
+    Ring RingAt(int node)
+    {
+        if (_rings.TryGetValue(node, out var ring)) return ring;
+        var net = _c.Roads;
+        var arms = new List<(float ang, int seg, int end, Vector2 k0, Vector2 k1, float cost, int key)>();
+        foreach (var sid in net.Nodes[node].Segs)
+        {
+            var s = net.Segments[sid];
+            int end = s.EndAt(node);
+            float at = s.CrossingS(end);
+            var c = s.Center.PointAt(at);
+            var outward = s.Center.DirAt(at) * (end == 0 ? 1 : -1);
+            bool dual = s.Type == RoadType.DualCarriageway;
+            float off = dual ? s.HalfWidth + 1f : s.PavementOffset;
+            var left = Geo.Left(outward) * off;
+            float width = s.HalfWidth * 2;
+            var kind = s.Cross[end];
+            float cost = kind switch
+            {
+                Crossing.Zebra => width * 0.6f,
+                Crossing.Signal => width + 3f,
+                _ => width + 8f + 6f * Math.Max(0, s.RT.Priority) + (dual ? 40f : 0f),
+            };
+            arms.Add((MathF.Atan2(outward.Y, outward.X), sid, end, c + left, c - left, cost, kind != Crossing.None ? RoadSegment.CrossKey(sid, end) : -1));
+        }
+        arms.Sort((a, b) => a.ang.CompareTo(b.ang));
+        int n = arms.Count;
+        ring = new Ring { Seg = new int[n], End = new int[n], K = new Vector2[2 * n], Cost = new float[n], Key = new int[n] };
+        for (int i = 0; i < n; i++)
+        {
+            ring.Seg[i] = arms[i].seg; ring.End[i] = arms[i].end; ring.Cost[i] = arms[i].cost; ring.Key[i] = arms[i].key;
+            ring.K[2 * i] = arms[i].k0; ring.K[2 * i + 1] = arms[i].k1;
+        }
+        _rings[node] = ring;
+        return ring;
+    }
+
+    /// <summary>The ring corner for a road's kerb at a junction. side: +1 left of A→B, -1 right.</summary>
+    static int RingIndex(Ring r, int seg, int side)
+    {
+        int i = Array.IndexOf(r.Seg, seg);
+        if (i < 0) return -1;
+        bool leftOfOutward = (side > 0) == (r.End[i] == 0);
+        return 2 * i + (leftOfOutward ? 0 : 1);
+    }
+
+    /// <summary>The cheaper way round a junction from one kerb corner to another. Optionally writes the points and the crossings used.</summary>
+    static float RingWalk(Ring r, int from, int to, List<Vector2> pts = null, List<(int, int, int)> marks = null)
+    {
+        int m = r.K.Length;
+        if (from < 0 || to < 0) return 0;
+        if (from == to) { pts?.Add(r.K[from]); return 0; }
+        float Cost(int dir)
+        {
+            float c = 0;
+            for (int i = from; i != to; i = (i + dir + m) % m)
+            {
+                int j = (i + dir + m) % m;
+                bool cross = dir > 0 ? (i & 1) == 0 : (i & 1) == 1;
+                c += cross ? r.Cost[(dir > 0 ? i : j) / 2] : Vector2.Distance(r.K[i], r.K[j]);
+            }
+            return c;
+        }
+        float up = Cost(1), down = Cost(-1);
+        int d = up <= down ? 1 : -1;
+        if (pts != null)
+        {
+            pts.Add(r.K[from]);
+            for (int i = from; i != to; i = (i + d + m) % m)
+            {
+                int j = (i + d + m) % m;
+                bool cross = d > 0 ? (i & 1) == 0 : (i & 1) == 1;
+                pts.Add(r.K[j]);
+                int arm = (d > 0 ? i : j) / 2;
+                if (cross && r.Key[arm] >= 0) marks?.Add((pts.Count - 2, pts.Count - 1, r.Key[arm]));
+            }
+        }
+        return MathF.Min(up, down);
+    }
+
+    struct Stretch
+    {
+        public int Seg, Path;     // a road (Seg) or a footpath (Path)
+        public float S0, S1;
+        public int NodeIn, NodeOut; // road junctions this stretch starts and ends at (-1: it starts or ends part-way along)
+        public bool Rev;
+        public int Fixed;         // side the walker must be on (+1 left of A→B, -1 right, 0 either)
+    }
+
+    /// <summary>The outside of a roundabout: nobody walks round the island.</summary>
+    int OuterSide(RoadSegment s)
+    {
+        var node = _c.Roads.Nodes[s.A];
+        if (node.RoundaboutId < 0) return 0;
+        float mid = s.Length * 0.5f;
+        return Vector2.Dot(Geo.Left(s.Center.DirAt(mid)), s.Center.PointAt(mid) - _c.Roads.Roundabouts[node.RoundaboutId].Centre) > 0 ? 1 : -1;
+    }
+
+    /// <summary>
+    /// Turns a chain of junctions into a walked line: along one pavement of each road, round the
+    /// corners of each junction, crossing roads at the junctions. Sides are chosen so the walk
+    /// crosses as little as it can and uses zebras and push-button crossings where they exist.
+    /// </summary>
+    WalkPath WalkChain(Spot from, Spot to, List<int> chain, Edge[] prevEdge)
+    {
+        var net = _c.Roads;
+        var fs = net.Segments[from.Seg]; var ts = net.Segments[to.Seg];
+        var st = new List<Stretch>();
+        int first = chain[0], last = chain[^1];
+        st.Add(new Stretch { Seg = fs.Id, Path = -1, S0 = from.S, S1 = first == fs.A ? 0 : fs.Length, NodeIn = -1, NodeOut = first, Fixed = SideOf(fs, from) });
+        for (int i = 1; i < chain.Count; i++)
+        {
+            var e = prevEdge[chain[i]];
+            if (e.Path >= 0) st.Add(new Stretch { Seg = -1, Path = e.Path, Rev = e.Rev, NodeIn = -1, NodeOut = -1 });
+            else if (e.Seg >= 0)
+            {
+                var s = net.Segments[e.Seg];
+                st.Add(new Stretch
+                {
+                    Seg = e.Seg, Path = -1, S0 = e.S0, S1 = e.S1,
+                    NodeIn = chain[i - 1] < _roadNodes ? chain[i - 1] : -1, NodeOut = chain[i] < _roadNodes ? chain[i] : -1,
+                    Fixed = s.Type == RoadType.RoundaboutRing ? OuterSide(s) : 0,
+                });
+            }
+        }
+        st.Add(new Stretch { Seg = ts.Id, Path = -1, S0 = last == ts.A ? 0 : ts.Length, S1 = to.S, NodeIn = last, NodeOut = -1, Fixed = SideOf(ts, to) });
+
+        // choose a side for every stretch: least crossing overall
+        int n = st.Count;
+        var cost = new float[n, 2];
+        var back = new int[n, 2];
+        float Allowed(int i, int w) => st[i].Fixed == 0 || (st[i].Fixed > 0) == (w == 0) ? 0 : 1e6f;
+        float TurnCost(int i, int wa, int wb)
+        {
+            var a = st[i]; var b = st[i + 1];
+            if (a.Seg < 0 || b.Seg < 0 || a.NodeOut < 0 || a.NodeOut != b.NodeIn) return 0;
+            var r = RingAt(a.NodeOut);
+            return RingWalk(r, RingIndex(r, a.Seg, wa == 0 ? 1 : -1), RingIndex(r, b.Seg, wb == 0 ? 1 : -1));
+        }
+        cost[0, 0] = Allowed(0, 0); cost[0, 1] = Allowed(0, 1);
+        for (int i = 1; i < n; i++)
+            for (int w = 0; w < 2; w++)
+            {
+                float c0 = cost[i - 1, 0] + TurnCost(i - 1, 0, w), c1 = cost[i - 1, 1] + TurnCost(i - 1, 1, w);
+                back[i, w] = c0 <= c1 ? 0 : 1;
+                cost[i, w] = MathF.Min(c0, c1) + Allowed(i, w);
+            }
+        var side = new int[n];
+        side[n - 1] = cost[n - 1, 0] <= cost[n - 1, 1] ? 0 : 1;
+        for (int i = n - 1; i > 0; i--) side[i - 1] = back[i, side[i]];
+
+        // the line on the ground
+        var pts = new List<Vector2> { from.Pos };
+        var marks = new List<(int, int, int)>();
+        for (int i = 0; i < n; i++)
+        {
+            var a = st[i];
+            if (a.Seg < 0)
+            {
+                var line = Paths[a.Path].Line;
+                if (!a.Rev) pts.AddRange(line.P); else for (int k = line.P.Length - 1; k >= 0; k--) pts.Add(line.P[k]);
+                continue;
+            }
+            var s = net.Segments[a.Seg];
+            int sd = side[i] == 0 ? 1 : -1;
+            // pavements run between the places people cross, not into the middle of the junction
+            float s0 = a.NodeIn >= 0 ? s.CrossingS(s.EndAt(a.NodeIn)) : a.S0;
+            float s1 = a.NodeOut >= 0 ? s.CrossingS(s.EndAt(a.NodeOut)) : a.S1;
+            if (s.A == s.B) { s0 = a.S0; s1 = a.S1; }
+            AddPavement(pts, s, s0, s1, sd, sd);
+            if (i + 1 < n && st[i + 1].Seg >= 0 && a.NodeOut >= 0 && a.NodeOut == st[i + 1].NodeIn)
+            {
+                var r = RingAt(a.NodeOut);
+                RingWalk(r, RingIndex(r, a.Seg, sd), RingIndex(r, st[i + 1].Seg, side[i + 1] == 0 ? 1 : -1), pts, marks);
+            }
+        }
+        pts.Add(to.Pos);
+        return new WalkPath(pts, marks);
     }
 
     static WalkPath Straight(Vector2 a, Vector2 b, out float length)
@@ -303,7 +517,13 @@ public sealed class Pedestrians
         public float Speed;
         public int Person;
         public byte Look;     // clothing colour
+        /// <summary>Waits at push-button crossings: how far along the path, and for how long.</summary>
+        public (float At, float Wait)[] Pauses;
+        public float Extra;   // total seconds spent waiting
     }
+
+    /// <summary>Set by the city: walkers book the crossings on their way when they set off.</summary>
+    public CrossingControl Crossings;
 
     public readonly List<Walker> All = new();
     readonly Stack<int> _free = new();
@@ -315,6 +535,19 @@ public sealed class Pedestrians
         if (_free.Count > 0) id = _free.Pop(); else { id = All.Count; All.Add(new Walker { Id = id }); }
         var w = All[id];
         w.Alive = true; w.Path = path; w.Start = start; w.Speed = speed; w.Person = person; w.Look = look;
+        w.Pauses = null; w.Extra = 0;
+        if (path.Marks.Length > 0 && Crossings != null && look != 255 && speed > 0.01f)
+        {
+            List<(float, float)> pauses = null;
+            foreach (var m in path.Marks)
+            {
+                float wait = Crossings.Request(m.Key, start + m.D0 / speed + w.Extra, (m.D1 - m.D0) / speed);
+                if (wait <= 0) continue;
+                (pauses ??= new()).Add((m.D0, wait));
+                w.Extra += wait;
+            }
+            w.Pauses = pauses?.ToArray();
+        }
         Active++;
         return id;
     }
@@ -326,7 +559,39 @@ public sealed class Pedestrians
         _free.Push(id); Active--;
     }
 
-    public Vector2 Where(Walker w, double now, out Vector2 dir) => w.Path.At((float)((now - w.Start) * w.Speed), out dir);
+    /// <summary>Is this walker on a marked crossing right now? Returns its key, or -1.</summary>
+    public int OnCrossing(Walker w, double now)
+    {
+        if (w.Path == null || w.Path.Marks.Length == 0) return -1;
+        var p = Where(w, now, out _);
+        foreach (var m in w.Path.Marks)
+        {
+            var a = w.Path.At(m.D0, out _); var b = w.Path.At(m.D1, out _);
+            float len = Vector2.Distance(a, b);
+            if (len < 0.1f) continue;
+            float t = Vector2.Dot(p - a, b - a) / (len * len);
+            if (t > 0.02f && t < 0.98f && Vector2.Distance(p, a + (b - a) * t) < 0.3f) return m.Key;
+        }
+        return -1;
+    }
+
+    public Vector2 Where(Walker w, double now, out Vector2 dir)
+    {
+        double el = now - w.Start;
+        if (w.Pauses != null)
+        {
+            float waited = 0;
+            foreach (var (at, wait) in w.Pauses)
+            {
+                double reach = at / w.Speed + waited;
+                if (el <= reach) break;
+                if (el < reach + wait) return w.Path.At(at, out dir); // standing at the kerb
+                waited += wait;
+            }
+            el -= waited;
+        }
+        return w.Path.At((float)(el * w.Speed), out dir);
+    }
 
     public void Clear() { All.Clear(); _free.Clear(); Active = 0; }
 }
