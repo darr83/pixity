@@ -294,9 +294,9 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
         var l = Geo.Left(into);
         var at = n.Pos - into * (trim + 1.6f) + l * (s.HalfWidth + 0.75f);
         float h = n.Height + 0.1f;
-        mb.Cylinder(at, 0.05f, h, h + 2.1f, PoleGrey, PoleGrey, 6);
+        mb.Cylinder(at, 0.06f, h, h + 2.3f, PoleGrey, PoleGrey, 6);
         var up = Vector3.Up; var side = new Vector3(l.X, 0, l.Y); var face = new Vector3(-into.X, 0, -into.Y);
-        var c = new Vector3(at.X, h + 2.35f, at.Y) + face * 0.06f;
+        var c = new Vector3(at.X, h + 2.7f, at.Y) + face * 0.07f;
         void Poly(Vector3 centre, float r, int sides, float rot, Color col)
         {
             for (int i = 0; i < sides; i++)
@@ -309,13 +309,13 @@ void fragment() { ALBEDO = COLOR.rgb * night; }",
         }
         if (sign == ApproachSign.Stop)
         {
-            Poly(c, 0.46f, 8, Mathf.Tau / 16, SignRed);
-            Poly(c + face * 0.02f, 0.2f, 4, Mathf.Tau / 8, Pal.Mark); // the white lettering, as a block
+            Poly(c, 0.62f, 8, Mathf.Tau / 16, SignRed);
+            Poly(c + face * 0.02f, 0.27f, 4, Mathf.Tau / 8, Pal.Mark); // the white lettering, as a block
         }
         else
         {
-            Poly(c, 0.55f, 3, -Mathf.Tau / 4, SignRed);                 // point down
-            Poly(c + face * 0.02f, 0.33f, 3, -Mathf.Tau / 4, Pal.Mark);
+            Poly(c, 0.75f, 3, -Mathf.Tau / 4, SignRed);                 // point down
+            Poly(c + face * 0.02f, 0.45f, 3, -Mathf.Tau / 4, Pal.Mark);
         }
     }
 

@@ -115,7 +115,7 @@ public partial class Main : Node
         ui.AddChild(Hud);
 
         // a new game starts on the empty map; the demo town is for showing off, screenshots and tests
-        bool demo = args.Contains("--demo") || args.Any(a => a.StartsWith("--artshots") || a.StartsWith("--roadshots") || a.StartsWith("--autotest"));
+        bool demo = args.Contains("--demo") || args.Any(a => a.StartsWith("--artshots") || a.StartsWith("--roadshots") || a.StartsWith("--junctionshots") || a.StartsWith("--autotest"));
         NewCity(demo, setupHud: false);
         Hud.Setup(this);
 
@@ -140,6 +140,11 @@ public partial class Main : Node
             var only = args.FirstOrDefault(a => a.StartsWith("--only="))?.Split('=')[1].Split(',');
             if (args.Contains("--big")) NewCity(true, big: true);
             AddChild(new Testing.ArtShots { Game = this, OutDir = dir, Only = only });
+        }
+        else if (args.Any(a => a.StartsWith("--junctionshots")))
+        {
+            var dir = args.First(a => a.StartsWith("--junctionshots")).Split('=').ElementAtOrDefault(1) ?? "user://junctionshots";
+            AddChild(new Testing.JunctionShots { Game = this, OutDir = dir });
         }
         else if (args.Any(a => a.StartsWith("--roadshots")))
         {

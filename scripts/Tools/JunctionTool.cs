@@ -244,8 +244,16 @@ public sealed class JunctionTool : Tool
             UiKit.Label(g, $" green {green} s each way ", 13);
             UiKit.Button(g, "+", () => Do(City.SetGreenTime(Node, green + 5)), false, 34);
         }
-        else UiKit.Small(box, n.ControlLocked ? "Signs and road markings (your choice)." : $"Automatic: {(n.Control == JunctionControl.Priority ? "smaller roads give way" : "no control")}.");
+        else UiKit.Small(box, arms.Any(a => a.seg.Sign[a.seg.EndAt(Node)] != ApproachSign.Auto) ? "Signs as set below; roads on Auto rank by size."
+            : n.ControlLocked ? "Signs and road markings (your choice)." : "Automatic: smaller roads give way.");
 
+        // one block per road; long junctions scroll rather than run off the screen
+        var outer = box;
+        int rows = arms.Sum(a => 2 + (a.seg.LanesInto(a.seg.EndAt(Node)) > 0 && !lights ? 1 : 0) + (a.seg.LanesInto(a.seg.EndAt(Node)) > 0 ? 1 : 0));
+        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(340, Mathf.Min(rows * 33, 396)), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        outer.AddChild(scroll);
+        box = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        scroll.AddChild(box);
         for (int i = 0; i < arms.Count; i++)
         {
             var (s, name) = arms[i];
@@ -298,6 +306,6 @@ public sealed class JunctionTool : Tool
                 }
             }
         }
-        UiKit.Small(box, $"Lights £{Millbrook.City.LightsCost:N0} · signs £{Millbrook.City.SignCost:N0} · zebra £{Millbrook.City.ZebraCost:N0}\npush-button £{Millbrook.City.SignalCrossingCost:N0} · lane arrows free");
+        UiKit.Small(outer, $"Lights £{Millbrook.City.LightsCost:N0} · signs £{Millbrook.City.SignCost:N0} · zebra £{Millbrook.City.ZebraCost:N0}\npush-button £{Millbrook.City.SignalCrossingCost:N0} · lane arrows free");
     }
 }

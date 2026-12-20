@@ -559,6 +559,22 @@ public sealed class Pedestrians
         _free.Push(id); Active--;
     }
 
+    /// <summary>Is this walker on a marked crossing right now? Returns its key, or -1.</summary>
+    public int OnCrossing(Walker w, double now)
+    {
+        if (w.Path == null || w.Path.Marks.Length == 0) return -1;
+        var p = Where(w, now, out _);
+        foreach (var m in w.Path.Marks)
+        {
+            var a = w.Path.At(m.D0, out _); var b = w.Path.At(m.D1, out _);
+            float len = Vector2.Distance(a, b);
+            if (len < 0.1f) continue;
+            float t = Vector2.Dot(p - a, b - a) / (len * len);
+            if (t > 0.02f && t < 0.98f && Vector2.Distance(p, a + (b - a) * t) < 0.3f) return m.Key;
+        }
+        return -1;
+    }
+
     public Vector2 Where(Walker w, double now, out Vector2 dir)
     {
         double el = now - w.Start;

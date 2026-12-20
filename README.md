@@ -20,13 +20,14 @@ Keep the whole folder together: the game project references the simulation libra
 | Zoom | Mouse wheel, `+` / `-` |
 | Rotate 90° | `Q` / `E` |
 | Speed | `Space` pause, `1` `2` `3` (10×, 60×, 240× time-lapse) |
-| Tools | `I` inspect, `R` roads, `O` roundabout, `Z` zoning, `V` services, `T` transport, `B` bulldoze, `Esc` back to inspect |
+| Tools | `I` inspect, `R` roads, `O` roundabout, `Z` zoning, `V` services, `T` transport, `J` junctions, `B` bulldoze, `Esc` back to inspect |
 | Transport | `1`–`8`: bus stop, tram stop, taxi rank, tram rails, footpath, new bus line, new tram line, remove. Lines: click stops in order, `Enter` or double-click to create, click the first stop again for a circular line |
 | Lines | `L` opens lines and timetables: vehicles, headways (peak, off-peak, evening, Sunday), fares, double-deckers, colour; taxi licences, fare cap and car park charge |
 | Roads | `1`–`9` road type, `C` straight/curved, `K` kerbside (bays, pay & display, yellow lines), `G` bike lanes, `U` upgrade mode, `Shift` snaps angles to 15°, `Alt` frees a bend from the road end, right-click stops |
 | Upgrade roads | In upgrade mode (`U`) click a road to change it to the chosen type, kerbside and bike lanes; `Shift`-click changes the whole street; click a one-way street again to turn it round |
 | Roundabout | `[` `]` or Ctrl+wheel to resize |
-| Zoning | Click points, double-click or `Enter` to confirm, `Backspace` undo point |
+| Zoning | Click points (they snap to roads, junctions, corners and square guide lines; `Alt` places freely, `Shift` snaps to 15°). Click the first point again, double-click or `Enter` to confirm, `Backspace` undo point |
+| Junctions | `J`, then click a junction: traffic lights or signs (`L` swaps), green time, a priority / give way / stop sign for each road in, arrows for each lane, and a crossing on each arm. `2` zebra and `3` push-button put a crossing anywhere along a road; `4` removes one |
 | Services | `Tab` changes group (education, health, emergency, death care, utilities, transport, welfare, justice, leisure, tourism), `1`–`9` or Ctrl+wheel picks the building, click beside a road to build |
 | Council | **Council** in the top bar (or `M`): Budget (tax, service budgets, accounts, borrowing), Economy (jobs, wages, businesses), Housing, Welfare (benefit levels, strict/generous rules), Justice (case log) and Policies |
 | Overlays | Buttons at the bottom right: power, water, bins, health, schools, happiness, police, fire cover, bus & tram coverage, parking, land value, crime, jobs, money |
@@ -96,7 +97,7 @@ Keep the whole folder together: the game project references the simulation libra
 - **Tutorial**: eleven steps from an empty valley to a working small town, each finishing by itself when you've done it.
 - **Sound**: made as the game plays, with no sound files: the hum of traffic under the camera, wind, rain, birdsong on fine mornings, the football crowd, sirens on blue-light runs, a quiet music bed, and clicks and thuds for the tools.
 - **Balancing**: social care, libraries and the town hall cost more per resident as the town grows (£2 a month plus £2 for each thousand people, levelling off at 50,000), so a big city no longer piles up money. New games start with £12m. The **finance officer** (a button on the Council budget page) can keep the books near balance for you by nudging council tax 5% at a time.
-- Saves are version 6; saves from Phases 2 to 5 still load, with weather, sport, events and tourism starting fresh.
+- Saves are version 7; saves from Phases 2 to 6 still load. Older saves have no signs, lane control or crossings, so their junctions work as they always did.
 
 ## Road building
 
@@ -109,6 +110,23 @@ Keep the whole folder together: the game project references the simulation libra
 - **Bike lanes**: a **painted lane** (1.5 m beside the traffic) or a kerbed **cycle track** (2 m between the kerb and the pavement, which can also run beside a dual carriageway). Cyclists ride in them, a fifth faster, and go a little out of their way to use them. Keen cyclists (about one in eight) ride anyway; as many again will cycle only where bike lanes cover a good share of the roads at both ends of their trip.
 - **Upgrades** (`U`): change any road's type, kerbside or bike lanes in place, one road at a time or a whole street with `Shift`. One-way streets turn round with a second click. A wider road takes room from the pavements first (down to 1.2 m) and then shortens front gardens (leaving at least 0.6 m), so homes stay; the preview outlines the gardens that get shorter and shows in red any lot that would have to go, with the cost.
 - Saves from before this update load with each road type's usual kerbside and no bike lanes.
+
+## Junctions and crossings
+
+Open the **Junctions** tool (`J`) and click any junction where three or more roads meet. The roads into it are outlined in colours that match the panel.
+
+- **Traffic lights on or off.** Any junction can have lights put in (£12,000) or taken out. Without lights it runs on signs and road markings. **Reset** hands it back to the game (lights where two main roads cross, give way elsewhere). With lights you can set how long each green lasts, from 8 to 60 seconds.
+- **Signs.** Each road into a junction can be left on automatic (bigger roads go first), made the **priority** road, or given a **give way** or **stop** sign (£300). Give way means waiting for a gap of about 3.5 seconds in the traffic that has priority. At a stop sign every car comes to rest at the line first, even on an empty road. The stop line, give-way dashes and the sign on its pole are drawn to match.
+- **Lane control.** For each lane into the junction, switch left, straight on and right on or off. That makes a right-turn-only lane, two lanes turning left, or a banned turn (switch a turn off in every lane and routes stop using it). Arrows are painted in the lanes. Drivers change lane in good time.
+- **Crossings.** A **zebra** (£4,000: stripes and flashing beacons) makes drivers stop for anyone crossing or about to step out. A **push-button crossing** (£15,000) makes walkers wait for the green man, and gives traffic at least 15 seconds between. At traffic lights a push-button crossing becomes a stage of the lights when all traffic is held. Crossings go on any arm of a junction (from the panel), or anywhere along a road with the crossing buttons, which cuts the road in two at that point.
+- **Walkers** now go round the corners of a junction and cross each road kerb to kerb, instead of cutting through the middle. They pick the side of each street that means the least crossing, and they go a little out of their way to use a zebra or push-button crossing rather than cross a main road without one.
+
+## Building polish
+
+- **Zone outlines** snap to junctions and road ends (amber ring), the corners of zones and lots already there (so plots next door share a corner and leave no gap), the middle of a road, and blue guide lines square to the last edge or to the road you started from. Coming back to a road, the point squares itself off the last one. Clicking the first point again closes the plot.
+- **Footpaths** snap to the ends of other paths and to the pavement of the nearest road.
+- **Service buildings** slide along the road to the nearest spot that fits when a neighbour or a side road is in the way, so they sit right next door instead of being refused.
+- **Bulldozer**: roads can be picked anywhere on their surface, and from a little further away when zoomed out.
 
 ## Tests
 
@@ -153,6 +171,7 @@ The Phase 6 play-through starts a new game with the tutorial and follows every s
 ```
 godot --path . -- --playtest=/path/for/screenshots
 godot --path . -- --demo --weather=snow --shot=snow.png --zoom=2      # one screenshot in any weather (sunny, cloudy, showers, rain, fog, snow, heatwave)
+godot --path . -- --junctionshots=/path/for/screenshots              # junction control, crossings in use, the junction tool and zone snapping
 ```
 
 ## Art style (clean look)
@@ -211,11 +230,16 @@ project.godot         Godot project (top folder): Millbrook.csproj, scenes, scri
 - Fast-forward (used by the 20-year test) times journeys instead of driving them; it isn't offered in the game yet.
 - Community service tidies the streets (less litter) but the work parties aren't drawn yet.
 - The railway comes after version 1, as planned. No bus lanes, park and ride or bus stations yet.
-- Roads: parking bays, yellow lines and bike lanes are always on both sides of a road. Bike lanes stop at junctions (no marked crossings). Cyclists ride beside the traffic but cars don't slow for them.
+- Roads: parking bays, yellow lines and bike lanes are always on both sides of a road. Bike lanes stop at junctions. Cyclists ride beside the traffic but cars don't slow for them.
 - Roads: which bays are taken isn't saved, so after loading the bays start empty and fill again as people drive.
 - Roads: an upgrade that widens a road along terraced houses can still clear them when the room runs out (terraces have short front gardens); the preview shows those lots in red before you click.
 - Roads: drawing a shops zone that straddles an existing road splits the road into many short pieces (this was already the case), which leaves fewer parking bays on it.
-- Walkers don't bump into each other and don't wait at crossings.
+- Walkers don't bump into each other. They book each crossing when they set off, so someone whose trip is cancelled part-way can leave a zebra "busy" for a few seconds with nobody on it.
+- Crossings: drivers wait before the junction for a crossing on the road they are turning into, rather than in the middle of it. A driver held more than 45 seconds at a very busy zebra edges through. Cyclists don't use crossings.
+- Crossings: putting one part-way along a road cuts the road there, and the cut stays if the crossing is removed. Removing a road that a crossing or sign was on removes them too.
+- Junctions: roundabouts look after themselves (no signs or lane control), though zebras and push-button crossings can go on the roads into them. Signs are drawn as plain shapes without lettering. There is no yellow box and no part-time or filter-arrow signals; lights give each pair of opposite roads a turn.
+- Junctions: lane control is kept only while the road has the same number of lanes; upgrading it to a different type puts the lanes back to automatic.
+- The pedestrian signal shows red or green to traffic only (no separate green man lamp yet).
 - Anyone mid-journey when you save (including bus and tram riders) arrives instantly on load; buses and trams start again from their depots.
 - Cars on the road when you save arrive instantly on load.
 - Sims are stored as classes for now; moving them to struct arrays is an optimisation for later if needed.
