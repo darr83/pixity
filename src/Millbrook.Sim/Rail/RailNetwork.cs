@@ -288,7 +288,7 @@ public sealed class RailNetwork
             {
                 if (!Geo.SegmentIntersect(pl.P[i], pl.P[i + 1], rs.Center.P[j], rs.Center.P[j + 1], out float u, out float w)) continue;
                 var at = Vector2.Lerp(pl.P[i], pl.P[i + 1], u);
-                if (rs.Type == RoadType.RoundaboutRing) return "Can't cross a roundabout";
+                if (RoadType.IsRing(rs.Type)) return "Can't cross a roundabout";
                 if ((rs.Bridge != null && (rs.Bridge[j] || rs.Bridge[j + 1])) || _c.Terrain.HeightAt(at) < _c.Terrain.WaterLevel + 0.4f) return "Can't cross a road on its bridge";
                 for (int k = 0; rs.Bridge != null && k < rs.Center.P.Length; k++)
                     if (rs.Bridge[k] && Vector2.Distance(rs.Center.P[k], at) < 30) return "Too close to a road bridge for a level crossing";
@@ -572,7 +572,7 @@ public sealed class RailNetwork
                 foreach (var segId in net.QuerySegments(t.Center).Distinct().ToList())
                 {
                     var rs = net.Segments[segId];
-                    if (!rs.Alive || rs.Type == RoadType.RoundaboutRing) continue;
+                    if (!rs.Alive || RoadType.IsRing(rs.Type)) continue;
                     for (int i = 0; i < t.Center.P.Length - 1; i++)
                     for (int j = 0; j < rs.Center.P.Length - 1; j++)
                     {

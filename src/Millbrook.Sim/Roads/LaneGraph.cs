@@ -23,6 +23,8 @@ public sealed class Lane
     public bool StopLine;                 // a stop sign faces this approach
     public int CrossIn = -1, CrossOut = -1; // pedestrian crossings driven over on the way in and out (RoadSegment.CrossKey)
     public int FromSegDir = -1, ToSegDir = -1;
+    /// <summary>A lane into a roundabout with lane control (or a two-lane ring): the exits it is for (TurnBits). 0 = no say.</summary>
+    public byte RbTurns;
     public readonly List<int> Conflicts = new();
 
     public Polyline Path;
@@ -134,13 +136,13 @@ public sealed class LaneGraph
         {
             var inLanes = BySegDir[inSd];
             Vector2 inHead = net.EndDir(inSeg, n.Id, true);
-            bool inRing = inSeg.Type == RoadType.RoundaboutRing;
+            bool inRing = RoadType.IsRing(inSeg.Type);
             var options = new List<(int outSd, RoadSegment seg, float turn)>();
             foreach (var (outSd, outSeg) in outgoing)
             {
                 bool uturn = outSeg.Id == inSeg.Id;
                 if (uturn && deg > 1) continue;
-                if (isRb && !inRing && outSeg.Type != RoadType.RoundaboutRing) continue; // enter the ring only
+                if (isRb && !inRing && !RoadType.IsRing(outSeg.Type)) continue; // enter the ring only
                 Vector2 outHead = net.EndDir(outSeg, n.Id, false);
                 float turn = uturn ? MathF.PI : Geo.TurnAngle(inHead, outHead);
                 options.Add((outSd, outSeg, turn));
@@ -148,8 +150,16 @@ public sealed class LaneGraph
             int k = inLanes.Length;
             int inEnd = inSeg.EndAt(n.Id);
             // lane control set by the player (ignored if the road has since changed its number of lanes)
-            byte[] mask = isRb ? null : inSeg.LaneTurns[inEnd];
+            byte[] mask = inSeg.LaneTurns[inEnd];
             if (mask != null && mask.Length != k) mask = null;
+            if (isRb && (mask != null || RingLanesAt(net, n) > 1))
+            {
+                // a roundabout with lane control or two lanes round: every lane in feeds the ring, and lane arrows say which exits each is for
+                if (inRing) RingExits(net, n, inSd, inLanes, options, made);
+                else RoundaboutEntry(net, n, inSeg, inSd, inLanes, mask, options, made);
+                continue;
+            }
+            if (isRb) mask = null;
             var sign = isRb ? ApproachSign.Auto : inSeg.Sign[inEnd];
             int rank = isRb ? (inRing ? 10 : 0) : sign switch { ApproachSign.Priority => 10, ApproachSign.GiveWay => -1, ApproachSign.Stop => -2, _ => inSeg.RT.Priority };
             foreach (var (outSd, outSeg, turn) in options)
@@ -206,12 +216,118 @@ public sealed class LaneGraph
         ConnectorsByNode[n.Id] = made;
     }
 
+    // ---------------------------------------------------------------- roundabouts with lane control
+
+    /// <summary>Lanes round the ring at a roundabout node (1 if the node is not on a roundabout).</summary>
+    static int RingLanesAt(RoadNetwork net, RoadNode n)
+    {
+        foreach (var sid in n.Segs) if (RoadType.IsRing(net.Segments[sid].Type)) return net.Segments[sid].RT.LanesFwd;
+        return 1;
+    }
+
+    /// <summary>Lanes of a road direction ordered from the kerb (left, in the UK) inwards, judged by where they start.</summary>
+    int[] KerbFirst(int[] lanes)
+    {
+        if (lanes.Length < 2) return lanes;
+        var mid = Vector2.Zero;
+        foreach (var l in lanes) mid += Lanes[l].Path.P[0];
+        mid /= lanes.Length;
+        var d = Lanes[lanes[0]].Path.DirAt(0.01f);
+        return lanes.OrderByDescending(l => Vector2.Dot(Geo.Left(d), Lanes[l].Path.P[0] - mid)).ToArray();
+    }
+
+    Lane Connect(RoadNode n, int fromLane, int toLane, Turn kind, int rank, int inSd, int outSd, RoadSegment inSeg, RoadSegment outSeg, List<int> made)
+    {
+        var from = Lanes[fromLane];
+        var c = MakeConnector(from, Lanes[toLane], n, kind);
+        c.ApproachRank = rank;
+        int inEnd = inSeg.EndAt(n.Id), outEnd = outSeg.EndAt(n.Id);
+        c.CrossIn = inSeg.Cross[inEnd] != Crossing.None ? RoadSegment.CrossKey(inSeg.Id, inEnd) : -1;
+        c.CrossOut = outSeg.Cross[outEnd] != Crossing.None && outSeg.Id != inSeg.Id ? RoadSegment.CrossKey(outSeg.Id, outEnd) : -1;
+        c.FromSegDir = inSd; c.ToSegDir = outSd;
+        from.Next.Add(c.Id);
+        made.Add(c.Id);
+        return c;
+    }
+
+    /// <summary>
+    /// Into the ring: the kerbside lane joins the outer lane of the ring, the other lanes the inner lane.
+    /// Each lane is marked with the exits it serves (the player's arrows, or kerbside left and ahead, offside ahead and right).
+    /// </summary>
+    void RoundaboutEntry(RoadNetwork net, RoadNode n, RoadSegment inSeg, int inSd, int[] inLanes, byte[] mask, List<(int outSd, RoadSegment seg, float turn)> options, List<int> made)
+    {
+        int k = inLanes.Length;
+        var turns = mask ?? (k > 1 ? DefaultLaneTurns(k) : new[] { TurnBits.All });
+        foreach (var (outSd, outSeg, turn) in options)
+        {
+            if (!RoadType.IsRing(outSeg.Type)) continue;
+            var ring = KerbFirst(BySegDir[outSd]); // [0] = outer lane
+            for (int fi = 0; fi < k; fi++)
+            {
+                int to = ring.Length == 1 || fi == k - 1 ? ring[0] : ring[1];
+                Connect(n, inLanes[fi], to, KindOf(turn), 0, inSd, outSd, inSeg, outSeg, made);
+                Lanes[inLanes[fi]].RbTurns = turns[fi] == 0 ? TurnBits.All : turns[fi];
+            }
+        }
+    }
+
+    /// <summary>Round a two-lane ring: each lane carries on in the same lane, and both lanes may leave at an exit (spiral markings).</summary>
+    void RingExits(RoadNetwork net, RoadNode n, int inSd, int[] inLanes, List<(int outSd, RoadSegment seg, float turn)> options, List<int> made)
+    {
+        var inSeg = net.Segments[SegOf(inSd)];
+        var ringIn = KerbFirst(inLanes);
+        foreach (var (outSd, outSeg, turn) in options)
+        {
+            var outLanes = KerbFirst(BySegDir[outSd]);
+            for (int j = 0; j < ringIn.Length; j++)
+            {
+                int to = outLanes[Math.Min(j, outLanes.Length - 1)];
+                Turn kind = RoadType.IsRing(outSeg.Type) ? Turn.Straight : KindOf(turn);
+                Connect(n, ringIn[j], to, kind, 10, inSd, outSd, inSeg, outSeg, made);
+            }
+        }
+    }
+
+    /// <summary>Which way (TurnBits) a trip goes at a roundabout: in along inSeg at entryNode, out along outSeg at exitNode.</summary>
+    public static byte RoundaboutTurn(RoadNetwork net, RoadSegment inSeg, int entryNode, RoadSegment outSeg, int exitNode)
+    {
+        if (outSeg.Id == inSeg.Id) return TurnBits.Right; // all the way round and back
+        var en = net.Nodes[entryNode];
+        var centre = en.RoundaboutId >= 0 ? net.Roundabouts[en.RoundaboutId].Centre : en.Pos;
+        float sweep = Geo.Angle(net.Nodes[exitNode].Pos - centre) - Geo.Angle(en.Pos - centre);
+        while (sweep < 0) sweep += MathF.Tau;
+        while (sweep >= MathF.Tau) sweep -= MathF.Tau;
+        float turn = Geo.TurnAngle(net.EndDir(inSeg, entryNode, true), net.EndDir(outSeg, exitNode, false));
+        if (MathF.Abs(turn) > 2.6f) return sweep > MathF.PI ? TurnBits.Right : TurnBits.Left;
+        return TurnBits.Of(KindOf(turn));
+    }
+
+    /// <summary>The exits (TurnBits) a road into a roundabout can reach.</summary>
+    public static byte RoundaboutTurnsAvailable(RoadNetwork net, RoadSegment inSeg, int entryNode)
+    {
+        var en = net.Nodes[entryNode];
+        if (en.RoundaboutId < 0 || inSeg.LanesInto(inSeg.EndAt(entryNode)) == 0) return 0;
+        byte bits = 0;
+        foreach (var x in net.Nodes)
+        {
+            if (!x.Alive || x.RoundaboutId != en.RoundaboutId) continue;
+            foreach (var sid in x.Segs)
+            {
+                var o = net.Segments[sid];
+                if (RoadType.IsRing(o.Type) || o.LanesInto(1 - o.EndAt(x.Id)) == 0) continue;
+                bits |= RoundaboutTurn(net, inSeg, entryNode, o, x.Id);
+            }
+        }
+        return bits;
+    }
+
     static Turn KindOf(float turn) => turn < -0.6f ? Turn.Left : turn > 0.6f ? Turn.Right : Turn.Straight;
 
     /// <summary>The ways traffic arriving at a junction along a road could go (TurnBits), whatever the lane control says.</summary>
     public static byte TurnsAvailable(RoadNetwork net, RoadSegment inSeg, int nodeId)
     {
         var n = net.Nodes[nodeId];
+        if (n.RoundaboutId >= 0 && !RoadType.IsRing(inSeg.Type)) return RoundaboutTurnsAvailable(net, inSeg, nodeId);
         if (inSeg.LanesInto(inSeg.EndAt(nodeId)) == 0) return 0;
         var inHead = net.EndDir(inSeg, nodeId, true);
         byte bits = 0;

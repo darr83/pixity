@@ -111,7 +111,7 @@ public sealed class CrossingControl
         if (kind != Crossing.Signal) return false;
         var seg = _c.Roads.Segments[key >> 1];
         int node = seg.NodeAt(key & 1);
-        if (_c.Roads.Nodes[node].Control == JunctionControl.Lights && _c.Traffic.PedWait(node, now) >= 0) return _c.Traffic.PedGreenAt(node, now);
+        if (_c.Roads.Nodes[node].Signalled && _c.Traffic.PedWait(node, now) >= 0) return _c.Traffic.PedGreenAt(node, now);
         if (_roadsVersion != _c.Roads.Version || !_s.TryGetValue(key, out var st)) return false;
         foreach (var w in st.Windows) if (now >= w && now <= w + TrafficSim.PedGreen) return true;
         return false;

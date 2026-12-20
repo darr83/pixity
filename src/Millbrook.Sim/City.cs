@@ -444,7 +444,7 @@ public sealed partial class City
         // and back again: one-way roads (roundabouts) need rails for the return trip too
         var back = Router.Route(sb, s1, sa, s0, out _) ?? Array.Empty<int>();
         var segs = route.Concat(back).Select(LaneGraph.SegOf).Distinct().Where(x => !Roads.Segments[x].Tram).ToList();
-        if (Roads.Segments[sa].Type == RoadType.RoundaboutRing || segs.Any(x => !Roads.Segments[x].RT.Trams))
+        if (RoadType.IsRing(Roads.Segments[sa].Type) || segs.Any(x => !Roads.Segments[x].RT.Trams))
         { LastMessage = "Trams can't run on dual carriageways or one-way streets"; return 0; }
         float cost = segs.Sum(x => Roads.Segments[x].Length) * TramTrackCostPerMetre;
         if (!Settings.FreeBuilding && !Council.CanAfford(cost)) { LastMessage = $"Not enough money (£{cost:N0})"; return 0; }
