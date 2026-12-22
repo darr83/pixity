@@ -51,31 +51,42 @@ public sealed class Advisers
         var dark = homes.Where(b => !b.Powered).ToList();
         if (dark.Count > 0)
             Add("power", AdviserKind.Utilities, dark.Count > 20 ? 3 : 2, $"{dark.Count} homes have no electricity{Near(dark)}",
-                _c.Utilities.PowerSupplyKw < _c.Utilities.PowerDemandKw ? "Build more power (a wind turbine or gas power station)" : "Build a substation nearer to them", Centre(dark));
+                _c.Utilities.PowerSupplyKw < _c.Utilities.PowerDemandKw ? "Build more power: a National Grid link is steady, a wind turbine or solar farm is cheap to run, a gas power station does a whole city" : "Build a substation nearer to them", Centre(dark));
         var dry = homes.Where(b => !b.Watered).ToList();
         if (dry.Count > 0)
             Add("water", AdviserKind.Utilities, 3, $"{dry.Count} homes have no running water{Near(dry)}", "Build a water pumping station by the river and a water tower nearby", Centre(dry));
-        var bins = homes.Where(b => b.Waste > 12).ToList();
+        var bins = homes.Where(b => b.Waste > 12 * Math.Max(1, b.Households.Count)).ToList();
         if (bins.Count > 10) Add("bins", AdviserKind.Utilities, 2, $"Rubbish is piling up outside {bins.Count} homes{Near(bins)}", sv.Built(ServiceType.WasteDepot).Any() ? "Raise the utilities budget or build another waste depot" : "Build a waste depot", Centre(bins));
-        if (_c.Utilities.RiverPolluted) Add("sewage", AdviserKind.Utilities, 2, "Sewage is overflowing into the river", "Build another sewage works", null);
+        if (_c.Utilities.RiverPolluted) Add("sewage", AdviserKind.Utilities, 2, "Sewage is overflowing into the river", "Build a reed-bed sewage works (small town) or a full sewage works", null);
 
-        // ---- schools
-        int kids = 0; var unplaced = new List<Building>();
+        // ---- schools, stage by stage
+        var unplaced = new Dictionary<ServiceType, List<Building>>();
+        var away = new List<Building>();
         foreach (var p in pop.Persons)
         {
-            if (!p.Alive || p.Age < 4 || p.Age > 17) continue;
+            if (!p.Alive || p.School >= 0 || p.AwayUntil >= 0 || p.Age < 4 || p.Age > 17) continue;
             var stage = Education.StageFor(p.Age);
-            if (stage == null) continue;
-            kids++;
-            if (p.School < 0 && p.AwayUntil < 0) { var hh = pop.Households[p.Household]; if (hh.Home >= 0) unplaced.Add(zm.Buildings[hh.Home]); }
+            if (stage == null || stage == ServiceType.College && (p.Job >= 0 || p.Attainment < 30)) continue;
+            var hh = pop.Households[p.Household];
+            if (hh.Home < 0) continue;
+            if (_c.Education.SentOutOfTown(stage.Value)) { away.Add(zm.Buildings[hh.Home]); continue; }
+            if (!unplaced.TryGetValue(stage.Value, out var l)) unplaced[stage.Value] = l = new List<Building>();
+            l.Add(zm.Buildings[hh.Home]);
         }
-        if (unplaced.Count > 15)
+        foreach (var (stage, where) in unplaced)
         {
-            bool none = !sv.Built(ServiceType.PrimarySchool).Any();
-            Add("school", AdviserKind.Education, unplaced.Count > 150 ? 3 : 2,
-                none ? $"There's no school: {unplaced.Count} children have nowhere to go" : $"Schools{Near(unplaced)} are full: {unplaced.Count} children have no place",
-                none ? "Build a primary school" : "Build another school near them", Centre(unplaced));
+            if (where.Count <= 15) continue;
+            string school = stage == ServiceType.PrimarySchool ? "primary school" : stage == ServiceType.College ? "sixth form college" : "secondary school";
+            bool none = !_c.Education.Schools(stage).Any();
+            bool staff = !none && _c.Education.Schools(stage).Any(b => sv.State(b).Pupils.Count < ServiceInfo.Get(b.Service).Capacity * 0.95f);
+            Add("school" + (int)stage, AdviserKind.Education, where.Count > 150 ? 3 : 2,
+                none ? $"There's no {school}: {where.Count} children have nowhere to go"
+                     : staff ? $"The {school} is short of teachers: {where.Count} children have no place" : $"The {school}s{Near(where)} are full: {where.Count} children have no place",
+                none ? $"Build a {(stage == ServiceType.SecondarySchool ? "community high school or a secondary school" : school)}"
+                     : staff ? "Teachers need a degree: more private homes bring more graduates, and a bigger education budget helps" : $"Build another {school} near them", Centre(where));
         }
+        if (away.Count > 60 && people > 1000)
+            Add("away", AdviserKind.Education, 1, $"{away.Count} older children go by coach to school in the next town", "A community high school would keep them here and teach them better", Centre(away));
 
         // ---- health
         if (!sv.Built(ServiceType.GpSurgery).Any() && people > 300) Add("gp", AdviserKind.Health, 2, "Nobody can see a GP: the town has no surgery", "Build a GP surgery", Centre(homes));
@@ -95,10 +106,11 @@ public sealed class Advisers
 
         // ---- economy and housing
         double un = _c.UnemploymentRate;
-        if (un > 0.1) Add("jobs", AdviserKind.Economy, un > 0.15 ? 3 : 2, $"{un * 100:F0}% of workers are unemployed", "Zone offices or industry, or switch on adult retraining", null);
+        if (un > 0.1) Add("jobs", AdviserKind.Economy, un > 0.15 ? 3 : 2, $"{un * 100:F0}% of workers are unemployed",
+            _c.Wants.Industry >= _c.Wants.Offices ? "Most have no A-levels: zone industry, or switch on adult retraining" : "Zone offices for them, or some industry", null);
         int vacant = zm.Buildings.Where(b => b.Alive).Sum(b => b.VacantJobs);
         int jobs = zm.Buildings.Where(b => b.Alive && b.State == BuildState.Built).Sum(b => b.Jobs);
-        if (jobs > 200 && vacant > jobs * 0.15) Add("workers", AdviserKind.Economy, 2, $"{vacant:N0} jobs are going unfilled", "Zone more homes so more people can move in", null);
+        if (jobs > 200 && vacant > jobs * 0.15) Add("workers", AdviserKind.Economy, 2, $"{vacant:N0} jobs are going unfilled", un > 0.08 ? "The people out of work don't have the right qualifications: adult retraining and good schools help" : "Zone more homes so more people can move in", null);
         int homeless = _c.Housing.RoughSleepers + _c.Housing.InHostels;
         if (homeless > Math.Max(10, people / 300)) Add("homeless", AdviserKind.Housing, homeless > people / 100 ? 3 : 2, $"{homeless} people are homeless ({_c.Housing.RoughSleepers} sleeping rough)", "Zone social housing or build a hostel", null);
         if (_c.Housing.WaitingList > 200) Add("waiting", AdviserKind.Housing, 1, $"{_c.Housing.WaitingList} households are waiting for a council home", "Zone social housing", null);

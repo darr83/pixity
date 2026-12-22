@@ -78,6 +78,7 @@ public sealed partial class City
     public Gazette Gazette;
     public Advisers Advisers;
     public readonly Tutorial Tutorial = new();
+    public Milestones Milestones;
     public TerrainGenerator.Result Map;
     public string LastMessage;
     public readonly List<(double time, string text)> NewsLog = new();
@@ -135,8 +136,11 @@ public sealed partial class City
         Gazette = new Gazette(this);
         InitRail();
         Advisers = new Advisers(this);
+        Milestones = new Milestones(this);
         Pop.Arrived += (p, t) => { if (t.Purpose == People.Purpose.Leisure) Sport.OnArrived(p, Zones.Buildings[t.To]); };
         Roads.SegmentSplit += Transit.OnSegmentSplit;
+        Roads.SegmentSplit += (old, s1, s2, _) => UndoSplit(old, s1, s2);
+        Roads.SegmentsMerged += (s1, s2, m) => UndoMerged(s1, s2, m);
         Traffic.TripEnded += (trip, ok) =>
         {
             if (trip >= 0) Travel.OnCarEnded(trip, ok);
@@ -191,6 +195,7 @@ public sealed partial class City
         var made = Roads.AddRoad(a, ctrl, b, spec, out var err);
         if (made.Count == 0) { LastMessage = err ?? "Can't build there"; return false; }
         if (!Settings.FreeBuilding) Council.SpendOnRoads(cost);
+        RememberRoads($"the {spec.RT.Name.ToLower()}", made, cost);
         AfterRoadChange();
         LastMessage = $"Built {spec.RT.Name.ToLower()} (£{cost:N0})";
         return true;
@@ -281,6 +286,7 @@ public sealed partial class City
         int id = Roads.BuildRoundabout(c, radius, out var err);
         if (id < 0) { LastMessage = err; return false; }
         if (!Settings.FreeBuilding) Council.SpendOnRoads(cost);
+        ForgetUndo();   // a roundabout cuts up the roads under it
         AfterRoadChange();
         LastMessage = $"Built roundabout (£{cost:N0})";
         return true;
@@ -288,7 +294,7 @@ public sealed partial class City
 
     public void RemoveRoad(int segId)
     {
-        Roads.RemoveSegment(segId);
+        RemoveAndHeal(segId);
         AfterRoadChange();
     }
 
@@ -298,28 +304,6 @@ public sealed partial class City
         if (Rail.Net.Tracks.Count > 0) Rail.Net.SyncCrossings();
         RefreshNetwork();
         foreach (var lotId in Zones.LotsInConflict()) DemolishLot(lotId);
-    }
-
-    public ZonePlan PreviewZone(IReadOnlyList<Vector2> poly, ZoneType type, Style style, Tenure tenure)
-        => Zones.Plan(poly, type, style, tenure);
-
-    /// <summary>Confirms a zone: builds its access roads, lays out lots and, for private land, sells them.</summary>
-    public Zone CreateZone(IReadOnlyList<Vector2> poly, ZoneType type, Style style, Tenure tenure)
-    {
-        var plan = Zones.Plan(poly, type, style, tenure);
-        if (plan.Error != null) { LastMessage = plan.Error; return null; }
-        if (!Settings.FreeBuilding && !Council.CanAfford(plan.RoadCost)) { LastMessage = "Not enough money for the new roads"; return null; }
-        int roadType = type == ZoneType.Industrial ? RoadType.Street : RoadType.Close;
-        foreach (var (a, c, b) in plan.NewRoads)
-            Roads.AddRoad(a, c, b, roadType, out _);
-        if (!Settings.FreeBuilding) Council.SpendOnRoads(plan.RoadCost);
-        RefreshNetwork();
-        var zone = Zones.Create(poly, type, style, tenure, Clock.Day);
-        if (zone.SaleIncome > 0) Council.SellLots(zone.SaleIncome);
-        LastMessage = zone.Lots.Count == 0 ? "No lots fitted" :
-            $"{zone.Lots.Count} lots zoned" + (zone.SaleIncome > 0 ? $", sold for £{zone.SaleIncome:N0}" : ", kept as council housing");
-        if (Settings.FastGrowth) GrowNow();
-        return zone;
     }
 
     public void DemolishLot(int lotId)
@@ -414,6 +398,7 @@ public sealed partial class City
         var b = Services.Place(type, p, out var err, nudge);
         if (b != null && type == ServiceType.Stadium) Football.OnStadiumBuilt(b);
         LastMessage = b == null ? err : $"{info.Name} built (£{info.Cost:N0}); {info.Jobs} jobs to fill";
+        if (b != null) RememberLots(info.Name.ToLower(), new[] { b.Lot }, null, info.Cost, 0);
         if (b != null && Settings.FastGrowth) Pop.MatchJobs();
         return b;
     }
@@ -529,6 +514,7 @@ public sealed partial class City
             {
                 ServiceType.PrimarySchool => $"{place} Primary School",
                 ServiceType.SecondarySchool => $"{place} High School",
+                ServiceType.CommunitySchool => $"{place} Community School",
                 ServiceType.College => "Millbrook Sixth Form College",
                 ServiceType.GpSurgery => $"{place} Medical Centre",
                 ServiceType.Hospital => "Millbrook General Hospital",
@@ -597,6 +583,8 @@ public sealed partial class City
         int unemployed = Pop.Unemployed;
         Demand = Math.Clamp(0.25 + (vacantJobs - unemployed) / 400.0 - vacantHomes / 2000.0 + (Life.AvgHappiness - 60) / 100.0, 0.05, 1.0);
 
+        UpdateDemand();
+
         // construction: planned lots start building; building lots progress over ~2 days
         int starts = 0;
         foreach (var b in Zones.Buildings)
@@ -609,10 +597,9 @@ public sealed partial class City
             }
             else if (b.State == BuildState.Planned && starts < 60)
             {
-                double want = b.Homes > 0 ? Demand : 0.25 + Math.Min(0.6, Pop.Count / 4000.0);
-                want *= Math.Clamp(Zones.Buildings[b.Id].LandValue, 0.5, 1.5);
+                double want = StartChance(b);
                 if (b.Homes > 0 && b.Tenure == Tenure.Private && Policies.On(PolicyId.RentControls)) want *= 0.6;
-                if (Rng.Chance(want * 0.6)) { b.State = BuildState.Building; b.Progress = 0; starts++; Zones.Version++; }
+                if (Rng.Chance(want * 0.6)) { b.State = BuildState.Building; b.Progress = 0; starts++; Zones.Version++; OnStarted(b); }
             }
         }
         Pop.Migrate(Demand * 0.5, false);
@@ -680,6 +667,8 @@ public sealed partial class City
             });
             Prof.Time("Pop.PlanDay", () => Pop.PlanDay(day, Clock.Seconds));
             Prof.Time("Advisers", () => { Advisers.Daily(day); Gazette.Daily(day); });
+            Milestones.Daily();
+            PayOnAccount();
             Council.FundsByDay.Add((day, Council.Funds));
             if (Council.FundsByDay.Count > 800) Council.FundsByDay.RemoveRange(0, Council.FundsByDay.Count - 800);
             if (day % 30 == 0) Prof.Time("MonthEnd", () => MonthEnd(day));
@@ -772,6 +761,8 @@ public sealed partial class City
         Education.Daily(Clock.Day);
         Health.Daily(Clock.Day);
         Pop.PlanDay(Clock.Day, Clock.Seconds);
+        UpdateDemand();
+        RefreshForecast();
     }
 }
 

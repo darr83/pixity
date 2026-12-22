@@ -14,7 +14,6 @@ public partial class Hud
 {
     PanelContainer _lifePanel, _tutorPanel;
     VBoxContainer _life, _tutor;
-    Label _weather;
     Button _lifeBtn;
     public int LifeTab;
     int _evType = (int)EventType.MusicFestival, _evVenue = -1, _evDays = 14;
@@ -25,25 +24,14 @@ public partial class Hud
     int _tutorStep = -2;
     static readonly string[] LifeTabs = { "Advisers", "Events", "Football", "Visitors", "Gazette" };
 
-    void SetupLife(HBoxContainer bar, Control dateNeighbour)
+    void SetupLife()
     {
-        _weather = UiKit.Label(bar, "", 14, UiKit.Blue);
-        bar.MoveChild(_weather, dateNeighbour.GetIndex() + 1);
-        _lifeBtn = UiKit.Button(bar, "Town life", () => ToggleLife(-1), false, 0);
-        bar.MoveChild(_lifeBtn, bar.GetChildCount() - 2);
-
-        _lifePanel = new PanelContainer { Visible = false };
-        _lifePanel.AnchorLeft = 0.5f; _lifePanel.AnchorRight = 0.5f; _lifePanel.OffsetLeft = -340; _lifePanel.OffsetRight = 340; _lifePanel.OffsetTop = 72;
-        AddChild(_lifePanel);
-        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(680, 640), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        _lifePanel.AddChild(scroll);
-        _life = new VBoxContainer { CustomMinimumSize = new Vector2(660, 0) }; _life.AddThemeConstantOverride("separation", 6);
-        scroll.AddChild(_life);
+        (_lifePanel, _life) = BigPanel(680);
 
         // the tutorial card sits under the top bar, right of the tool rail
-        _tutorPanel = new PanelContainer { Visible = false, Position = new Vector2(150, 72) };
-        _tutorPanel.AddThemeStyleboxOverride("panel", UiKit.Box(UiKit.Bg, UiKit.Mint, 4, 2));
-        AddChild(_tutorPanel);
+        _tutorPanel = new PanelContainer { Visible = false, Position = new Vector2(104, TopHeight + Edge) };
+        _tutorPanel.AddThemeStyleboxOverride("panel", UiKit.Box(UiKit.Bg, UiKit.Mint, 4, 1));
+        _playUi.AddChild(_tutorPanel);
         _tutor = new VBoxContainer { CustomMinimumSize = new Vector2(360, 0) }; _tutor.AddThemeConstantOverride("separation", 6);
         _tutorPanel.AddChild(_tutor);
     }
@@ -60,9 +48,9 @@ public partial class Hud
     void UpdateLife(double delta)
     {
         var c = _game.City;
-        _weather.Text = $"{Weather.Name(c.Weather.Season)} · {c.Weather.Describe()}";
         int urgent = c.Advisers.Current.Count(a => a.Severity >= 3), all = c.Advisers.Current.Count;
-        _lifeBtn.Text = all == 0 ? "Town life" : urgent > 0 ? $"Town life ({urgent}!)" : $"Town life ({all})";
+        var badge = all == 0 ? "" : urgent > 0 ? $"{urgent}!" : $"{all}";
+        if (_lifeBtn.Text != badge) { _lifeBtn.Text = badge; _lifeBtn.AddThemeColorOverride("font_color", urgent > 0 ? UiKit.Red : UiKit.Amber); }
         _lifeTimer -= delta;
         if (_lifePanel.Visible && _lifeTimer <= 0) { _lifeTimer = 2; if (LifeTab != 1) RebuildLife(); }
         if (_lifePanel.Visible) Wrap(_life, 650);
@@ -157,7 +145,7 @@ public partial class Hud
             var row = new HBoxContainer(); _life.AddChild(row);
             var date = Millbrook.Core.GameClock.Epoch.AddDays(e.Day);
             UiKit.Label(row, $"{date:ddd d MMM}", 13, UiKit.Amber).CustomMinimumSize = new Vector2(90, 0);
-            UiKit.Label(row, $"{e.Name} · {ev.VenueName(e.Venue)}" + (e.State == EventState.On ? " · ON NOW" : $" · about {e.Expected:N0} expected"), 13);
+            UiKit.Label(row, $"{e.Name} · {ev.VenueName(e.Venue)}" + (e.State == EventState.On ? " · ON NOW" : $" · about {(e.Expected > 0 ? e.Expected : ev.Estimate(e.Type, c.Zones.Buildings[e.Venue], e.Size, true, false).crowd):N0} expected"), 13);
             row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
             int id = e.Id;
             if (e.State == EventState.Planned) UiKit.Button(row, "Cancel", () => { ev.Cancel(id); RebuildLife(); }, false, 0);

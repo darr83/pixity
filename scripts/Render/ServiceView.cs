@@ -113,7 +113,33 @@ public partial class ServiceView : Node3D
         for (int i = 0; i < 4; i++)
         {
             if (!front && i == 0) continue;
-            BuildingView.Edge(mb, q[i], q[(i + 1) % 4], g, h, 0.12f, col);
+            Railing(mb, q[i], q[(i + 1) % 4], g, h, col);
+        }
+    }
+
+    /// <summary>One side of a fence. Low walls and hedges are solid; anything else is posts and rails you can see through.</summary>
+    static void Railing(MeshBuilder mb, SV2 a, SV2 b, float g, float h, Color col)
+    {
+        if (h < 0.8f || col == Pal.Hedge) { BuildingView.Edge(mb, a, b, g, h, 0.12f, col); return; }
+        float len = SV2.Distance(a, b); int bays = Mathf.Max(1, Mathf.RoundToInt(len / 2.6f));
+        var d = Geo.Norm(b - a);
+        foreach (float at in new[] { 0.12f, 0.55f, 0.94f }) mb.Box((a + b) * 0.5f, d, len * 0.5f, 0.03f, g + h * at - 0.035f, g + h * at + 0.035f, col, col.Lightened(0.08f));
+        for (int i = 0; i <= bays; i++) mb.Box(a + (b - a) * (i / (float)bays), d, 0.05f, 0.05f, g, g + h, col, col.Lightened(0.12f));
+    }
+
+    static readonly Color Panel = new(new Color("22355c"), Pal.GlassA);
+
+    /// <summary>A thin square bar between two points in the air.</summary>
+    static void Strut(MeshBuilder mb, SV2 a, float ha, SV2 b, float hb, float r, Color c)
+    {
+        var p = MeshBuilder.P(a, ha); var q = MeshBuilder.P(b, hb);
+        var d = (q - p).Normalized();
+        var s = (Mathf.Abs(d.Y) > 0.9f ? Vector3.Right : Vector3.Up).Cross(d).Normalized() * r; var t = d.Cross(s).Normalized() * r;
+        Vector3[] k = { s + t, t - s, -s - t, s - t };
+        for (int i = 0; i < 4; i++)
+        {
+            var u = k[i]; var v = k[(i + 1) % 4];
+            if ((v - u).Cross(d).Dot(u + v) > 0) mb.Quad(p + u, p + v, q + v, q + u, c); else mb.Quad(p + v, p + u, q + u, q + v, c);
         }
     }
 
@@ -321,6 +347,104 @@ public partial class ServiceView : Node3D
                 mb.Cone(c, 1.3f, 0.6f, g, g + 48, Pal.White, 8);
                 mb.Box(c, Back(l), 2.2f, 0.9f, g + 47, g + 49.4f, Pal.White, Pal.White); // nacelle
                 AddRotor(MeshBuilder.P(c - Back(l) * 2.4f, g + 48.2f), Back(l), seed);
+                break;
+            }
+            case ServiceType.CommunitySchool:
+            {
+                Ground(mb, all, g, Pal.Lawn2);
+                Block(mb, R(l, 0.06f, 0.1f, 0.56f, 0.32f), g, 2, Pal.Brick, seed, 3.6f);
+                Civic.Gabled(mb, R(l, 0.6f, 0.1f, 0.92f, 0.4f), g, 6f, 2.6f, Pal.Buff, Pal.Slate, seed + 3);   // the hall
+                Ground(mb, R(l, 0.06f, 0.36f, 0.56f, 0.54f), g + 0.02f, Pal.AsphaltL);
+                // a games court with its lines, a small field and the staff car park
+                var court = R(l, 0.1f, 0.38f, 0.4f, 0.52f);
+                for (int i = 0; i < 4; i++) BuildingView.Edge(mb, court[i], court[(i + 1) % 4], g + 0.03f, 0.02f, 0.12f, Pal.Mark);
+                BuildingView.Edge(mb, l.At(0.25f, 0.38f), l.At(0.25f, 0.52f), g + 0.03f, 0.02f, 0.12f, Pal.Mark);
+                var field = R(l, 0.08f, 0.6f, 0.62f, 0.95f);
+                Ground(mb, field, g + 0.02f, Pal.Grass);
+                for (int i = 0; i < 4; i++) BuildingView.Edge(mb, field[i], field[(i + 1) % 4], g + 0.03f, 0.02f, 0.18f, Pal.Mark);
+                foreach (var u in new[] { 0.09f, 0.61f }) mb.Box(l.At(u, 0.775f), Back(l), 1.8f, 0.1f, g, g + 2.1f, Pal.White, Pal.White);
+                Bay(mb, l, 0.68f, 0.5f, 0.95f, 0.92f, g);
+                Fence(mb, R(l, 0.01f, 0.01f, 0.99f, 0.99f), g, new Color("2f6b4f"), 1.7f, front: false);
+                Sign(mb, l, 0.58f, g, Pal.Plum);
+                break;
+            }
+            case ServiceType.GridConnection:
+            {
+                Ground(mb, all, g, Pal.Rock);
+                // a lattice pylon with three arms, and the transformers it feeds
+                var at = l.At(0.3f, 0.55f); var x = Across(l); var y = Back(l);
+                var steel = new Color("aab0b6");
+                for (int i = 0; i < 4; i++)
+                {
+                    float sx = i % 2 == 0 ? -1 : 1, sy = i < 2 ? -1 : 1;
+                    for (int k = 0; k < 6; k++)
+                    {
+                        float w0 = 2.8f * (1 - k / 6.6f), w1 = 2.8f * (1 - (k + 1) / 6.6f), z0 = k * 4.6f, z1 = z0 + 4.6f;
+                        Strut(mb, at + x * sx * w0 + y * sy * w0, g + z0, at + x * sx * w1 + y * sy * w1, g + z1, 0.13f, steel);
+                        Strut(mb, at + x * sx * w0 + y * sy * w0, g + z0, at + x * -sx * w1 + y * sy * w1, g + z1, 0.07f, steel);
+                        Strut(mb, at + x * sx * w0 + y * sy * w0, g + z0, at + x * sx * w1 + y * -sy * w1, g + z1, 0.07f, steel);
+                    }
+                }
+                foreach (var (z, arm) in new[] { (17f, 5.4f), (21.5f, 6.6f), (26f, 4.4f) })
+                {
+                    Strut(mb, at - x * arm, g + z, at + x * arm, g + z, 0.16f, steel);
+                    foreach (var sgn in new[] { -1f, 1f }) mb.Box(at + x * sgn * (arm - 0.3f), x, 0.14f, 0.14f, g + z - 1.9f, g + z - 0.1f, Pal.Teal.Lightened(0.3f), Pal.White);
+                }
+                for (int i = 0; i < 2; i++)
+                {
+                    var p = l.At(0.68f, 0.3f + i * 0.38f);
+                    mb.Box(p, x, 2.4f, 1.6f, g, g + 3.2f, new Color("7f8c8a"), Pal.Concrete);
+                    for (int f = 0; f < 5; f++) mb.Box(p + x * (-1.8f + f * 0.9f), x, 0.12f, 1.9f, g + 0.4f, g + 2.8f, new Color("6c7977"), new Color("6c7977"));
+                    for (int f = 0; f < 3; f++) mb.Cylinder(p + x * (-1.4f + f * 1.4f), 0.2f, g + 3.2f, g + 4.9f, new Color("8a4b3a"), Pal.White, 6);
+                }
+                Block(mb, R(l, 0.8f, 0.62f, 0.95f, 0.88f), g, 1, Pal.Brick, seed, 3f);
+                Fence(mb, R(l, 0.03f, 0.03f, 0.97f, 0.97f), g, Pal.Ink, 2.4f);
+                break;
+            }
+            case ServiceType.SolarFarm:
+            {
+                Ground(mb, all, g, Pal.Lawn2);
+                // rows of tilted panels, grazed underneath
+                var x = Across(l); var y = Back(l);
+                float w = SV2.Distance(l.Corners[0], l.Corners[1]), d = l.Depth;
+                int rows = Math.Max(2, (int)((d - 12) / 5.2f));
+                for (int r = 0; r < rows; r++)
+                {
+                    float v = 9 + r * 5.2f;
+                    for (float u = 5; u + 7.6f < w - 4; u += 8.2f)
+                    {
+                        var p = l.Corners[0] + x * u + y * v;
+                        Vector3 A(float du, float dv, float h) { var q = p + x * du + y * dv; return new Vector3(q.X, g + h, q.Y); }
+                        mb.Quad(A(0, 0, 0.7f), A(7.6f, 0, 0.7f), A(7.6f, 2.7f, 2.2f), A(0, 2.7f, 2.2f), Panel);
+                        mb.Quad(A(0, 0, 0.7f), A(0, 2.7f, 2.2f), A(7.6f, 2.7f, 2.2f), A(7.6f, 0, 0.7f), Panel);
+                        for (int k = 0; k <= 4; k++) mb.Quad(A(k * 1.9f - 0.04f, 0, 0.73f), A(k * 1.9f + 0.04f, 0, 0.73f), A(k * 1.9f + 0.04f, 2.7f, 2.23f), A(k * 1.9f - 0.04f, 2.7f, 2.23f), Pal.Concrete);
+                        foreach (var k in new[] { 1.2f, 6.4f }) mb.Box(p + x * k + y * 2.0f, x, 0.08f, 0.08f, g, g + 1.8f, Pal.Concrete, Pal.Concrete);
+                    }
+                }
+                mb.Box(l.At(0.93f, 0.06f), x, 1.8f, 1.2f, g, g + 2.5f, new Color("6f8f7a"), Pal.Concrete);   // the inverter
+                Fence(mb, R(l, 0.01f, 0.01f, 0.99f, 0.99f), g, new Color("5b6a60"), 1.9f);
+                break;
+            }
+            case ServiceType.SmallSewage:
+            {
+                Ground(mb, all, g, Pal.Lawn2);
+                mb.Cylinder(l.At(0.24f, 0.28f), 5, g, g + 1.4f, Pal.Concrete, Pal.Mud, 16);
+                mb.Box(l.At(0.24f, 0.28f), Across(l), 5f, 0.2f, g + 1.4f, g + 1.9f, Pal.Yellow, Pal.Yellow);
+                Civic.Gabled(mb, R(l, 0.68f, 0.1f, 0.92f, 0.36f), g, 2.8f, 1.8f, Pal.Brick, Pal.Slate, seed);
+                // three reed beds, each lower and cleaner than the last
+                for (int i = 0; i < 3; i++)
+                {
+                    float u0 = 0.07f + i * 0.3f;
+                    var bed = R(l, u0, 0.52f, u0 + 0.26f, 0.94f);
+                    mb.Prism(bed, g, g + 0.55f, Pal.Path, Pal.Path, i == 2 ? Pal.WaterL : Pal.WaterD);
+                    var dice = new Kit.Dice(seed + (uint)i * 77);
+                    for (int k = 0; k < 46 - i * 12; k++)
+                    {
+                        var p = l.At(u0 + 0.02f + dice.F() * 0.22f, 0.55f + dice.F() * 0.36f);
+                        mb.Box(p, Across(l), 0.32f, 0.32f, g + 0.5f, g + 1.4f + dice.F() * 0.8f, new Color("7f9a4c"), new Color("a9a05a"));
+                    }
+                }
+                Fence(mb, all, g, new Color("5b6a60"), 1.5f);
                 break;
             }
             case ServiceType.Substation:

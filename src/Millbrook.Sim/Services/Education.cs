@@ -13,6 +13,11 @@ public sealed class Education
 {
     readonly City _c;
     public int Unplaced;
+    /// <summary>Older children who go by coach to a school in the next town, because this one is too small to have its own yet.</summary>
+    public int OutOfTown;
+    /// <summary>The next town takes the older children until Millbrook reaches this size.</summary>
+    public const int OutOfTownUntil = 3000;
+    public bool SentOutOfTown(ServiceType stage) => stage != ServiceType.PrimarySchool && _c.Pop.Count < OutOfTownUntil && !Schools(stage).Any();
     public int GcsesAwarded, ALevelsAwarded, DegreesAwarded, ToUniversity;
 
     public Education(City c) { _c = c; c.Pop.Birthday += OnBirthday; }
@@ -24,6 +29,15 @@ public sealed class Education
         16 or 17 => ServiceType.College,
         _ => null,
     };
+
+    /// <summary>Which stage a building teaches (the small community school teaches the same ages as a big secondary).</summary>
+    public static ServiceType? Teaches(ServiceType t) => t switch
+    {
+        ServiceType.PrimarySchool or ServiceType.SecondarySchool or ServiceType.College => t,
+        ServiceType.CommunitySchool => ServiceType.SecondarySchool,
+        _ => null,
+    };
+    public static bool IsSchool(ServiceType t) => Teaches(t) != null;
 
     /// <summary>English-style school year: weekdays except Christmas, Easter, summer and half terms.</summary>
     public bool IsTermDay(int day)
@@ -45,14 +59,15 @@ public sealed class Education
         var zm = _c.Zones;
         var sv = _c.Services;
         bool term = IsTermDay(day);
-        Unplaced = 0;
+        Unplaced = 0; OutOfTown = 0;
+        bool awayHigh = SentOutOfTown(ServiceType.SecondarySchool), awayCollege = SentOutOfTown(ServiceType.College);
         // rebuild rolls from the people who are actually enrolled
-        foreach (var s in sv.States.Values) if (s.Type is ServiceType.PrimarySchool or ServiceType.SecondarySchool or ServiceType.College) s.Pupils.Clear();
+        foreach (var s in sv.States.Values) if (IsSchool(s.Type)) s.Pupils.Clear();
         foreach (var p in _c.Pop.Persons)
         {
             if (!p.Alive || p.School < 0) continue;
             var b = zm.Buildings[p.School];
-            if (!b.Alive || b.Service != StageFor(p.Age)) { p.School = -1; continue; }
+            if (!b.Alive || Teaches(b.Service) != StageFor(p.Age)) { p.School = -1; continue; }
             sv.State(b).Pupils.Add(p.Id);
         }
 
@@ -63,6 +78,12 @@ public sealed class Education
             if (stage == null) continue;
             if (stage == ServiceType.College && p.School < 0 && (p.Job >= 0 || p.Attainment < 30)) continue; // left school at 16
             if (p.School < 0) Enrol(p, stage.Value);
+            if (p.School < 0 && (stage == ServiceType.College ? awayCollege : stage == ServiceType.SecondarySchool && awayHigh))
+            {
+                OutOfTown++;
+                if (term) p.Attainment = Math.Min(100, p.Attainment + 0.017f * _c.Rng.Range(0.7f, 1.3f) * (1 - p.Attainment / 160f));
+                continue;
+            }
             if (p.School < 0) { Unplaced++; if (term) p.Attainment += 0.004f; continue; }
             if (!term || p.Condition is Condition.Serious or Condition.Emergency) continue;
             var school = zm.Buildings[p.School];
@@ -81,7 +102,7 @@ public sealed class Education
         // inspections
         foreach (var b in zm.Buildings)
         {
-            if (!b.Alive || b.State != BuildState.Built || b.Service is not (ServiceType.PrimarySchool or ServiceType.SecondarySchool or ServiceType.College)) continue;
+            if (!b.Alive || b.State != BuildState.Built || !IsSchool(b.Service)) continue;
             var st = sv.State(b);
             if (st.NextInspection == 0) st.NextInspection = day + 60 + (int)(b.Seed % 120);
             if (day < st.NextInspection) continue;
@@ -95,15 +116,19 @@ public sealed class Education
         }
     }
 
+    /// <summary>Built schools that teach a stage.</summary>
+    public IEnumerable<Building> Schools(ServiceType stage) =>
+        _c.Zones.Buildings.Where(b => b.Alive && b.IsService && b.State == BuildState.Built && Teaches(b.Service) == stage);
+
     void Enrol(Person p, ServiceType stage)
     {
         var sv = _c.Services;
         var home = _c.Zones.Buildings[_c.Pop.Households[p.Household].Home].Centre;
         Building best = null; float bd = float.MaxValue;
-        foreach (var b in sv.Built(stage))
+        foreach (var b in Schools(stage))
         {
             var st = sv.State(b);
-            int cap = (int)(ServiceInfo.Get(stage).Capacity * Math.Min(1.1f, 0.4f + sv.Staffing(b)));
+            int cap = (int)(ServiceInfo.Get(b.Service).Capacity * Math.Min(1.1f, 0.4f + sv.Staffing(b)));
             if (st.Pupils.Count >= cap) continue;
             float d = Vector2.Distance(home, b.Centre);
             if (d < bd) { bd = d; best = b; }

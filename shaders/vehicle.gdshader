@@ -5,6 +5,8 @@
 shader_type spatial;
 render_mode cull_back, diffuse_lambert_wrap, specular_schlick_ggx;
 
+#include "res://shaders/detail.gdshaderinc"
+
 uniform vec3 tint : source_color = vec3(1.0);
 uniform float night = 0.0;
 varying vec4 inst;
@@ -21,10 +23,11 @@ void fragment() {
 	if (vcol.a > 0.95) base = inst.rgb;
 	else if (vcol.a > 0.75 && vcol.a < 0.85) base = SKINS[k % 5];
 	else if (vcol.a > 0.65 && vcol.a < 0.75) base = HAIRS[(k / 5) % 6];
-	vec3 c = vcol.a > 0.65 && vcol.a < 0.85 || vcol.a > 0.95 ? pow(base, vec3(2.2)) : base;
+	bool own = !(vcol.a > 0.65 && vcol.a < 0.85 || vcol.a > 0.95);   // a fixed colour from the model
+	vec3 c = to_linear(own ? vertex_srgb(base) : base);
 	ALBEDO = c * tint;
-	ROUGHNESS = 0.6;
-	SPECULAR = 0.4;
+	ROUGHNESS = vcol.a > 0.95 ? 0.35 : 0.6;   // paint shines a little
+	SPECULAR = 0.45;
 	if (vcol.a < 0.5) EMISSION = mix(c * 0.25, c * 2.5, night);
 	// instance alpha above 1.5 marks a signal lamp or a beacon: it glows, more so at night
 	if (inst.a > 1.5) EMISSION = c * (0.8 + 2.0 * night);

@@ -24,7 +24,7 @@ public partial class RoadView : Node3D
             Code = @"shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
 uniform float night = 0.0;
-void fragment() { ALBEDO = COLOR.rgb * night; }",
+void fragment() { ALBEDO = COLOR.rgb * COLOR.rgb * night * 0.9; }",
         },
     };
 

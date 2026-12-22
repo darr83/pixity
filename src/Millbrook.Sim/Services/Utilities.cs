@@ -16,6 +16,8 @@ public sealed class Utilities
     public bool RiverPolluted;
     public int BagsCollected, BinRounds;
     public float Wind = 0.6f;
+    /// <summary>How much of a solar farm's power the sky allows this hour (0–1).</summary>
+    public float Sun;
     readonly Queue<(int cell, int[] buildings)> _rounds = new();
     public const int TimerRound = 30;
 
@@ -31,8 +33,8 @@ public sealed class Utilities
         if (b.IsService)
             return b.Service switch
             {
-                ServiceType.Hospital => 600, ServiceType.SecondarySchool => 120, ServiceType.College => 90, ServiceType.PrimarySchool => 45,
-                ServiceType.GasPowerStation or ServiceType.WindTurbine or ServiceType.Substation or ServiceType.WaterTower => 0,
+                ServiceType.Hospital => 600, ServiceType.SecondarySchool => 120, ServiceType.CommunitySchool => 60, ServiceType.SmallSewage => 30, ServiceType.College => 90, ServiceType.PrimarySchool => 45,
+                ServiceType.GasPowerStation or ServiceType.WindTurbine or ServiceType.Substation or ServiceType.WaterTower or ServiceType.GridConnection or ServiceType.SolarFarm => 0,
                 ServiceType.WaterPumping or ServiceType.SewageWorks => 250, _ => 40,
             };
         return b.Style switch
@@ -56,10 +58,16 @@ public sealed class Utilities
         PowerSupplyKw = 0;
         foreach (var b in sv.Built(ServiceType.GasPowerStation)) PowerSupplyKw += ServiceInfo.Get(b.Service).Capacity * Math.Min(1, sv.Quality(b) * 1.1);
         foreach (var b in sv.Built(ServiceType.WindTurbine)) PowerSupplyKw += ServiceInfo.Get(b.Service).Capacity * Wind;
-        var feeders = sv.Built(ServiceType.Substation).Concat(sv.Built(ServiceType.GasPowerStation)).Select(b => (b.Centre, ServiceInfo.Get(b.Service).Radius)).ToList();
+        foreach (var b in sv.Built(ServiceType.GridConnection)) PowerSupplyKw += ServiceInfo.Get(b.Service).Capacity;
+        Sun = Math.Clamp(MathF.Sin((hour - 5.5f) / 14f * MathF.PI), 0, 1) * (1 - 0.75f * Math.Clamp(_c.Weather?.CloudCover ?? 0, 0, 1));
+        if (hour < 6 || hour > 19) Sun = 0;
+        foreach (var b in sv.Built(ServiceType.SolarFarm)) PowerSupplyKw += ServiceInfo.Get(b.Service).Capacity * Sun;
+        var feeders = sv.Built(ServiceType.Substation).Concat(sv.Built(ServiceType.GasPowerStation)).Concat(sv.Built(ServiceType.GridConnection)).Select(b => (b.Centre, ServiceInfo.Get(b.Service).Radius)).ToList();
         var water = sv.Built(ServiceType.WaterTower).Concat(sv.Built(ServiceType.WaterPumping)).Select(b => (b.Centre, ServiceInfo.Get(b.Service).Radius)).ToList();
         WaterSupply = sv.Built(ServiceType.WaterPumping).Sum(b => ServiceInfo.Get(b.Service).Capacity * Math.Min(1, sv.Quality(b) * 1.1));
         SewageCapacity = sv.Built(ServiceType.SewageWorks).Sum(b => ServiceInfo.Get(b.Service).Capacity * Math.Min(1, sv.Quality(b) * 1.1));
+
+        SewageCapacity += sv.Built(ServiceType.SmallSewage).Sum(b => ServiceInfo.Get(b.Service).Capacity * Math.Min(1, sv.Quality(b) * 1.1));
 
         PowerDemandKw = 0; WaterDemand = 0;
         var connected = new List<Building>();

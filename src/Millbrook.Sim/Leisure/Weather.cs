@@ -99,6 +99,9 @@ public sealed class Weather
         if (Today == Sky.Fog && (hour < 5 || hour > 20)) FogNow = 0.8f;
     }
 
+    /// <summary>How much cloud is over the sun, 0..1.</summary>
+    public float CloudCover => Today switch { Sky.Sunny or Sky.Heatwave => 0f, Sky.Showers => 0.55f, Sky.Cloudy => 0.6f, _ => 0.95f };
+
     public bool Wet => Today is Sky.Rain or Sky.Showers || RainNow > 0.2f;
     public bool Snowing => Today == Sky.Snow;
 

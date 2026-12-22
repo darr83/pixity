@@ -20,6 +20,8 @@ public abstract class Tool
     public bool HoverValid;
     public virtual void OnHover(SV2 p) { Hover = p; HoverValid = true; }
     public virtual void OnClick(SV2 p, MouseButton button, bool doubleClick) { }
+    /// <summary>The left button came up again, for tools that drag.</summary>
+    public virtual void OnRelease(SV2 p) { }
     public virtual bool OnKey(Key key, bool shift) => false;
     public virtual void OnWheel(int dir) { }
     public virtual void Draw(Overlay o) { }
@@ -343,11 +345,18 @@ public sealed class ZoneTool : Tool
     public Style Style = Style.Semi;
     public Tenure Tenure = Tenure.Private;
     public readonly List<SV2> Points = new();
+    /// <summary>How streets are laid out inside the plot. Shops line the roads that are already there unless told otherwise.</summary>
+    public ZoneLayout Layout = ZoneLayout.Streets;
+    /// <summary>Zone along roads that are already there instead of drawing an outline.</summary>
+    public bool Along;
+    public bool BothSides = true;
+    /// <summary>Buy out and clear whatever is in the way.</summary>
+    public bool Replace;
     ZonePlan _plan;
     string _planKey = "";
     double _planTimer;
 
-    public override string Hint => Points.Count < 3 ? "Click to add points around the land (snaps to roads, junctions and corners · Alt places freely · Shift 15°)"
+    public override string Hint => Along ? "Click a road to line it with plots · Shift takes in the whole street" + (BothSides ? "" : " · the plots go on the side you point at") : Points.Count < 3 ? "Click to add points around the land (snaps to roads, junctions and corners · Alt places freely · Shift 15°)"
         : "Click the first point, double-click or Enter to confirm · Backspace removes a point · right-click cancels";
 
     float Reach => Mathf.Max(3f, Game.Cam.OrthoSize * 0.016f);
@@ -359,6 +368,7 @@ public sealed class ZoneTool : Tool
     {
         if (button == MouseButton.Right) { Cancel(); return; }
         if (button != MouseButton.Left) return;
+        if (Along) { ConfirmAlong(p); return; }
         if (dbl && Points.Count >= 3) { Confirm(); return; }
         var snap = SnapAt(p);
         if (snap.Kind == PlotSnapKind.Close) { Confirm(); return; }
@@ -369,15 +379,85 @@ public sealed class ZoneTool : Tool
     public void Confirm()
     {
         if (Points.Count < 3) return;
-        var z = City.CreateZone(Points.ToList(), Type, Style, Tenure);
-        if (z != null) Audio.AudioManager.Play("zone");
-        Say(City.LastMessage);
-        if (z != null) { Points.Clear(); _plan = null; _planKey = ""; }
+        var pts = Points.ToList();
+        Go(City.PreviewZone(pts, Type, Style, Tenure, Layout, Replace), () =>
+        {
+            var z = City.CreateZone(pts, Type, Style, Tenure, Layout, Replace);
+            if (z != null) Points.Clear();
+            return z;
+        });
+    }
+
+    void ConfirmAlong(SV2 p)
+    {
+        var (segs, sides) = RoadUnder(p);
+        if (segs.Count == 0) return;
+        Go(City.PreviewAlong(segs, sides, Style, Tenure, Replace), () => City.CreateAlong(segs, sides, Style, Tenure, Replace));
+    }
+
+    /// <summary>Makes the zone, asking first when people's homes or businesses would go.</summary>
+    void Go(ZonePlan plan, Func<Zone> make)
+    {
+        void Do()
+        {
+            var z = make();
+            if (z != null) Audio.AudioManager.Play("zone");
+            Say(City.LastMessage);
+            _plan = null; _planKey = "";
+            Game.Hud.RefreshOptions();
+        }
+        int standing = plan.Error != null ? 0 : plan.Cleared.Count(l => City.Zones.Lots[l].Building >= 0 && City.Zones.Buildings[City.Zones.Lots[l].Building].State != BuildState.Planned);
+        if (standing == 0) { Do(); return; }
+        int people = plan.Cleared.Select(l => City.Zones.Lots[l].Building).Where(b => b >= 0).Sum(b => City.Zones.Buildings[b].Households.Sum(h => City.Pop.Households[h].Members.Count));
+        Game.Hud.Ask("Redevelop this land?", $"{standing} building{(standing == 1 ? "" : "s")} will be bought out and pulled down for £{plan.ClearCost:N0}" + (people > 0 ? $", and {people:N0} people will have to find somewhere else to live" : "") + ". This can't be undone.", "Redevelop", Do);
+    }
+
+    /// <summary>The road under the cursor (the whole street with Shift) and which sides to use.</summary>
+    (List<int> segs, int sides) RoadUnder(SV2 p)
+    {
+        int seg = City.Roads.NearestSegment(p, Mathf.Max(Reach, 14), out float at);
+        if (seg < 0 || RoadType.IsRing(City.Roads.Segments[seg].Type)) return (new List<int>(), 3);
+        var segs = Input.IsKeyPressed(Key.Shift) ? City.Roads.StreetOf(seg) : new List<int> { seg };
+        if (BothSides) return (segs, 3);
+        var c = City.Roads.Segments[seg].Center;
+        bool left = SV2.Dot(p - c.PointAt(at), Geo.Left(c.DirAt(at))) > 0;
+        return (segs, left ? 1 : 2);
+    }
+
+    void DrawAlong(Overlay o)
+    {
+        var (segs, sides) = RoadUnder(Hover);
+        if (segs.Count == 0) { Game.Hud.SetCursorText("point at a road"); _planKey = ""; _plan = null; return; }
+        var col = ZoneColour;
+        foreach (var id in segs) { var s = City.Roads.Segments[id]; o.Ribbon(s.Center.P, s.HalfWidthWithPavement, new Color(col, 0.3f)); }
+        string key = "along" + string.Join(",", segs) + sides + Style + Tenure + Replace + City.Zones.Version + City.Roads.Version;
+        if (key != _planKey) { _planKey = key; _plan = City.PreviewAlong(segs, sides, Style, Tenure, Replace); }
+        DrawPlan(o, null);
+    }
+
+    Color ZoneColour => Type switch { ZoneType.Residential => new Color(0.31f, 0.9f, 0.55f), ZoneType.Commercial => new Color(0.35f, 0.66f, 0.94f), _ => new Color(0.96f, 0.77f, 0.25f) };
+
+    void DrawPlan(Overlay o, string snapText)
+    {
+        foreach (var (a, c, b) in _plan.NewRoads)
+        {
+            var curve = c.HasValue ? CubicBezier.Quadratic(a, c.Value, b) : CubicBezier.Line(a, b);
+            o.Ribbon(curve.Flatten(2f).P, 3.5f, new Color(1, 1, 1, 0.45f));
+        }
+        foreach (var id in _plan.Cleared) o.Fill(City.Zones.Lots[id].Corners, new Color(1, 0.25f, 0.2f, 0.45f));
+        foreach (var lot in _plan.Lots) { o.Fill(lot, new Color(ZoneColour, 0.28f)); o.Outline(lot, 0.35f, new Color(1, 1, 1, 0.75f)); }
+        double net = _plan.SaleIncome - _plan.RoadCost - _plan.ClearCost;
+        bool afford = City.Settings.FreeBuilding || City.Council.CanAfford(_plan.RoadCost + _plan.ClearCost);
+        Game.Hud.SetCursorText((_plan.Error ?? $"{_plan.Lots.Count} plots · {(_plan.Homes > 0 ? $"{_plan.Homes:N0} homes" : $"{_plan.Jobs:N0} jobs")}" +
+            (_plan.RoadCost > 0 ? $" · streets £{_plan.RoadCost:N0}" : "") + (_plan.ClearCost > 0 ? $" · clears {_plan.Cleared.Count} for £{_plan.ClearCost:N0}" : "") +
+            (_plan.SaleIncome > 0 ? $" · sells for £{_plan.SaleIncome:N0}" : Type == ZoneType.Residential ? " · council housing" : "") + (afford ? "" : " · not enough money")) +
+            (snapText != null ? " · " + snapText : ""));
     }
 
     public override bool OnKey(Key key, bool shift)
     {
         if (key == Key.Enter || key == Key.KpEnter) { Confirm(); return true; }
+        if (key == Key.A && shift) { Along = !Along; Points.Clear(); _planKey = ""; Game.Hud.RefreshOptions(); return true; }
         if (key == Key.Backspace && Points.Count > 0) { Points.RemoveAt(Points.Count - 1); return true; }
         return false;
     }
@@ -389,12 +469,14 @@ public sealed class ZoneTool : Tool
         Type = t;
         Style = StyleInfo.For(t).First().Style;
         if (t == ZoneType.Residential) Style = Style.Semi;
+        Layout = t == ZoneType.Commercial ? ZoneLayout.None : ZoneLayout.Streets;
         _planKey = "";
         Game.Hud.RefreshOptions();
     }
 
     public override void Draw(Overlay o)
     {
+        if (Along) { if (HoverValid) DrawAlong(o); return; }
         var pts = Points.ToList();
         var snap = HoverValid ? SnapAt(Hover) : new PlotSnap { Pos = Hover };
         if (HoverValid && pts.Count > 0 && snap.Kind != PlotSnapKind.Close) pts.Add(snap.Pos);
@@ -414,30 +496,19 @@ public sealed class ZoneTool : Tool
             }
         }
         if (pts.Count < 3) Game.Hud.SetCursorText(pts.Count == 2 ? $"{SV2.Distance(pts[0], pts[1]):F0} m{(snapText != null ? " · " + snapText : "")}" : snapText);
-        var col = Type switch { ZoneType.Residential => new Color(0.31f, 0.9f, 0.55f), ZoneType.Commercial => new Color(0.35f, 0.66f, 0.94f), _ => new Color(0.96f, 0.77f, 0.25f) };
+        var col = ZoneColour;
         if (pts.Count >= 3)
         {
             o.Fill(pts, new Color(col, 0.22f));
             // live preview of roads and lots, refreshed a few times a second
-            string key = string.Join(";", pts.Select(p => $"{p.X:F0},{p.Y:F0}")) + Type + Style + Tenure;
+            string key = string.Join(";", pts.Select(p => $"{p.X:F0},{p.Y:F0}")) + Type + Style + Tenure + Layout + Replace;
             _planTimer -= 1 / 60.0;
             if (key != _planKey && _planTimer <= 0)
             {
                 _planKey = key; _planTimer = 0.15;
-                _plan = City.PreviewZone(pts, Type, Style, Tenure);
+                _plan = City.PreviewZone(pts, Type, Style, Tenure, Layout, Replace);
             }
-            if (_plan != null)
-            {
-                foreach (var (a, c, b) in _plan.NewRoads)
-                {
-                    var curve = c.HasValue ? CubicBezier.Quadratic(a, c.Value, b) : CubicBezier.Line(a, b);
-                    o.Ribbon(curve.Flatten(2f).P, 3.5f, new Color(1, 1, 1, 0.35f));
-                }
-                foreach (var lot in _plan.Lots) o.Outline(lot, 0.35f, new Color(1, 1, 1, 0.75f));
-                Game.Hud.SetCursorText((_plan.Error ?? $"{_plan.Lots.Count} lots · {(_plan.Homes > 0 ? _plan.Homes + " homes" : _plan.Jobs + " jobs")}" +
-                    (_plan.SaleIncome > 0 ? $" · sells for £{_plan.SaleIncome:N0}" : Type == ZoneType.Residential ? " · council housing" : "")) +
-                    (snapText != null ? " · " + snapText : ""));
-            }
+            if (_plan != null) DrawPlan(o, snapText);
         }
         if (pts.Count >= 2) o.Outline(pts, 0.8f, new Color(col, 0.95f), pts.Count >= 3);
         foreach (var p in Points) o.Marker(p, 1.6f, new Color(1, 1, 1, 0.95f));
@@ -445,31 +516,76 @@ public sealed class ZoneTool : Tool
 
     public override void BuildOptions(VBoxContainer box)
     {
-        UiKit.Title(box, "Draw zone");
+        void Set(Action a) { a(); _planKey = ""; Game.Hud.RefreshOptions(); }
+        UiKit.Title(box, "Zoning");
         var row = new HBoxContainer(); box.AddChild(row);
-        UiKit.Button(row, "Homes", () => SetType(ZoneType.Residential), Type == ZoneType.Residential, 92);
-        UiKit.Button(row, "Shops/offices", () => SetType(ZoneType.Commercial), Type == ZoneType.Commercial, 120);
-        UiKit.Button(row, "Industry", () => SetType(ZoneType.Industrial), Type == ZoneType.Industrial, 92);
-        UiKit.Small(box, "STYLE");
+        UiKit.IconButton(row, "home", "Homes", "", () => SetType(ZoneType.Residential), Type == ZoneType.Residential, 16);
+        UiKit.IconButton(row, "shop", "Shops and offices", "", () => SetType(ZoneType.Commercial), Type == ZoneType.Commercial, 16);
+        UiKit.IconButton(row, "factory", "Industry", "", () => SetType(ZoneType.Industrial), Type == ZoneType.Industrial, 16);
+
+        // how much the town wants this, and why
+        var w = City.Wants;
+        var (want, why) = Type switch
+        {
+            ZoneType.Residential => (w.Homes, w.HomesWhy), ZoneType.Industrial => (w.Industry, w.IndustryWhy),
+            _ => Style == Style.Shops ? (w.Shops, w.ShopsWhy) : (w.Offices, w.OfficesWhy),
+        };
+        var dem = new HBoxContainer(); dem.AddThemeConstantOverride("separation", 8); box.AddChild(dem);
+        UiKit.Small(dem, "Demand"); UiKit.Bar(dem, (float)want, ZoneColour, 120, 7);
+        if (!string.IsNullOrEmpty(why)) Note(box, why);
+
+        UiKit.Heading(box, "Style");
         var row2 = new HFlowContainer(); box.AddChild(row2);
         foreach (var info in StyleInfo.For(Type))
         {
-            var s = info.Style;
-            UiKit.Button(row2, info.Name, () => { Style = s; _planKey = ""; Game.Hud.RefreshOptions(); }, Style == s, 0);
+            var st = info.Style;
+            UiKit.Button(row2, info.Name, () => Set(() => Style = st), Style == st, 0);
         }
+        var sel = StyleInfo.Get(Style);
+        int homes = ZoneManager.HomesPerLot(sel), jobs = ZoneManager.JobsPerLot(sel);
+        Note(box, homes > 0 ? $"{(homes == 1 ? "One home" : $"{homes} homes")} on each plot of {sel.LotWidth:0.#} × {sel.LotDepth:0.#} m · council tax about £{sel.CouncilTax:N0} a month each"
+                            : $"{jobs} jobs on each plot of {sel.LotWidth:0.#} × {sel.LotDepth:0.#} m" + (sel.MinEdu >= 2 ? " · staff need A-levels or better" : ""));
         if (Type == ZoneType.Residential)
         {
-            UiKit.Small(box, "TENURE");
+            UiKit.Heading(box, "Who owns them");
             var row3 = new HBoxContainer(); box.AddChild(row3);
-            UiKit.Button(row3, "Private", () => { Tenure = Tenure.Private; _planKey = ""; Game.Hud.RefreshOptions(); }, Tenure == Tenure.Private, 150);
-            UiKit.Button(row3, "Social", () => { Tenure = Tenure.Social; _planKey = ""; Game.Hud.RefreshOptions(); }, Tenure == Tenure.Social, 150);
-            UiKit.Small(box, Tenure == Tenure.Private
-                ? "Lots are sold now for a one-off sum.\nOwners then pay council tax."
-                : "The council keeps the homes and collects\nmonthly rent. Lower-income households move in.");
+            UiKit.Button(row3, "Private", () => Set(() => Tenure = Tenure.Private), Tenure == Tenure.Private, 120);
+            UiKit.Button(row3, "Social", () => Set(() => Tenure = Tenure.Social), Tenure == Tenure.Social, 120);
+            Note(box, Tenure == Tenure.Private ? "Plots are sold now for a one-off sum; owners then pay council tax."
+                                               : "The council keeps the homes and collects rent. Lower-income households move in.");
         }
+
+        UiKit.Heading(box, "Where");
         var row4 = new HBoxContainer(); box.AddChild(row4);
-        UiKit.Button(row4, "Undo point", () => { if (Points.Count > 0) Points.RemoveAt(Points.Count - 1); }, false, 110);
-        UiKit.Button(row4, "Confirm plot", Confirm, true, 150);
+        UiKit.Button(row4, "Draw an area", () => Set(() => Along = false), !Along, 120).TooltipText = "Point to point round the land (Shift+A switches)";
+        UiKit.Button(row4, "Along a road", () => Set(() => { Along = true; Points.Clear(); }), Along, 120).TooltipText = "One click lines a road with plots (Shift+A switches)";
+        if (Along)
+        {
+            var row5 = new HBoxContainer(); box.AddChild(row5);
+            UiKit.Button(row5, "Both sides", () => Set(() => BothSides = true), BothSides, 120);
+            UiKit.Button(row5, "One side", () => Set(() => BothSides = false), !BothSides, 120);
+        }
+        else
+        {
+            var row5 = new HBoxContainer(); box.AddChild(row5);
+            UiKit.Button(row5, "Streets", () => Set(() => Layout = ZoneLayout.Streets), Layout == ZoneLayout.Streets, 0).TooltipText = "Rows of back-to-back plots on streets that join up with the roads around them";
+            UiKit.Button(row5, "Cul-de-sacs", () => Set(() => Layout = ZoneLayout.Closes), Layout == ZoneLayout.Closes, 0).TooltipText = "Quiet closes off the main road, with no through traffic";
+            UiKit.Button(row5, "No new roads", () => Set(() => Layout = ZoneLayout.None), Layout == ZoneLayout.None, 0).TooltipText = "Plots only where the land already fronts a road";
+        }
+        var row6 = new HBoxContainer(); box.AddChild(row6);
+        UiKit.Button(row6, Replace ? "Clear what's in the way ✓" : "Clear what's in the way", () => Set(() => Replace = !Replace), Replace, 0).TooltipText = "Buys out and pulls down buildings on the land, for redevelopment";
+        if (!Along)
+        {
+            var row7 = new HBoxContainer(); box.AddChild(row7);
+            UiKit.Button(row7, "Remove last point", () => { if (Points.Count > 0) Points.RemoveAt(Points.Count - 1); }, false, 0);
+            UiKit.Button(row7, "Confirm", Confirm, true, 110);
+        }
+    }
+
+    static void Note(VBoxContainer box, string text)
+    {
+        var l = UiKit.Small(box, text);
+        l.AutowrapMode = TextServer.AutowrapMode.WordSmart; l.CustomMinimumSize = new Vector2(330, 0);
     }
 }
 
@@ -478,7 +594,7 @@ public sealed class ZoneTool : Tool
 public sealed class BulldozeTool : Tool
 {
     public override string Name => "Bulldoze";
-    public override string Hint => "Click a building to clear its lot, or a road to remove it";
+    public override string Hint => "Click a building or a road to clear it · drag a box to clear an area";
 
     /// <summary>Roads are grabbed anywhere on their surface, and from a little further when zoomed out.</summary>
     float RoadReach
@@ -493,27 +609,97 @@ public sealed class BulldozeTool : Tool
 
     int HoverLot() => City.Zones.LotsNear(Hover, 40).FirstOrDefault(l => Geo.PointInPolygon(Hover, City.Zones.Lots[l].Corners), -1);
 
+    SV2? _from;
+    /// <summary>Less than this and it's a click, not a drag.</summary>
+    bool Dragging => _from is { } f && SV2.Distance(f, Hover) > Mathf.Max(6, Game.Cam.OrthoSize * 0.02f);
+
+    /// <summary>The dragged box, square to the screen.</summary>
+    SV2[] DragBox()
+    {
+        var r = Game.Cam.ScreenRight; var u = Game.Cam.ScreenUp;
+        var x = SV2.Normalize(new SV2(r.X, r.Z)); var y = SV2.Normalize(new SV2(u.X, u.Z));
+        var a = _from.Value; var d = Hover - a;
+        return new[] { a, a + x * SV2.Dot(d, x), Hover, a + y * SV2.Dot(d, y) };
+    }
+
+    List<int> LotsInBox()
+    {
+        var q = DragBox(); var mid = (q[0] + q[2]) * 0.5f;
+        return City.Zones.LotsNear(mid, SV2.Distance(q[0], q[2]) * 0.5f + 40).Distinct()
+            .Where(l => City.Zones.Lots[l].Alive && Geo.PointInPolygon((City.Zones.Lots[l].Corners[0] + City.Zones.Lots[l].Corners[2]) * 0.5f, q)).ToList();
+    }
+
+    public override void Cancel() => _from = null;
+
     public override void OnClick(SV2 p, MouseButton button, bool dbl)
     {
-        if (button != MouseButton.Left) return;
-        int lot = HoverLot();
-        if (lot >= 0) { City.DemolishLot(lot); Audio.AudioManager.Play("demolish"); Say("Lot cleared"); return; }
-        int seg = City.Roads.NearestSegment(p, RoadReach, out _);
-        if (seg >= 0) { City.RemoveRoad(seg); Audio.AudioManager.Play("demolish"); Say("Road removed"); }
+        if (button == MouseButton.Right) { _from = null; return; }
+        if (button == MouseButton.Left) { _from = p; Hover = p; }
     }
+
+    public override void OnRelease(SV2 p)
+    {
+        if (_from == null) return;
+        Hover = p;
+        var lots = Dragging ? LotsInBox() : HoverLot() is var one and >= 0 ? new List<int> { one } : new List<int>();
+        bool box = Dragging;
+        _from = null;
+        if (lots.Count > 0) { ClearLots(lots); return; }
+        if (box) return;
+        int seg = City.Roads.NearestSegment(p, RoadReach, out _);
+        if (seg < 0) return;
+        City.RemoveRoad(seg); Audio.AudioManager.Play("demolish"); Say("Road removed");
+    }
+
+    void ClearLots(List<int> lots)
+    {
+        float cost = lots.Sum(City.DemolitionCost);
+        var built = lots.Where(l => City.Zones.Lots[l].Building >= 0).Select(l => City.Zones.Buildings[City.Zones.Lots[l].Building]).Where(b => b.State == BuildState.Built).ToList();
+        void Do()
+        {
+            int n = 0;
+            foreach (var l in lots) { if (City.Zones.Lots[l].Alive && !City.Bulldoze(l)) break; n++; }
+            Audio.AudioManager.Play("demolish");
+            Say(n == 1 ? City.LastMessage : n < lots.Count ? $"{n} plots cleared, then the money ran out" : $"{n} plots cleared (£{cost:N0})");
+        }
+        int people = built.Sum(b => b.Households.Sum(h => City.Pop.Households[h].Members.Count));
+        // one house can go without a question; a public building or a street can't
+        if (built.Count > 1 || built.Any(b => b.IsService))
+            Game.Hud.Ask(built.Count == 1 ? $"Pull down {City.Describe(built[0])}?" : $"Pull down {built.Count} buildings?",
+                $"It costs £{cost:N0}{(people > 0 ? $" and {people:N0} people will have to find somewhere else to live" : "")}. This can't be undone.", "Pull down", Do);
+        else Do();
+    }
+
+    static readonly Color Bad = new(1, 0.25f, 0.2f, 0.45f);
 
     public override void Draw(Overlay o)
     {
+        if (Dragging)
+        {
+            var lots = LotsInBox();
+            foreach (var l in lots) o.Fill(City.Zones.Lots[l].Corners, Bad);
+            o.Outline(DragBox(), Mathf.Max(0.4f, Game.Cam.OrthoSize * 0.002f), new Color(1, 0.5f, 0.45f, 0.95f), true);
+            Game.Hud.SetCursorText(lots.Count == 0 ? "nothing here" : $"{lots.Count} plots · £{lots.Sum(City.DemolitionCost):N0}");
+            return;
+        }
         int lot = HoverLot();
-        if (lot >= 0) { o.Fill(City.Zones.Lots[lot].Corners, new Color(1, 0.25f, 0.2f, 0.45f)); return; }
+        if (lot >= 0)
+        {
+            o.Fill(City.Zones.Lots[lot].Corners, Bad);
+            int b = City.Zones.Lots[lot].Building;
+            float cost = City.DemolitionCost(lot);
+            Game.Hud.SetCursorText((b >= 0 ? City.Describe(City.Zones.Buildings[b]) : "Empty plot") + (cost > 0 ? $" · £{cost:N0}" : " · free"));
+            return;
+        }
         int seg = City.Roads.NearestSegment(Hover, RoadReach, out _);
-        if (seg >= 0) { var s = City.Roads.Segments[seg]; o.Ribbon(s.Center.P, s.HalfWidthWithPavement, new Color(1, 0.25f, 0.2f, 0.45f)); }
+        if (seg >= 0) { var s = City.Roads.Segments[seg]; o.Ribbon(s.Center.P, s.HalfWidthWithPavement, Bad); Game.Hud.SetCursorText($"{City.StreetName(seg)} · {s.Length:F0} m"); }
     }
 
     public override void BuildOptions(VBoxContainer box)
     {
         UiKit.Title(box, "Bulldoze");
-        UiKit.Small(box, "Clearing a lot moves its household out\nand its workers lose their jobs.");
+        UiKit.Small(box, "Private homes and businesses are bought out at two and\na half times the plot price. Empty plots are bought back at\ncost, and the council's own buildings only cost the wreckers.");
+        UiKit.Small(box, "Just built the wrong thing? Ctrl+Z takes it back\nand returns the money.");
     }
 }
 

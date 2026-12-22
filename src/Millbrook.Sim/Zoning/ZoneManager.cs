@@ -14,13 +14,16 @@ public sealed class ZonePlan
     public float RoadCost;
     public float SaleIncome;
     public int Homes, Jobs;
+    /// <summary>Lots already there that would be bought up and cleared to make room (redevelopment).</summary>
+    public readonly HashSet<int> Cleared = new();
+    public float ClearCost;
 }
 
 /// <summary>
 /// Zones are polygons drawn point to point. The generator adds access roads if the shape is deep,
 /// splits every road frontage inside the shape into lots facing the kerb, and fits a building to each.
 /// </summary>
-public sealed class ZoneManager
+public sealed partial class ZoneManager
 {
     public readonly List<Zone> Zones = new();
     public readonly List<Lot> Lots = new();
@@ -58,11 +61,12 @@ public sealed class ZoneManager
     {
         _net = net; _terrain = terrain;
         _net.SegmentSplit += OnSegmentSplit;
+        _net.SegmentsMerged += OnSegmentsMerged;
     }
 
     // ---------------------------------------------------------------- planning
 
-    public ZonePlan Plan(IReadOnlyList<Vector2> poly, ZoneType type, Style style, Tenure tenure)
+    public ZonePlan Plan(IReadOnlyList<Vector2> poly, ZoneType type, Style style, Tenure tenure, ZoneLayout layout = ZoneLayout.Classic, bool replace = false)
     {
         var plan = new ZonePlan();
         var info = StyleInfo.Get(style);
@@ -78,30 +82,70 @@ public sealed class ZoneManager
         if (frontage.Count == 0) { plan.Error = "Zone must touch a road"; return plan; }
 
         // access roads if the shape is deep
-        PlanInternalRoads(poly, info, type, plan, frontage);
+        if (layout == ZoneLayout.Classic) PlanInternalRoads(poly, info, type, plan, frontage);
+        else PlanLayout(poly, info, type, plan, frontage, layout, replace);
 
         // lots along existing roads, then along planned ones
         var taken = new List<Vector2[]>();
+        var planned = layout == ZoneLayout.Classic || plan.NewRoads.Count == 0 ? null : plan.NewRoads;
         foreach (var segId in frontage)
         {
             var s = _net.Segments[segId];
-            PlaceAlong(s.Center, s.RT.HalfWidthWithPavement, poly, info, taken, s.TrimA + 4, s.Length - s.TrimB - 4, null);
+            PlaceAlong(s.Center, s.HalfWidthWithPavement, poly, info, taken, s.TrimA + 4, s.Length - s.TrimB - 4, planned, replace ? plan.Cleared : null);
         }
-        int roadType = type == ZoneType.Industrial ? RoadType.Street : RoadType.Close;
+        int roadType = InternalType(type);
+        float hw = RoadType.Get(roadType).HalfWidthWithPavement;
         foreach (var (a, c, b) in plan.NewRoads)
-        {
-            var curve = c.HasValue ? CubicBezier.Quadratic(a, c.Value, b) : CubicBezier.Line(a, b);
-            var pl = curve.Flatten(2f);
-            PlaceAlong(pl, RoadType.Get(roadType).HalfWidthWithPavement, poly, info, taken, 14, pl.Length - 6, plan.NewRoads);
-            plan.RoadCost += pl.Length * RoadType.Get(roadType).CostPerMetre;
-        }
+            plan.RoadCost += (c.HasValue ? CubicBezier.Quadratic(a, c.Value, b) : CubicBezier.Line(a, b)).ApproxLength() * RoadType.Get(roadType).CostPerMetre;
+        if (layout == ZoneLayout.Classic)
+            foreach (var (a, c, b) in plan.NewRoads)
+            {
+                var pl = (c.HasValue ? CubicBezier.Quadratic(a, c.Value, b) : CubicBezier.Line(a, b)).Flatten(2f);
+                PlaceAlong(pl, hw, poly, info, taken, 14, pl.Length - 6, plan.NewRoads, null);
+            }
+        else
+            foreach (var (line, ta, tb) in PlannedPieces(plan, hw))
+                PlaceAlong(line, hw, poly, info, taken, ta, line.Length - tb, plan.NewRoads, replace ? plan.Cleared : null);
+        Total(plan, taken, info, type, tenure);
+        return plan;
+    }
+
+    void Total(ZonePlan plan, List<Vector2[]> taken, StyleInfo info, ZoneType type, Tenure tenure)
+    {
         plan.Lots.AddRange(taken);
         int homesPer = HomesPerLot(info), jobsPer = JobsPerLot(info);
         plan.Homes = taken.Count * homesPer;
         plan.Jobs = taken.Count * jobsPer;
         plan.SaleIncome = tenure == Tenure.Private || type != ZoneType.Residential ? taken.Count * info.SalePrice : 0;
         if (taken.Count == 0 && plan.Error == null) plan.Error = "No room for any lots here";
+    }
+
+    // ---------------------------------------------------------------- lots straight along a road
+
+    /// <summary>Lots down one or both sides of existing roads, with nothing to draw. sides: 1 left, 2 right, 3 both.</summary>
+    public ZonePlan PlanAlong(IReadOnlyList<int> segs, int sides, Style style, Tenure tenure, bool replace = false)
+    {
+        var plan = new ZonePlan();
+        var info = StyleInfo.Get(style);
+        var taken = new List<Vector2[]>();
+        foreach (var id in segs)
+        {
+            var s = _net.Segments[id];
+            if (!s.Alive || RoadType.IsRing(s.Type)) continue;
+            PlaceAlong(s.Center, s.HalfWidthWithPavement, null, info, taken, s.TrimA + 4, s.Length - s.TrimB - 4, null, replace ? plan.Cleared : null, sides);
+        }
+        Total(plan, taken, info, info.Zone, tenure);
         return plan;
+    }
+
+    public Zone CreateAlong(IReadOnlyList<int> segs, int sides, Style style, Tenure tenure, int day)
+    {
+        var info = StyleInfo.Get(style);
+        var zone = NewZone(info.Zone, style, tenure, Array.Empty<Vector2>(), day);
+        LayLots(zone, info, null, segs, sides);
+        var pts = zone.Lots.SelectMany(l => Lots[l].Corners).ToList();
+        zone.Polygon = pts.Count == 0 ? Array.Empty<Vector2>() : new[] { new Vector2(pts.Min(p => p.X), pts.Min(p => p.Y)), new(pts.Max(p => p.X), pts.Min(p => p.Y)), new(pts.Max(p => p.X), pts.Max(p => p.Y)), new(pts.Min(p => p.X), pts.Max(p => p.Y)) };
+        return zone;
     }
 
     List<int> FrontageSegments(IReadOnlyList<Vector2> poly)
@@ -117,7 +161,7 @@ public sealed class ZoneManager
             if (RoadType.IsRing(s.Type)) continue;
             bool touches = false;
             foreach (var p in s.Center.P)
-                if (Geo.PointInPolygon(p, poly) || Geo.DistToPolygonEdge(p, poly) < s.RT.HalfWidthWithPavement + 6) { touches = true; break; }
+                if (Geo.PointInPolygon(p, poly) || Geo.DistToPolygonEdge(p, poly) < s.HalfWidthWithPavement + 6) { touches = true; break; }
             if (touches) result.Add(id);
         }
         return result;
@@ -199,11 +243,12 @@ public sealed class ZoneManager
     }
 
     void PlaceAlong(Polyline road, float halfWidth, IReadOnlyList<Vector2> poly, StyleInfo info, List<Vector2[]> taken,
-                    float sStart, float sEnd, List<(Vector2, Vector2?, Vector2)> plannedRoads)
+                    float sStart, float sEnd, List<(Vector2, Vector2?, Vector2)> plannedRoads, HashSet<int> cleared = null, int sides = 3)
     {
         float w = info.LotWidth, depth = info.LotDepth;
         foreach (int side in new[] { 1, -1 })
         {
+            if ((sides & (side > 0 ? 1 : 2)) == 0) continue;
             float s = MathF.Max(sStart, 2);
             while (s + w <= sEnd)
             {
@@ -214,7 +259,7 @@ public sealed class ZoneManager
                 Vector2 fl = a0 + n0 * off, fr = a1 + n1 * off, br = fr + n1 * depth, bl = fl + n0 * depth;
                 // keep corners in consistent order: front-left, front-right as seen from the road
                 var quad = side > 0 ? new[] { fr, fl, bl, br } : new[] { fl, fr, br, bl };
-                if (LotFits(quad, poly, taken, plannedRoads, road))
+                if (LotFits(quad, poly, taken, plannedRoads, road, cleared))
                 {
                     taken.Add(quad);
                     s += w;
@@ -224,11 +269,11 @@ public sealed class ZoneManager
         }
     }
 
-    bool LotFits(Vector2[] q, IReadOnlyList<Vector2> poly, List<Vector2[]> taken, List<(Vector2, Vector2?, Vector2)> plannedRoads, Polyline ownRoad)
+    bool LotFits(Vector2[] q, IReadOnlyList<Vector2> poly, List<Vector2[]> taken, List<(Vector2, Vector2?, Vector2)> plannedRoads, Polyline ownRoad, HashSet<int> cleared = null)
     {
         var centre = (q[0] + q[1] + q[2] + q[3]) * 0.25f;
-        foreach (var p in q) if (!Geo.PointInPolygon(p, poly) || !_terrain.InBounds(p, 2)) return false;
-        if (!Geo.PointInPolygon(centre, poly)) return false;
+        foreach (var p in q) if (poly != null && !Geo.PointInPolygon(p, poly) || !_terrain.InBounds(p, 2)) return false;
+        if (poly != null && !Geo.PointInPolygon(centre, poly)) return false;
         var backMid = (q[2] + q[3]) * 0.5f;
         foreach (var p in new[] { centre, backMid, q[2], q[3] })
         {
@@ -242,12 +287,19 @@ public sealed class ZoneManager
             {
                 var pl = (c.HasValue ? CubicBezier.Quadratic(a, c.Value, b) : CubicBezier.Line(a, b)).Flatten(3f);
                 if (ReferenceEquals(pl, ownRoad)) continue;
-                foreach (var p in new[] { centre, backMid, q[2], q[3] })
+                foreach (var p in ownRoad.T == null ? new[] { centre, backMid, q[2], q[3] } : new[] { centre, backMid, q[2], q[3], (q[0] + q[3]) * 0.5f, (q[1] + q[2]) * 0.5f })
                     if (pl.Closest(p, out _) < RoadType.Get(RoadType.Close).HalfWidthWithPavement + 0.5f) return false;
             }
         foreach (var t in taken) if (Geo.PolygonsOverlap(q, t)) return false;
+        List<int> gone = null;
         foreach (var id in LotsNear(centre, 40))
-            if (Geo.PolygonsOverlap(q, Lots[id].Corners)) return false;
+        {
+            if (cleared != null && cleared.Contains(id) || !Geo.PolygonsOverlap(q, Lots[id].Corners)) continue;
+            int b = Lots[id].Building;
+            if (cleared == null || b >= 0 && Buildings[b].IsService) return false;
+            (gone ??= new List<int>()).Add(id);
+        }
+        if (gone != null) foreach (var id in gone) cleared.Add(id);
         return true;
     }
 
@@ -274,20 +326,30 @@ public sealed class ZoneManager
     public Zone Create(IReadOnlyList<Vector2> poly, ZoneType type, Style style, Tenure tenure, int day)
     {
         var info = StyleInfo.Get(style);
-        var zone = new Zone { Id = Zones.Count, Type = type, Style = style, Tenure = type == ZoneType.Residential ? tenure : Tenure.Private, Polygon = poly.ToArray(), CreatedDay = day };
+        var zone = NewZone(type, style, tenure, poly.ToArray(), day);
+        LayLots(zone, info, poly, FrontageSegments(poly), 3);
+        return zone;
+    }
+
+    Zone NewZone(ZoneType type, Style style, Tenure tenure, Vector2[] poly, int day)
+    {
+        var zone = new Zone { Id = Zones.Count, Type = type, Style = style, Tenure = type == ZoneType.Residential ? tenure : Tenure.Private, Polygon = poly, CreatedDay = day };
         Zones.Add(zone);
-        var frontage = FrontageSegments(poly);
+        return zone;
+    }
+
+    void LayLots(Zone zone, StyleInfo info, IReadOnlyList<Vector2> poly, IReadOnlyList<int> frontage, int sides)
+    {
         var taken = new List<Vector2[]>();
         foreach (var segId in frontage)
         {
             var s = _net.Segments[segId];
             int before = taken.Count;
-            PlaceAlong(s.Center, s.RT.HalfWidthWithPavement, poly, info, taken, s.TrimA + 4, s.Length - s.TrimB - 4, null);
+            PlaceAlong(s.Center, s.HalfWidthWithPavement, poly, info, taken, s.TrimA + 4, s.Length - s.TrimB - 4, null, null, sides);
             for (int i = before; i < taken.Count; i++) AddLot(zone, taken[i], segId, i - before, info);
         }
         zone.SaleIncome = zone.Tenure == Tenure.Private ? zone.Lots.Count * info.SalePrice : 0;
         Version++;
-        return zone;
     }
 
     void AddLot(Zone zone, Vector2[] q, int segId, int index, StyleInfo info)
@@ -354,7 +416,7 @@ public sealed class ZoneManager
         var left = Geo.Left(dir);
         float side = Vector2.Dot(p - at, left) >= 0 ? 1 : -1;
         var n = left * side;
-        var front = at + n * (seg.RT.HalfWidthWithPavement + 0.5f);
+        var front = at + n * (seg.HalfWidthWithPavement + 0.5f);
         Vector2 fl = front - dir * width * 0.5f, fr = front + dir * width * 0.5f;
         var q = side > 0 ? new[] { fr, fl, fl + n * depth, fr + n * depth } : new[] { fl, fr, fr + n * depth, fl + n * depth };
         var centre = (q[0] + q[1] + q[2] + q[3]) * 0.25f;
@@ -444,6 +506,20 @@ public sealed class ZoneManager
             else { lot.Seg = s2; lot.CentreS = b.Center.SAtT((t - tSplit) / (1 - tSplit)); }
             if (lot.Building >= 0) { Buildings[lot.Building].Seg = lot.Seg; Buildings[lot.Building].CentreS = lot.CentreS; }
         }
+    }
+
+    /// <summary>Two pieces of road became one again: their lots move over.</summary>
+    void OnSegmentsMerged(int s1, int s2, int merged)
+    {
+        var m = _net.Segments[merged];
+        foreach (var lot in Lots)
+        {
+            if (!lot.Alive || lot.Seg != s1 && lot.Seg != s2) continue;
+            m.Center.Closest(lot.FrontMid, out float s);
+            lot.Seg = merged; lot.CentreS = s;
+            if (lot.Building >= 0) { Buildings[lot.Building].Seg = merged; Buildings[lot.Building].CentreS = s; }
+        }
+        Version++;
     }
 
     /// <summary>Lots that a new road runs through, or whose road was removed.</summary>

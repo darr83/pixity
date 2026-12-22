@@ -66,7 +66,7 @@ public sealed class LandValue
 
         Array.Clear(Services); Array.Clear(Transit); Array.Clear(Scenery); Array.Clear(Nuisance);
         var sv = _c.Services;
-        var schools = sv.Built(ServiceType.PrimarySchool).Concat(sv.Built(ServiceType.SecondarySchool)).ToList();
+        var schools = _c.Education.Schools(ServiceType.PrimarySchool).Concat(_c.Education.Schools(ServiceType.SecondarySchool)).ToList();
         var gps = sv.Built(ServiceType.GpSurgery).ToList();
         var nasty = zm.Buildings.Where(b => b.Alive && b.State == BuildState.Built &&
             (b.Style is Style.Factory or Style.Warehouse || b.IsService && b.Service is ServiceType.GasPowerStation or ServiceType.SewageWorks or ServiceType.WasteDepot or ServiceType.Prison)).ToList();

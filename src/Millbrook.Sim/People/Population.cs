@@ -520,6 +520,8 @@ public sealed class Population
     /// <summary>After loading: anyone saved mid-journey has arrived; rebuild the rest of today's plan.</summary>
     public void AfterLoad()
     {
+        Trips.Clear();
+        _events.Clear();
         foreach (var p in Persons)
         {
             if (!p.Alive) continue;
@@ -536,8 +538,6 @@ public sealed class Population
         }
         foreach (var hh in Households) if (hh.Alive && hh.CarAt < 0) hh.CarAt = hh.Home;
         _alive = Persons.Count(p => p.Alive);
-        Trips.Clear();
-        _events.Clear();
         PlanDay(_city.Clock.Day, _city.Clock.Seconds);
     }
 

@@ -7,19 +7,22 @@ public static class Pal
 {
     static Color C(int r, int g, int b) => new(r / 255f, g / 255f, b / 255f);
     static Color H(string hex) => new(hex);
+    /// <summary>Vertex alphas that tell world.gdshader what a surface is made of.</summary>
+    public const float BrickA = 0.96f, TileA = 0.85f, GlassA = 0.75f;
+    static Color S(string hex, float a) => new(new Color(hex), a);
 
-    public static readonly Color Grass = H("8cb369"), GrassL = H("9cc078"), GrassD = H("7aa35c"), GrassDD = H("5f8a4c");
+    public static readonly Color Grass = H("83a862"), GrassL = H("90b26c"), GrassD = H("749c58"), GrassDD = H("5f8a4c");
     public static readonly Color Forest = H("4f7a4a"), ForestD = H("3f6840");
     public static readonly Color Water = H("4d8cb8"), WaterL = H("84b4d4"), WaterD = H("3a6f96");
     public static readonly Color Sand = H("d9cba0"), Mud = H("8f7f66"), Rock = H("9a968e");
-    public static readonly Color Asphalt = H("55595f"), AsphaltL = H("686c72"), Pave = H("d4d0c8"), PaveD = H("b9b6af");
+    public static readonly Color Asphalt = H("55595f"), AsphaltL = H("686c72"), Pave = H("c6c2ba"), PaveD = H("aeaba4");
     public static readonly Color Mark = H("f2f2ee"), Yellow = H("e8c34a");
-    public static readonly Color Lawn = H("82ad5a"), Lawn2 = H("78a052"), Hedge = H("4f7a43"), Drive = H("c4bcae"), Path = H("d8d2c4");
+    public static readonly Color Lawn = H("82ad5a"), Lawn2 = H("78a052"), Hedge = H("4f7a43"), Drive = H("b8b0a2"), Path = H("d8d2c4");
     public static readonly Color Dirt = H("b99a74"), DirtD = H("9c7f5e");
-    public static readonly Color Brick = H("b5654a"), BrickD = H("8f4e3e"), Render = H("f0ebe1"), RenderD = H("d8d0c2");
-    public static readonly Color Buff = H("d9b48a"), Slate = H("4a5260"), SlateD = H("3e4552"), Tile = H("b4573c"), TileD = H("8f4530");
+    public static readonly Color Brick = S("b5654a", BrickA), BrickD = S("8f4e3e", BrickA), Render = H("f0ebe1"), RenderD = H("d8d0c2");
+    public static readonly Color Buff = S("d9b48a", BrickA), Slate = S("4a5260", TileA), SlateD = S("3e4552", TileA), Tile = S("b4573c", TileA), TileD = S("8f4530", TileA);
     public static readonly Color Stone = H("cfc8ba"), StoneD = H("a9a297"), Concrete = H("d6d3cc"), RoofFlat = H("9a9c9f");
-    public static readonly Color Glass = H("3a4c60"), Lit = H("ffe08a"), Door = H("3a3d42");
+    public static readonly Color Glass = S("3a4c60", GlassA), Lit = H("ffe08a"), Door = H("3a3d42");
     public static readonly Color Trunk = H("6b5240"), Leaf = H("5e8a45"), LeafL = H("86a85a"), LeafD = H("4f7a43");
     public static readonly Color Rape = H("e8cf52"), Wheat = H("d8c08a"), Plough = H("9a7a5c");
     public static readonly Color Bus = H("c8382e"), Zone = H("50e68c"), White = H("f4f4f0"), Ink = H("1d1f24");
