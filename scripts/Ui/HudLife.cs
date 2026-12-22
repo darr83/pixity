@@ -145,7 +145,7 @@ public partial class Hud
             var row = new HBoxContainer(); _life.AddChild(row);
             var date = Millbrook.Core.GameClock.Epoch.AddDays(e.Day);
             UiKit.Label(row, $"{date:ddd d MMM}", 13, UiKit.Amber).CustomMinimumSize = new Vector2(90, 0);
-            UiKit.Label(row, $"{e.Name} · {ev.VenueName(e.Venue)}" + (e.State == EventState.On ? " · ON NOW" : $" · about {e.Expected:N0} expected"), 13);
+            UiKit.Label(row, $"{e.Name} · {ev.VenueName(e.Venue)}" + (e.State == EventState.On ? " · ON NOW" : $" · about {(e.Expected > 0 ? e.Expected : ev.Estimate(e.Type, c.Zones.Buildings[e.Venue], e.Size, true, false).crowd):N0} expected"), 13);
             row.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
             int id = e.Id;
             if (e.State == EventState.Planned) UiKit.Button(row, "Cancel", () => { ev.Cancel(id); RebuildLife(); }, false, 0);

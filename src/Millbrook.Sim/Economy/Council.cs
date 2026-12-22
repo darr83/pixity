@@ -118,7 +118,7 @@ public sealed class Council
 
     /// <summary>Money already paid into the funds this month against the month-end accounts.</summary>
     public double PaidOnAccount;
-    Inputs _lastInputs; int _lastResidents;
+    int _lastResidents;
 
     public void OnAccount(double v) { Funds += v; PaidOnAccount += v; }
 
@@ -129,11 +129,18 @@ public sealed class Council
         var m = new Month();
         Tally(m, zm, roadMetres, residents, serviceUpkeep, licensedCabs, null);
         double extra = 0;
-        if (_lastInputs is { } e && _lastResidents > 0)
+        if (History.Count > 0 && History[^1] is { } last)
         {
-            double k = Math.Min(1.5, residents / (double)_lastResidents);
-            m.CouncilTax = e.CouncilTax * k; m.BusinessRates = e.BusinessRates * k;
-            extra = (e.WelfareGrant - e.Benefits) * k + e.PolicyIncome - e.PolicyCosts;
+            // straight after loading, the size of the town last month isn't known: take it as it is now
+            double k = _lastResidents > 0 ? Math.Min(1.5, residents / (double)_lastResidents) : 1;
+            m.CouncilTax = last.CouncilTax * k; m.BusinessRates = last.BusinessRates * k;
+            extra = (last.WelfareGrant - last.Benefits) * k + last.PolicyIncome - last.PolicyCosts;
+        }
+        else foreach (var b in zm.Buildings)
+        {
+            // the first month: council tenants pay council tax too, which only the accounts add up
+            if (b.Alive && b.State == BuildState.Built && b.Homes > 0 && b.Tenure == Tenure.Social)
+                m.CouncilTax += b.Households.Count * (StyleInfo.Get(b.Style).CouncilTax > 0 ? StyleInfo.Get(b.Style).CouncilTax : 110) * TaxRate;
         }
         return Regular(m) + extra - Loans.Where(l => l.MonthsLeft > 0).Sum(l => l.Payment);
     }
@@ -146,7 +153,7 @@ public sealed class Council
     {
         var m = Current;
         Tally(m, zm, roadMetres, residents, serviceUpkeep, licensedCabs, e);
-        _lastInputs = e; _lastResidents = residents;
+        _lastResidents = residents;
         double extra = 0;
         if (e != null)
         {

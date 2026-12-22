@@ -71,6 +71,24 @@ public static class NewTownTests
         Assert.True(Math.Abs(change - (done.Income - done.Spending)) < 2_000, $"the accounts explain the change in funds (£{change:N0} against £{done.Income - done.Spending:N0})");
     }
 
+    /// <summary>The "a month" figure in the top bar has to be believable from the first morning, and after loading.</summary>
+    [Test]
+    public static void TheForecastIsCloseToTheAccounts()
+    {
+        var c = Phase6Tests.Town();
+        c.RunFor(2 * 86400);
+        double first = c.MonthlyForecast;
+        c.RunFor(GameClock.At(30, 0.5) - c.Clock.Seconds);
+        var m = c.Council.History[^1];
+        double income = m.CouncilTax + m.SocialRents + m.BusinessRates + m.Grants + m.UtilityBills;
+        c.RefreshForecast();
+        double after = c.MonthlyForecast;
+        Assert.True(Math.Abs(first - after) < income * 0.12, $"the first month's forecast £{first:N0} is near the real figure £{after:N0} (income £{income:N0})");
+        var d = Load(c);
+        d.RefreshForecast();
+        Assert.True(Math.Abs(d.MonthlyForecast - after) < income * 0.03, $"loading doesn't change the forecast (£{after:N0}, then £{d.MonthlyForecast:N0})");
+    }
+
     [Test]
     public static void DemandFollowsTheTown()
     {

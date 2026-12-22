@@ -127,7 +127,7 @@ public partial class Hud : Control
     (PanelContainer, VBoxContainer) BigPanel(int width)
     {
         var panel = new PanelContainer { Visible = false };
-        panel.AnchorLeft = 0.5f; panel.AnchorRight = 0.5f; panel.OffsetLeft = -width / 2 - 12; panel.OffsetRight = width / 2 + 12; panel.OffsetTop = TopHeight + Edge;
+        panel.AnchorLeft = 0.5f; panel.AnchorRight = 0.5f; panel.OffsetLeft = -width / 2 - 12; panel.OffsetRight = width / 2 + 12; panel.OffsetTop = TopHeight + Edge + 36;   // leaves room for the news line above it
         _playUi.AddChild(panel);
         var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(width, 660), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
         panel.AddChild(scroll);
