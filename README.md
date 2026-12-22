@@ -8,7 +8,7 @@ This build covers the plan's Phase 1 (foundations), Phase 2 (zoning and people),
 1. Install the **.NET 10 SDK** (Godot 4.8 .NET requires it).
 2. Clone this repository (or download it as a zip), open **Godot 4.8 .NET**, choose *Import*, and pick `project.godot` in the top folder.
 3. Press **Build** (the hammer), then **Run**. A new game starts on an empty map: the valley, the river and one A-road coming in from the south edge, which is the city's link to the outside world (freight, imports and commuters use it). Everything else is yours to build, with £12m in the bank (enough for the first streets, power, water and a school).
-4. The **Game** menu in the top bar saves and loads, and starts a new game: an empty map, an empty map with the **tutorial**, the ready-made demo town (about 10,000 people) or the demo city (54,000 people, used for the Phase 4 to 6 gates). It also sets the sound volume and turns the music on and off. Run with `godot --path . -- --demo` to open on the demo town, or add `--shot=file.png [--zoom=5]` to save one screenshot of the opening view and quit.
+4. The game opens on a **title screen**: continue, new game, load, settings and quit. A new game can be an empty map, an empty map with the **tutorial**, the ready-made demo town (about 10,000 people) or the demo city (54,000 people, used for the Phase 4 to 7 gates). Run with `godot --path . -- --demo` to open on the demo town, or add `--shot=file.png [--zoom=5]` to save one screenshot of the opening view and quit.
 
 Keep the whole folder together: the game project references the simulation library in `src/`. The game's `Millbrook.csproj` leaves `src/` and `tests/` out of the game assembly, and `.gdignore` files keep them out of the Godot editor.
 
@@ -19,7 +19,9 @@ Keep the whole folder together: the game project references the simulation libra
 | Pan | WASD / arrows, or drag with the middle mouse button |
 | Zoom | Mouse wheel, `+` / `-` |
 | Rotate 90° | `Q` / `E` |
-| Speed | `Space` pause, `1` `2` `3` (10×, 60×, 240× time-lapse) |
+| Speed | `Space` pause and resume, `1` `2` `3` `4` (10×, 60×, 240×, 960× time-lapse), `.` skip ahead by days, weeks or months |
+| Undo | `Ctrl+Z` takes back your last roads, zones or service buildings, with the money |
+| Menu | `Esc` drops the tool in hand, closes panels, then opens the menu |
 | Tools | `I` inspect, `R` roads, `O` roundabout, `Z` zoning, `V` services, `T` transport, `J` junctions, `Y` railway, `B` bulldoze, `Esc` back to inspect |
 | Transport | `1`–`8`: bus stop, tram stop, taxi rank, tram rails, footpath, new bus line, new tram line, remove. Lines: click stops in order, `Enter` or double-click to create, click the first stop again for a circular line |
 | Railway | `Y`, then `1`–`5`: track, station, depot, new train line, remove. Track: click the start and the end (`C` adds a bend point); it snaps to track and joins it smoothly; right-click stops. Train line: click stations in order, `Enter` or double-click to create |
@@ -28,14 +30,16 @@ Keep the whole folder together: the game project references the simulation libra
 | Upgrade roads | In upgrade mode (`U`) click a road to change it to the chosen type, kerbside and bike lanes; `Shift`-click changes the whole street; click a one-way street again to turn it round |
 | Roundabout | `[` `]` or Ctrl+wheel to resize |
 | Zoning | Click points (they snap to roads, junctions, corners and square guide lines; `Alt` places freely, `Shift` snaps to 15°). Click the first point again, double-click or `Enter` to confirm, `Backspace` undo point |
+| Zone layout | In the zoning panel: **Streets**, **Closes**, **Classic** or **None** (just the roads already there). `Shift+A` switches to **along a road**: click a road to line one side or both, `Shift`-click for the whole street |
+| Bulldozer | `B`, then click one thing, or drag a box over an area. The cost shows first, and clearing an area asks before it does anything |
 | Junctions | `J`, then click a junction: traffic lights or signs (`L` swaps), green time, a priority / give way / stop sign for each road in, arrows for each lane, and a crossing on each arm. `2` zebra and `3` push-button put a crossing anywhere along a road; `4` removes one |
 | Services | `Tab` changes group (education, health, emergency, death care, utilities, transport, welfare, justice, leisure, tourism), `1`–`9` or Ctrl+wheel picks the building, click beside a road to build |
 | Council | **Council** in the top bar (or `M`): Budget (tax, service budgets, accounts, borrowing), Economy (jobs, wages, businesses), Housing, Welfare (benefit levels, strict/generous rules), Justice (case log) and Policies |
-| Overlays | Buttons at the bottom right: power, water, bins, health, schools, happiness, police, fire cover, bus & tram coverage, parking, land value, crime, jobs, money |
+| Overlays | **Map layers** at the bottom right: power, water, bins, health, schools, happiness, police, fire cover, bus & tram coverage, parking, land value, crime, jobs, money |
 | Inspect | Click a car, bus, tram, cab, van, lorry, walker, stop or building (shops and firms show their accounts); double-click or `F` follows a vehicle or walker |
 | Town life | **Town life** in the top bar (or `G`): advisers, events calendar (book and cancel events), the football club, visitors and the Gazette |
-| Sound | **Game ▾ → Sound volume** steps the volume; `N` turns the music on and off |
-| Save / load | `F5` / `F9` (saved to Godot's user folder) |
+| Settings | **Menu → Settings**: sound, music, interface size, full screen, graphics quality and autosave. `N` turns the music on and off |
+| Save / load | `F5` quick-saves and `F9` loads the last save. The menu has named saves with their people, money and date, and three rolling autosaves |
 
 ## What's in it
 
@@ -99,6 +103,28 @@ Keep the whole folder together: the game project references the simulation libra
 - **Sound**: made as the game plays, with no sound files: the hum of traffic under the camera, wind, rain, birdsong on fine mornings, the football crowd, sirens on blue-light runs, a quiet music bed, and clicks and thuds for the tools.
 - **Balancing**: social care, libraries and the town hall cost more per resident as the town grows (£2 a month plus £2 for each thousand people, levelling off at 50,000), so a big city no longer piles up money. New games start with £12m. The **finance officer** (a button on the Council budget page) can keep the books near balance for you by nudging council tax 5% at a time.
 - Saves are version 7; saves from Phases 2 to 6 still load. Older saves have no signs, lane control or crossings, so their junctions work as they always did. Roundabout lanes, lights and arrows fit in the same version 7 save, so saves made before roundabout control load with plain roundabouts.
+
+## Playing a new town (the playability update)
+
+**Building**
+- **Street layouts.** A zone no longer needs its roads laid first. Draw the outline and the game fits a grid of streets with back-to-back rows, or closes off the nearest road, joins them to the roads around it and fills them with lots. The preview shows every street, lot and cost, and turns with the layout you pick.
+- **Zone along a road.** Click a road to line it with homes, shops, offices or industry on one side or both.
+- **Redevelopment.** With *Clear what's in the way* on, zoning over old buildings buys them out and rebuilds; the price is in the preview.
+- **Undo** for roads, zones and service buildings. Demolition and redevelopment can't be undone, so they ask first.
+
+**A town that grows for a reason**
+- **Demand** for homes, shops, offices and industry is worked out every morning from the people who live there: shops follow customers, offices follow people with A-levels who need work, factories follow everyone else looking. The bars in the top bar say why when you hover over them, and an empty plot says what it is waiting for.
+- **Money moves every day** instead of in one lump at the month end. The month's accounts still add up to the penny.
+- **Milestones.** A game from the empty valley passes nine sizes, from hamlet (100 people) to city (50,000), each with a one-off growth grant. Nothing is locked. A small support grant helps the council while the town is under 10,000 people.
+- **Small-town services**: a National Grid link (power without a wind turbine and a substation), a solar farm, a reed-bed sewage works and a 320-place community high school, so a village doesn't have to pay for city-sized buildings.
+- **Skip ahead** (`.`): jump days, weeks or months. Journeys are timed instead of driven while it runs.
+
+**Looks**
+- New interface with one set of panels, icons and type (Inter), scaled to fit the window.
+- Hedged fields with crops in rows, copses and riverside trees; ground, brick, slate, tarmac, glass and water each have their own surface; scenery carries on past the edge of the map and fades into the haze.
+- Warmer sun, softer shade, glowing windows and lamps at night, and the same colours on every graphics card.
+
+Saves are now version 9. Older saves still load; they carry on without milestones.
 
 ## Road building
 
@@ -176,6 +202,7 @@ dotnet run -c Release --project tests/Millbrook.Tests            # fast tests
 dotnet run -c Release --project tests/Millbrook.Tests -- --slow  # plus the phase gates
 dotnet run -c Release --project tests/Millbrook.Tests -- services-report 60   # day-by-day services report
 dotnet run -c Release --project tests/Millbrook.Tests -- transport-report 1 city quiet   # hour-by-hour travel in the 50k city
+dotnet run -c Release --project tests/Millbrook.Tests -- new-town 24                        # plays a new game for 24 months, a line a month
 dotnet run -c Release --project tests/Millbrook.Tests -- economy-report 240 city          # month-by-month economy, fast-forward (add 'real' to drive every trip)
 ```
 
@@ -199,6 +226,8 @@ godot --path . -- --benchmark=benchmark.txt --quit
 ```
 
 In this cloud workspace (software rendering, no GPU) it runs at 7.5 fps, but the CPU side of each frame is only about 2 ms of simulation plus 1.6 ms of scene updates at ×60, so the rest is drawing. Run it on your PC to check the 60 fps target.
+
+`godot --headless --path . -- --uitest` plays the first few minutes of a new game with the real tools and menus in about ten seconds (roads, undo, zoning, services, skipping ahead, saving, loading, demolition, every panel) and fails if anything goes wrong. `--showcase=DIR` builds a small market town and photographs it at several times of day.
 
 There is also an in-game end-to-end check that builds the town, drives every tool, saves, loads and takes screenshots:
 
@@ -259,6 +288,10 @@ project.godot         Godot project (top folder): Millbrook.csproj, scenes, scri
 
 ## Known limits (planned for after version 1)
 
+- Undo goes back through building only. Demolition, redevelopment, upgrades and junction changes can't be undone.
+- Street layouts are straight grids and closes. They don't yet follow curved roads or steep hills, and lots are left out where the ground doesn't suit.
+- The scenery past the edge of the map is a picture: nothing can be built there and traffic vanishes at the edge.
+
 - Railway: people who come in from outside by train are counted at the station, not drawn walking through the town, and railway staff are a monthly cost, not jobs for residents. A small town with no tourists and no commuters gets no outside passengers; the demo town's railway is quiet for that reason.
 - Railway: on the first day after a line opens nobody from outside travels (they are booked each morning). Residents take a few days to switch to the train.
 - Railway: the track crosses roads on the level only. There are no bridges over roads or under them, no tunnels, and track can't cross other track except at a junction. Viaducts are for water.
@@ -278,13 +311,12 @@ project.godot         Godot project (top folder): Millbrook.csproj, scenes, scri
 - Saves from Phase 2 still load (version 1); they start with no service buildings. Phase 4 saves (version 3) load with a fresh economy: businesses, tenures and land values are set up on loading.
 - Commuters into the city and residents working outside it are counted, not driven. Factories' raw materials are bought from outside without lorries. There is one kind of goods (crates).
 - Business rent goes to landlords outside the city; the state pension is paid by central government. Losing an election is a warning only (sandbox).
-- Fast-forward (used by the 20-year test) times journeys instead of driving them; it isn't offered in the game yet.
+- Fast-forward (used by the 20-year test) times journeys instead of driving them; the game uses it while you skip ahead, so the traffic you see afterwards starts afresh.
 - Community service tidies the streets (less litter) but the work parties aren't drawn yet.
 - No bus lanes, park and ride or bus stations yet.
 - Roads: parking bays, yellow lines and bike lanes are always on both sides of a road. Bike lanes stop at junctions. Cyclists ride beside the traffic but cars don't slow for them.
 - Roads: which bays are taken isn't saved, so after loading the bays start empty and fill again as people drive.
 - Roads: an upgrade that widens a road along terraced houses can still clear them when the room runs out (terraces have short front gardens); the preview shows those lots in red before you click.
-- Roads: drawing a shops zone that straddles an existing road splits the road into many short pieces (this was already the case), which leaves fewer parking bays on it.
 - Walkers don't bump into each other. They book each crossing when they set off, so someone whose trip is cancelled part-way can leave a zebra "busy" for a few seconds with nobody on it.
 - Crossings: drivers wait before the junction for a crossing on the road they are turning into, rather than in the middle of it. A driver held more than 45 seconds at a very busy zebra edges through. Cyclists don't use crossings.
 - Crossings: putting one part-way along a road cuts the road there, and the cut stays if the crossing is removed. Removing a road that a crossing or sign was on removes them too.
