@@ -113,8 +113,18 @@ public partial class ServiceView : Node3D
         for (int i = 0; i < 4; i++)
         {
             if (!front && i == 0) continue;
-            BuildingView.Edge(mb, q[i], q[(i + 1) % 4], g, h, 0.12f, col);
+            Railing(mb, q[i], q[(i + 1) % 4], g, h, col);
         }
+    }
+
+    /// <summary>One side of a fence. Low walls and hedges are solid; anything else is posts and rails you can see through.</summary>
+    static void Railing(MeshBuilder mb, SV2 a, SV2 b, float g, float h, Color col)
+    {
+        if (h < 0.8f || col == Pal.Hedge) { BuildingView.Edge(mb, a, b, g, h, 0.12f, col); return; }
+        float len = SV2.Distance(a, b); int bays = Mathf.Max(1, Mathf.RoundToInt(len / 2.6f));
+        var d = Geo.Norm(b - a);
+        foreach (float at in new[] { 0.12f, 0.55f, 0.94f }) mb.Box((a + b) * 0.5f, d, len * 0.5f, 0.03f, g + h * at - 0.035f, g + h * at + 0.035f, col, col.Lightened(0.08f));
+        for (int i = 0; i <= bays; i++) mb.Box(a + (b - a) * (i / (float)bays), d, 0.05f, 0.05f, g, g + h, col, col.Lightened(0.12f));
     }
 
     static readonly Color Panel = new(new Color("22355c"), Pal.GlassA);

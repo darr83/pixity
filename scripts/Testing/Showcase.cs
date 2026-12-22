@@ -38,6 +38,7 @@ public partial class Showcase : Node
         new("river", new SV2(620, 1400), 5, 0, 12),
         new("rain", P(0, -150), 3, 0, 12, "Rain"),
         new("valley", P(0, 0), 6, 0, 11),
+        new("map_edge", P(0, 520), 3, 0, 11),
         new("interface", P(-40, -150), 4, 0, 11, "Sunny", s => { s.Game.Hud.Visible = true; }),
     };
     List<View> _todo;

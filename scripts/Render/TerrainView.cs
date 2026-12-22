@@ -38,7 +38,7 @@ public partial class TerrainView : Node3D
         WaterMat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/water.gdshader") };
         _water = new MeshInstance3D
         {
-            Mesh = new PlaneMesh { Size = new Vector2(T.Size, T.Size), SubdivideWidth = 0, SubdivideDepth = 0 },
+            Mesh = new PlaneMesh { Size = Vector2.One * (T.Size + 2 * Beyond), SubdivideWidth = 0, SubdivideDepth = 0 },
             MaterialOverride = WaterMat,
             Position = new Vector3(T.Size / 2, T.WaterLevel - 0.15f, T.Size / 2),
         };
@@ -46,7 +46,105 @@ public partial class TerrainView : Node3D
         AddChild(_water);
         _bed = null; UpdateBed();
         WaterMat.SetShaderParameter("size", T.Size); WaterMat.SetShaderParameter("level", T.WaterLevel - 0.15f);
+        foreach (var m in new[] { Mat, WaterMat }) m.SetShaderParameter("land_size", T.Size);
+        _outside = new MeshInstance3D { MaterialOverride = Mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        AddChild(_outside);
+        _outsideRoads = new MeshInstance3D { MaterialOverride = RoadMat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        AddChild(_outsideRoads);
+        _outsideKey = 0; _outsideRoadsV = (-1, -1);
         UpdateDirty(int.MaxValue);
+    }
+
+    // ---------------------------------------------------------------- beyond the map
+
+    /// <summary>How far the scenery carries on past the edge of the map, in metres. The shaders fade it into the haze.</summary>
+    public const float Beyond = 480;
+    public Material RoadMat;
+    public TreeView Trees;
+    MeshInstance3D _outside, _outsideRoads;
+    int _outsideKey;
+    (int, int) _outsideRoadsV;
+
+    /// <summary>
+    /// Scenery past the edge of the map: the edge's own heights carried outwards with more fields on them, and
+    /// every road and railway that leaves the map running on into the distance. Rebuilt only when what leaves changes.
+    /// </summary>
+    public void UpdateOutside()
+    {
+        if (_outsideRoadsV == (_city.Roads.Version, _city.Rail.Net.Version)) return;
+        _outsideRoadsV = (_city.Roads.Version, _city.Rail.Net.Version);
+        var ends = Ends().ToList();
+        int key = ends.Aggregate(17, (k, e) => System.HashCode.Combine(k, (int)e.at.X, (int)e.at.Y, (int)(e.half * 10)));
+        if (key == _outsideKey) return;
+        _outsideKey = key;
+
+        const float cell = 16;
+        int n = (int)(Beyond / cell), inner = (int)(T.Size / cell);
+        var land = new MeshBuilder();
+        Vector3 V(int ix, int iy) => new(ix * cell, T.HeightAt(ix * cell, iy * cell), iy * cell);
+        Color C(int ix, int iy)
+        {
+            var p = new System.Numerics.Vector2(ix * cell, iy * cell);
+            float h = T.HeightAt(p);
+            if (h < T.WaterLevel) return Pal.Mud;
+            if (h < T.WaterLevel + 0.35f) return Pal.Sand;
+            var (col, crop) = Land.Ground(p, h, 0);
+            return new Color(col, crop ? 0 : 1);
+        }
+        for (int y = -n; y < inner + n; y++)
+        for (int x = -n; x < inner + n; x++)
+        {
+            if (x >= 0 && x < inner && y >= 0 && y < inner) continue;
+            Vector3 a = V(x, y), b = V(x + 1, y), c = V(x + 1, y + 1), d = V(x, y + 1);
+            Color ca = C(x, y), cb = C(x + 1, y), cc = C(x + 1, y + 1), cd = C(x, y + 1);
+            land.Tri(a, d, c, ca, cd, cc); land.Tri(a, c, b, ca, cc, cb);
+        }
+        _outside.Mesh = land.Commit();
+
+        var ways = new MeshBuilder();
+        var onward = new List<(System.Numerics.Vector2, System.Numerics.Vector2, float)>();
+        foreach (var (at, h, half, rail) in ends)
+        {
+            // straight out over the nearest edge
+            var dir = new[] { (at.X, new System.Numerics.Vector2(-1, 0)), (at.Y, new System.Numerics.Vector2(0, -1)), (T.Size - at.X, new System.Numerics.Vector2(1, 0)), (T.Size - at.Y, new System.Numerics.Vector2(0, 1)) }.MinBy(e => e.Item1);
+            float g = h + 0.12f, edge = Mathf.Max(T.HeightAt(at + dir.Item2 * dir.Item1), T.WaterLevel + 1) + 0.25f;
+            onward.Add((at, dir.Item2, half));
+            if (!rail) Strip(half + 2, -0.03f, Pal.Pave);
+            Strip(half + (rail ? 0 : 0.1f), 0, rail ? Pal.PaveD : Pal.Asphalt);
+            if (rail) foreach (float o in new[] { -2.5f, -1f, 1f, 2.5f }) Strip(0.12f, 0.1f, Pal.AsphaltL, o);
+            else for (float s = 3; s < Beyond * 0.7f; s += 9) Dash(s, 4);
+
+            void Dash(float from, float len)
+            {
+                float hs = Mathf.Lerp(g, edge, Mathf.Min(1, from / (dir.Item1 + 6))) + 0.05f, he = Mathf.Lerp(g, edge, Mathf.Min(1, (from + len) / (dir.Item1 + 6))) + 0.05f;
+                Q(at + dir.Item2 * from, hs, at + dir.Item2 * (from + len), he, 0.08f, Pal.White);
+            }
+
+            void Strip(float w, float up, Color col, float offset = 0)
+            {
+                var side = new System.Numerics.Vector2(-dir.Item2.Y, dir.Item2.X);
+                var p = at + side * offset; var q = p + dir.Item2 * (dir.Item1 + 6); var r = p + dir.Item2 * (dir.Item1 + Beyond);
+                Q(p, g + up, q, edge + up, w, col); Q(q, edge + up, r, edge + up, w, col);
+            }
+
+            void Q(System.Numerics.Vector2 s, float hs, System.Numerics.Vector2 e, float he, float w, Color col)
+            {
+                var side = new System.Numerics.Vector2(-dir.Item2.Y, dir.Item2.X) * w;
+                ways.Quad(MeshBuilder.P(s + side, hs), MeshBuilder.P(e + side, he), MeshBuilder.P(e - side, he), MeshBuilder.P(s - side, hs), col);
+            }
+        }
+        _outsideRoads.Mesh = ways.Count > 0 ? ways.Commit() : null;
+        Trees?.SetOnward(onward);
+    }
+
+    /// <summary>Where roads and tracks reach the edge of the map.</summary>
+    IEnumerable<(System.Numerics.Vector2 at, float h, float half, bool rail)> Ends()
+    {
+        const float near = 16;
+        foreach (var n in _city.Roads.Nodes)
+            if (n.Alive && n.Segs.Count == 1 && !T.InBounds(n.Pos, near)) yield return (n.Pos, n.Height, _city.Roads.Segments[n.Segs[0]].HalfWidth, false);
+        foreach (var n in _city.Rail.Net.Nodes)
+            if (n.Alive && n.Portal) yield return (n.Pos, n.Height, Millbrook.Rail.RailNetwork.HalfWidth, true);
     }
 
     int _zonesV = -1;

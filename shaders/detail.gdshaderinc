@@ -12,6 +12,14 @@ vec3 vertex_srgb(vec3 c) {
 #endif
 }
 
+// Past the edge of the map the countryside carries on and fades into the haze.
+uniform float land_size = 0.0;
+uniform vec3 haze : source_color = vec3(0.8);
+float beyond(vec2 p) {
+	vec2 d = max(max(-p, p - vec2(land_size)), vec2(0.0));
+	return land_size <= 0.0 ? 0.0 : smoothstep(20.0, 430.0, length(d));
+}
+
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);

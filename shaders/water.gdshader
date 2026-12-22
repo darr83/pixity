@@ -32,7 +32,9 @@ void fragment() {
 	float lap = 0.10 + 0.07 * sin(TIME * 0.9 + vnoise(wpos.xz * 0.2) * 9.0);
 	float foam = (1.0 - smoothstep(lap, lap + 0.10, depth)) * smoothstep(0.35, 0.6, vnoise(wpos.xz * 1.4 + TIME * 0.12));
 	c = mix(c, vec3(0.90, 0.95, 0.95), foam * 0.7);
-	ALBEDO = c * tint;
+	float far = beyond(wpos.xz);
+	ALBEDO = c * tint * (1.0 - far);
+	EMISSION = haze * far;
 	ALPHA = smoothstep(-0.02, 0.45, depth) * 0.35 + 0.62 * smoothstep(0.02, 0.9, depth) + foam * 0.3;
 	ROUGHNESS = 0.10;
 	SPECULAR = 0.6;

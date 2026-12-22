@@ -49,7 +49,9 @@ void fragment() {
 	c *= 1.0 - 0.14 * wet;
 	float up = clamp(world_n.y, 0.0, 1.0);
 	c = mix(c, vec3(0.93, 0.95, 0.98), snow * smoothstep(0.55, 0.85, up) * (0.86 + 0.14 * tuft));
-	ALBEDO = to_linear(c) * tint;
+	float far = beyond(p);
+	ALBEDO = to_linear(c) * tint * (1.0 - far);
+	EMISSION = haze * far;
 	ROUGHNESS = mix(0.95, 0.6, wet * 0.6);
 	SPECULAR = 0.12;
 }

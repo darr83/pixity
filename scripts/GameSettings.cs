@@ -39,6 +39,11 @@ public sealed class GameSettings
         f.Save(Path);
     }
 
-    /// <summary>The interface scale to use in a window of this height.</summary>
-    public float ScaleFor(float height) => UiScale > 0 ? UiScale : Mathf.Clamp(Mathf.Round(height / 900f * 4) / 4, 1, 2.5f);
+    /// <summary>The interface scale to use in a window of this size.</summary>
+    public float ScaleFor(Vector2 window)
+    {
+        // whatever was asked for, the top bar has to fit across the window
+        float fits = Mathf.Max(0.6f, window.X / 1560f);
+        return Mathf.Min(fits, UiScale > 0 ? UiScale : Mathf.Clamp(Mathf.Round(window.Y / 900f * 4) / 4, 1, 2.5f));
+    }
 }

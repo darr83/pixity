@@ -92,8 +92,10 @@ void fragment() {
 	c = mix(c, vec3(0.93, 0.95, 0.98), lying * 0.92);
 
 	vec3 lin = to_linear(c);
-	ALBEDO = lin * tint;
+	float far = beyond(wpos.xz);
+	ALBEDO = lin * tint * (1.0 - far);
+	EMISSION = haze * far;
 	ROUGHNESS = mix(rough, 0.35, wet * up);
 	SPECULAR = spec + 0.25 * wet;
-	if (a < 0.5) EMISSION = vec3(1.0, 0.70, 0.34) * 1.5 * night;
+	if (a < 0.5) EMISSION += vec3(1.0, 0.70, 0.34) * 1.5 * night;
 }

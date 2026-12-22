@@ -38,7 +38,7 @@ public partial class TreeView : Node3D
         _meshes ??= Kinds.Select(k => (Mesh)Models.Mesh("trees", k)).Append(HedgeMesh(3.4f, 0.62f, 1.35f)).Append(HedgeMesh(1.3f, 0.65f, 1.0f)).ToArray();
         foreach (var c in GetChildren()) c.QueueFree();
         _side = Mathf.CeilToInt(city.Terrain.Size / Tile);
-        int n = _side * _side;
+        int n = _side * _side + 4;   // and one for each side beyond the map
         _wild = new List<Plant>[n]; _garden = new List<Plant>[n]; _drawn = new MultiMeshInstance3D[n][]; _dirty = new bool[n];
         for (int i = 0; i < n; i++) { _wild[i] = new(); _garden[i] = new(); _drawn[i] = new MultiMeshInstance3D[_meshes.Length]; _dirty[i] = true; }
         Sow();
@@ -47,7 +47,23 @@ public partial class TreeView : Node3D
         _segsAlive.Clear(); foreach (var s in city.Roads.Segments) if (s.Alive) _segsAlive.Add(s.Id);
     }
 
-    int TileOf(SV2 p) => Mathf.Clamp((int)(p.Y / Tile), 0, _side - 1) * _side + Mathf.Clamp((int)(p.X / Tile), 0, _side - 1);
+    int TileOf(SV2 p)
+    {
+        float size = _city.Terrain.Size;
+        int outside = p.X < 0 ? 0 : p.X > size ? 1 : p.Y < 0 ? 2 : p.Y > size ? 3 : -1;
+        return outside >= 0 ? _side * _side + outside : Inside(p);
+    }
+
+    int Inside(SV2 p) => Mathf.Clamp((int)(p.Y / Tile), 0, _side - 1) * _side + Mathf.Clamp((int)(p.X / Tile), 0, _side - 1);
+
+    List<(SV2 at, SV2 dir, float half)> _onward = new();
+
+    /// <summary>The roads and tracks that carry on past the edge of the map: nothing grows on them.</summary>
+    public void SetOnward(List<(SV2 at, SV2 dir, float half)> ways)
+    {
+        _onward = ways;
+        for (int i = _side * _side; i < _dirty.Length; i++) _dirty[i] = true;
+    }
 
     void Touch(SV2 lo, SV2 hi)
     {
@@ -97,6 +113,7 @@ public partial class TreeView : Node3D
         var rng = new Rng(_city.Settings.Seed + 5);
         void Add(SV2 p, float h, float s, int kind, float rot) => _wild[TileOf(p)].Add(new Plant { P = p, H = h, S = s, Kind = (byte)kind, Rot = rot });
 
+        Outside(Add);
         const float step = 9f;
         for (float y = step; y < t.Size - step; y += step)
         for (float x = step; x < t.Size - step; x += step)
@@ -137,13 +154,49 @@ public partial class TreeView : Node3D
             var dir = row ? new SV2(0.94f, 0.34f) : new SV2(-0.34f, 0.94f);
             if (!_seen.Add(((int)(at.X / 2.6f), (int)(at.Y / 2.6f)))) continue;
             float s = 0.85f + (hash >> 8) % 100 / 260f;
-            Add(at, t.HeightAt(at), s, Hedge, MathF.Atan2(-dir.Y, dir.X) + ((hash >> 16) % 100 - 50) / 260f);
+            Add(at, t.HeightAt(at), s, Hedge, MathF.Atan2(-dir.Y, dir.X) + ((int)((hash >> 16) % 100) - 50) / 500f);
             if (hash % 23 == 1) Add(at, t.HeightAt(at), 0.95f + (hash >> 5) % 50 / 100f, (hash >> 11) % 4 == 0 ? 1 : 0, hash % 6);
         }
         _seen.Clear();
     }
 
     readonly HashSet<(int, int)> _seen = new();
+
+    /// <summary>Woods, copses and hedges on the scenery past the edge of the map, thinning out as it fades into the haze.</summary>
+    void Outside(System.Action<SV2, float, float, int, float> add)
+    {
+        const float reach = 280;
+        var t = _city.Terrain; var rng = new Rng(_city.Settings.Seed + 77);
+        bool In(SV2 p) => t.InBounds(p);
+        for (float y = -reach; y < t.Size + reach; y += 11)
+        for (float x = -reach; x < t.Size + reach; x += 11)
+        {
+            if (In(new SV2(x, y))) { x = t.Size; continue; }
+            var p = new SV2(x + rng.Range(-4f, 4f), y + rng.Range(-4f, 4f));
+            float h = t.HeightAt(p);
+            if (In(p) || h < t.WaterLevel + 0.6f) continue;
+            bool forest = _land.Woodland(p, h);
+            double pick = rng.NextDouble();
+            if (rng.NextDouble() > (forest ? 0.8 : _land.Copse(p) ? 0.45 : 0.006)) continue;
+            add(p, h, rng.Range(1f, 1.6f), forest && pick < 0.35 ? 4 : pick < 0.7 ? 0 : 1, rng.Range(0, 6.28f));
+        }
+        const float d = 3f;
+        for (float y = -reach; y < t.Size + reach; y += d)
+        for (float x = -reach; x < t.Size + reach; x += d)
+        {
+            var p = new SV2(x, y);
+            if (In(p)) { x = t.Size; continue; }
+            var f = _land.FieldAt(p); int ax = (int)MathF.Floor(f.X), ay = (int)MathF.Floor(f.Y);
+            var fx = _land.FieldAt(p + new SV2(d, 0)); var fy = _land.FieldAt(p + new SV2(0, d));
+            bool row = (int)MathF.Floor(fx.Y) != ay || (int)MathF.Floor(fy.Y) != ay;
+            if (!row && (int)MathF.Floor(fx.X) == ax && (int)MathF.Floor(fy.X) == ax) continue;
+            var at = OnEdge(p, row);
+            if (In(at) || !_land.Farmed(at, t.HeightAt(at)) || !_seen.Add(((int)MathF.Floor(at.X / 2.6f), (int)MathF.Floor(at.Y / 2.6f)))) continue;
+            var dir = row ? new SV2(0.94f, 0.34f) : new SV2(-0.34f, 0.94f);
+            add(at, t.HeightAt(at), rng.Range(0.85f, 1.2f), Hedge, MathF.Atan2(-dir.Y, dir.X));
+        }
+        _seen.Clear();
+    }
 
     /// <summary>Slides a point near a field's edge onto the edge itself.</summary>
     SV2 OnEdge(SV2 p, bool row)
@@ -185,6 +238,7 @@ public partial class TreeView : Node3D
         foreach (var w in _wild[tile])
         {
             if (net.NearRoad(w.P, w.Kind >= Hedge ? 1.8f : 2.8f)) continue;
+            if (tile >= _side * _side && _onward.Any(o => { var v = w.P - o.at; float t = SV2.Dot(v, o.dir); return t > 0 && (v - o.dir * t).Length() < o.half + 3; })) continue;
             bool taken = false;
             foreach (var l in zm.LotsNear(w.P, 30))
             {

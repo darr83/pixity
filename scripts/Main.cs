@@ -240,10 +240,13 @@ public partial class Main : Node
     void AttachCity(City city)
     {
         City = city;
+        _terrain.RoadMat = _world3d;
+        _world3d.SetShaderParameter("land_size", city.Terrain.Size);
         _terrain.Setup(city);
         _roads.Setup(city, _world3d);
         _buildings.Setup(city, _world3d);
         _trees.Setup(city, _world3d, _buildings, _terrain.Land);
+        _terrain.Trees = _trees; _terrain.UpdateOutside();
         _traffic.Setup(city);
         _services.Setup(city, _world3d);
         _transport.Setup(city, _world3d, _traffic.Mat);
@@ -432,7 +435,7 @@ public partial class Main : Node
             _sinceAutosave = 0;
             SaveSlots.Autosave(City);
         }
-        float scale = Settings.ScaleFor(GetViewport().GetVisibleRect().Size.Y);
+        float scale = Settings.ScaleFor(GetViewport().GetVisibleRect().Size);
         if (scale != Hud.UiScale) { Hud.UiScale = scale; _ui.Scale = new Vector2(scale, scale); }
         LastSimMs = sw.Elapsed.TotalMilliseconds;
 
@@ -442,6 +445,7 @@ public partial class Main : Node
         if (!Hud.MenuOpen) KeyboardPan(delta);
         sw.Restart();
         _terrain.UpdateDirty();
+        _terrain.UpdateOutside();
         _roads.Refresh();
         _buildings.Refresh();
         _trees.Refresh();
@@ -521,6 +525,7 @@ public partial class Main : Node
         var back = new Color("1c2440").Lerp(new Color("cfe0ee").Lerp(new Color("b9c0c9"), cloud), day).Lerp(new Color("f0c8a0"), dusk * 0.35f * (1 - cloud));
         _env.GlowEnabled = night > 0.2f && Settings.Quality > 0;
         _env.BackgroundColor = back.Lerp(_env.FogLightColor, fog);
+        foreach (var m in new[] { _world3d, _terrain.Mat, _terrain.WaterMat }) m?.SetShaderParameter("haze", _env.BackgroundColor);
     }
 
     // ---------------------------------------------------------------- input
