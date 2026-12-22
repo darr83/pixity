@@ -255,6 +255,7 @@ public partial class TreeView : Node3D
             if (net.NearRoad(w.P, w.Kind >= Hedge ? 1.8f : 2.8f)) continue;
             if (tile >= _side * _side && _onward.Any(o => { var v = w.P - o.at; float t = SV2.Dot(v, o.dir); return t > 0 && (v - o.dir * t).Length() < o.half + 3; })) continue;
             if (_tracksAlive.Count > 0 && _city.Rail.Net.Occupied(w.P, w.Kind >= Hedge ? 1.5f : 3f)) continue;
+            if (net.Roundabouts.Any(r => r.Alive && SV2.DistanceSquared(r.Centre, w.P) < r.Radius * r.Radius)) continue;   // the island is mown
             bool taken = false;
             foreach (var l in zm.LotsNear(w.P, 30))
             {

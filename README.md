@@ -297,7 +297,7 @@ project.godot         Godot project (top folder): Millbrook.csproj, scenes, scri
 - Railway: the track crosses roads on the level only. There are no bridges over roads or under them, no tunnels, and track can't cross other track except at a junction. Viaducts are for water.
 - Railway: a train that ends its run at a station on a through line stands in the platform while it changes ends, which holds up the train behind. End a line at the end of the track, or run it off the map.
 - Railway: laying or lifting track sends every train back to the depot while the timetables are redrawn. All track is double, there are no sidings other than the depot's, and no freight trains.
-- Railway: on hilly ground the land is cut and banked up bluntly along the track, which leaves bare grey slopes, and a road meets a level crossing at whatever slope it had. Barriers are a single arm on each side.
+- Railway: on hilly ground the land is cut and banked up bluntly along the track, which leaves bare slopes. A road is ramped to meet the track at a level crossing. Barriers are a single arm on each side.
 - Railway: the demo town's own train fares don't cover the lease of its trains; the city's main line pays its way through outside passengers. Trains mid-journey when you save start again from the depot on load.
 
 - Events don't close roads: a carnival parade is a crowd in the market square, not a procession down the high street.
