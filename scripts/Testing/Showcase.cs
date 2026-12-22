@@ -1,5 +1,6 @@
 using Godot;
 using Millbrook;
+using Millbrook.Zoning;
 using SV2 = System.Numerics.Vector2;
 
 namespace MillbrookGame.Testing;
@@ -35,6 +36,11 @@ public partial class Showcase : Node
         new("rain", P(0, -150), 3, 0, 12, "Rain"),
         new("valley", P(0, 0), 6, 0, 11),
         new("map_edge", P(0, 520), 3, 0, 11),
+        new("inspector", P(-40, -150), 3, 0, 11, "Sunny", s =>
+        {
+            s.Game.Hud.Visible = true;
+            ((Tools.InspectTool)s.Game.ToolList[0]).Building = s.C.Zones.Buildings.First(b => b.Alive && b.Style == Style.Shops && b.Workers.Count > 0 && b.Households.Count > 0).Id;
+        }),
         new("interface", P(-40, -150), 4, 0, 11, "Sunny", s => { s.Game.Hud.Visible = true; }),
     };
     List<View> _todo;

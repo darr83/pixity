@@ -24,6 +24,7 @@ public partial class Hud : Control
     Control _wantsBox, _playUi;
     Button _undoBtn, _pauseBtn;
     VBoxContainer _options, _info, _rail, _budget, _overlayBox;
+    ScrollContainer _infoScroll;
     PanelContainer _infoPanel, _budgetPanel, _linesPanel, _toastPanel, _hintPanel, _optPanel;
     VBoxContainer _lines;
     int _lineSel = -1;
@@ -72,7 +73,8 @@ public partial class Hud : Control
         _infoPanel.AnchorLeft = 1; _infoPanel.AnchorRight = 1; _infoPanel.OffsetLeft = -346; _infoPanel.OffsetRight = -Edge; _infoPanel.OffsetTop = TopHeight + Edge;
         _playUi.AddChild(_infoPanel);
         _info = new VBoxContainer { CustomMinimumSize = new Vector2(310, 0) }; _info.AddThemeConstantOverride("separation", 6);
-        _infoPanel.AddChild(_info);
+        _infoScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(318, 0) };
+        _infoPanel.AddChild(_infoScroll); _infoScroll.AddChild(_info);
 
         (_budgetPanel, _budget) = BigPanel(680);
         (_linesPanel, _lines) = BigPanel(640);
@@ -452,6 +454,9 @@ public partial class Hud : Control
         UpdateMenus(delta);
 
         UpdateLife(delta);
+        // the inspector is as tall as what it says, up to the map layers button; past that it scrolls
+        float tall = Mathf.Min(_info.GetCombinedMinimumSize().Y, Size.Y - TopHeight - 2 * Edge - 96);
+        if (Mathf.Abs(_infoScroll.CustomMinimumSize.Y - tall) > 0.5f) { _infoScroll.CustomMinimumSize = new Vector2(318, tall); _infoPanel.ResetSize(); }
         _infoTimer -= delta;
         if (_infoTimer <= 0) { _infoTimer = 0.25; UpdateInfo(); }
         Wrap(_info, 310);
