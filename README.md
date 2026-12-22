@@ -30,7 +30,7 @@ Keep the whole folder together: the game project references the simulation libra
 | Upgrade roads | In upgrade mode (`U`) click a road to change it to the chosen type, kerbside and bike lanes; `Shift`-click changes the whole street; click a one-way street again to turn it round |
 | Roundabout | `[` `]` or Ctrl+wheel to resize |
 | Zoning | Click points (they snap to roads, junctions, corners and square guide lines; `Alt` places freely, `Shift` snaps to 15°). Click the first point again, double-click or `Enter` to confirm, `Backspace` undo point |
-| Zone layout | In the zoning panel: **Streets**, **Closes**, **Classic** or **None** (just the roads already there). `Shift+A` switches to **along a road**: click a road to line one side or both, `Shift`-click for the whole street |
+| Zone layout | In the zoning panel: **Streets**, **Cul-de-sacs** or **No new roads** (just the roads already there). `Shift+A` switches to **along a road**: click a road to line one side or both, `Shift`-click for the whole street |
 | Bulldozer | `B`, then click one thing, or drag a box over an area. The cost shows first, and clearing an area asks before it does anything |
 | Junctions | `J`, then click a junction: traffic lights or signs (`L` swaps), green time, a priority / give way / stop sign for each road in, arrows for each lane, and a crossing on each arm. `2` zebra and `3` push-button put a crossing anywhere along a road; `4` removes one |
 | Services | `Tab` changes group (education, health, emergency, death care, utilities, transport, welfare, justice, leisure, tourism), `1`–`9` or Ctrl+wheel picks the building, click beside a road to build |

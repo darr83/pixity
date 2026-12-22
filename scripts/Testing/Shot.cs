@@ -12,7 +12,7 @@ public partial class Shot : Node
     public string File;
     public int Zoom = -1, Yaw = -1;
     public string Ui = "";
-    int _wait = 60;
+    int _wait = 46;
 
     public override void _Ready()
     {
@@ -25,7 +25,7 @@ public partial class Shot : Node
 
     public override void _Process(double delta)
     {
-        if (_wait == 40 && Ui != "") ShowUi();
+        if (_wait == 40 && Ui != "") { ShowUi(); _wait = 16; }
         if (--_wait > 0) return;
         var dir = System.IO.Path.GetDirectoryName(File);
         if (!string.IsNullOrEmpty(dir)) System.IO.Directory.CreateDirectory(dir);

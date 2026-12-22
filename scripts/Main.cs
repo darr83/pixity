@@ -315,7 +315,13 @@ public partial class Main : Node
 
     public void ToTitle()
     {
+        // a finished little town on a fine morning, seen past the menu
         NewCity(false, setupHud: false);
+        SampleTown.Build(City);
+        City.Weather.Force = Millbrook.Leisure.Sky.Sunny; City.Weather.Daily(City.Clock.Day); _weather.Snap = true;
+        while (City.Clock.TimeOfDay < 9.5 * 3600) City.Clock.Seconds += 600;
+        var at = StartingMap.ValleyEnd + new SV2(-60, -190);
+        Cam.Target = new Vector3(at.X, City.Terrain.HeightAt(at), at.Y); Cam.ZoomIndex = 3; Cam.Yaw = 0;
         Speed = 1; Hud.RebuildSpeeds();
         Hud.OpenMenu(true);
     }

@@ -74,7 +74,7 @@ public partial class Hud
         _page = page;
         bool open = page != Page.None;
         _dim.Visible = open; _menuPanel.Visible = open;
-        _dim.Color = new Color(0.03f, 0.05f, 0.09f, page == Page.Title ? 0.25f : 0.55f);
+        _dim.Color = new Color(0.03f, 0.05f, 0.09f, page == Page.Title ? 0.08f : 0.55f);
         _playUi.Visible = !_title || !open;
         foreach (var c in _menu.GetChildren()) { _menu.RemoveChild(c); c.QueueFree(); }
         if (!open) return;
