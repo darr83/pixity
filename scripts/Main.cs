@@ -19,8 +19,15 @@ public partial class Main : Node
     public Hud Hud;
     public Tool CurrentTool;
     public readonly List<Tool> ToolList = new();
-    public int Speed = 1;                 // 0 pause, 1..3
-    public static readonly double[] SpeedFactor = { 0, 10, 60, 240 }; // game seconds per real second
+    public int Speed = 1;                 // 0 pause, 1..4
+    public static readonly double[] SpeedFactor = { 0, 10, 60, 240, 960 }; // game seconds per real second
+    public GameSettings Settings = new();
+    /// <summary>The name the player's last save went under; quick save uses it again.</summary>
+    public string SaveName = "Millbrook";
+    /// <summary>True for a person playing, false for the scripted screenshot and test runs.</summary>
+    bool _interactive;
+    int _resume = 1;
+    CanvasLayer _ui;
     public bool MouseHover = true;
 
     SubViewportContainer _container;
@@ -44,7 +51,6 @@ public partial class Main : Node
     public double LastSimMs, LastViewMs;
     TransportView _transport;
     RailView _rail;
-    public string SavePath => ProjectSettings.GlobalizePath("user://millbrook.sav");
     Vector2 _dragFrom; bool _dragging;
     double _lastClickTime; SV2 _lastClickPos;
 
@@ -112,15 +118,23 @@ public partial class Main : Node
         ToolList.Add(new RailTool { Game = this });
         CurrentTool = ToolList[0];
 
-        var ui = new CanvasLayer();
-        AddChild(ui);
+        _ui = new CanvasLayer();
+        AddChild(_ui);
         Hud = new Hud();
-        ui.AddChild(Hud);
+        _ui.AddChild(Hud);
 
         // a new game starts on the empty map; the demo town is for showing off, screenshots and tests
         bool demo = args.Contains("--demo") || args.Any(a => a.StartsWith("--artshots") || a.StartsWith("--roadshots") || a.StartsWith("--junctionshots") || a.StartsWith("--roundaboutshots") || a.StartsWith("--railshots") || a.StartsWith("--autotest"));
         NewCity(demo, setupHud: false);
         Hud.Setup(this);
+        _interactive = !args.Any(a => a.StartsWith("--") && !a.StartsWith("--demo") && !a.StartsWith("--weather"));
+        if (_interactive) Settings = GameSettings.Load();
+        ApplySettings();
+        if (_interactive)
+        {
+            GetTree().AutoAcceptQuit = false;       // closing the window saves first
+            if (!demo) ToTitle();
+        }
 
         // --weather=rain|snow|fog|sunny forces the sky (handy with --shot)
         if (args.FirstOrDefault(a => a.StartsWith("--weather="))?.Split('=')[1] is { } wx && Enum.TryParse<Millbrook.Leisure.Sky>(wx, true, out var sky))
@@ -173,7 +187,8 @@ public partial class Main : Node
         else if (args.Any(a => a.StartsWith("--shot=")))
         {
             int Arg(string name) => int.TryParse(args.FirstOrDefault(a => a.StartsWith(name))?.Split('=')[1], out int v) ? v : -1;
-            AddChild(new Testing.Shot { Game = this, File = args.First(a => a.StartsWith("--shot=")).Split('=')[1], Zoom = Arg("--zoom="), Yaw = Arg("--yaw=") });
+            AddChild(new Testing.Shot { Game = this, File = args.First(a => a.StartsWith("--shot=")).Split('=')[1], Zoom = Arg("--zoom="), Yaw = Arg("--yaw="), Ui = args.FirstOrDefault(a => a.StartsWith("--ui="))?.Split('=')[1] ?? "" });
+            if (Arg("--time=") is var hour and >= 0) City.Clock.Seconds = Math.Floor(City.Clock.Seconds / 86400) * 86400 + hour * 3600;
         }
         else if (args.Any(a => a.StartsWith("--playtest")))
         {
@@ -233,25 +248,144 @@ public partial class Main : Node
         _trees.Refresh();
     }
 
-    public void SaveGame()
+    // ---------------------------------------------------------------- saving
+
+    double _savedAt = -1, _sinceAutosave;
+    /// <summary>Has the clock moved or anything been built since the last save?</summary>
+    public bool Unsaved => _savedAt < 0 || City.Clock.Seconds - _savedAt > 600 || City.CanUndo;
+
+    /// <summary>Quick save, under the name last used.</summary>
+    public void SaveGame() => SaveAs(SaveName);
+
+    public void SaveAs(string name)
     {
-        SaveGame_(SavePath);
+        SaveName = name;
+        SaveSlots.Save(City, name);
+        _savedAt = City.Clock.Seconds; _sinceAutosave = 0;
+        Hud.Toast($"Saved as \"{name}\"");
     }
 
-    void SaveGame_(string path)
-    {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        Millbrook.Save.SaveGame.Save(City, path);
-        Hud.Toast($"Saved to {path} ({new System.IO.FileInfo(path).Length / 1024} KB, {sw.ElapsedMilliseconds} ms)");
-    }
-
+    /// <summary>Quick load: the newest save, whichever it is.</summary>
     public void LoadGame()
     {
-        if (!System.IO.File.Exists(SavePath)) { Hud.Toast("No save yet — press F5 to save."); return; }
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        var city = Millbrook.Save.SaveGame.Load(SavePath);
+        var last = SaveSlots.All().FirstOrDefault();
+        if (last == null) { Hud.Toast("No save yet. Press F5 to save."); return; }
+        LoadSlot(last);
+    }
+
+    public void LoadSlot(SaveInfo slot)
+    {
+        City city;
+        try { city = SaveSlots.Load(slot); }
+        catch (Exception e) when (e is System.IO.IOException or System.IO.InvalidDataException or InvalidOperationException)
+        {
+            GD.PrintErr(e.ToString());
+            Hud.Toast($"\"{slot.Name}\" couldn't be loaded: {e.Message}");
+            return;
+        }
         AttachCity(city);
-        Hud.Toast($"Loaded ({sw.ElapsedMilliseconds} ms). Anyone mid-journey has arrived.");
+        if (!slot.Auto && !slot.Name.Contains('(')) SaveName = slot.Name;
+        _savedAt = City.Clock.Seconds; _sinceAutosave = 0;
+        LookAtTown();
+        Hud.CloseMenu();
+        Hud.Toast($"Loaded \"{slot.Name}\". Anyone who was mid-journey has arrived.");
+    }
+
+    /// <summary>Points the camera at the middle of what's been built.</summary>
+    void LookAtTown()
+    {
+        var at = StartingMap.Focus; int n = 0; var sum = SV2.Zero;
+        foreach (var b in City.Zones.Buildings) if (b.Alive) { sum += b.Centre; n++; }
+        if (n > 0) at = sum / n;
+        Cam.Target = new Vector3(at.X, City.Terrain.HeightAt(at), at.Y);
+    }
+
+    public void ToTitle()
+    {
+        NewCity(false, setupHud: false);
+        Speed = 1; Hud.RebuildSpeeds();
+        Hud.OpenMenu(true);
+    }
+
+    public void QuitGame()
+    {
+        if (_interactive && !Hud.TitleOpen && !Skipping && Unsaved) SaveSlots.Autosave(City);
+        SaveSlots.Finish();
+        GetTree().Quit();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationWMCloseRequest && _interactive) QuitGame();
+    }
+
+    public void ApplySettings()
+    {
+        Audio.Volume = Settings.Volume; Audio.Music = Settings.Music;
+        if (_interactive)
+        {
+            var mode = Settings.Fullscreen ? Window.ModeEnum.Fullscreen : Window.ModeEnum.Windowed;
+            if ((GetWindow().Mode == Window.ModeEnum.Fullscreen) != Settings.Fullscreen) GetWindow().Mode = mode;
+        }
+        _vp.Msaa3D = Settings.Quality switch { 0 => Viewport.Msaa.Disabled, 1 => Viewport.Msaa.Msaa2X, _ => Viewport.Msaa.Msaa4X };
+        _env.SsaoEnabled = Settings.Quality > 0;
+        _sun.DirectionalShadowMode = Settings.Quality > 1 ? DirectionalLight3D.ShadowMode.Parallel4Splits : DirectionalLight3D.ShadowMode.Parallel2Splits;
+    }
+
+    public void UndoBuild()
+    {
+        if (City.Undo()) PlaySound("demolish");
+        Hud.Toast(City.LastMessage);
+    }
+
+    static void PlaySound(string sound) => MillbrookGame.Audio.AudioManager.Play(sound);
+
+    // ---------------------------------------------------------------- skipping ahead
+
+    double _skipFrom, _skipTo; int _skipSpeed;
+    public bool Skipping { get; private set; }
+    public double SkipProgress => _skipTo <= _skipFrom ? 1 : (City.Clock.Seconds - _skipFrom) / (_skipTo - _skipFrom);
+
+    /// <summary>
+    /// Runs the town forward without acting out the traffic. It works on a copy loaded from a snapshot, because
+    /// loading is what brings everyone who is out on the road safely indoors; the snapshot is also the autosave.
+    /// </summary>
+    public void StartSkip(double until)
+    {
+        if (Skipping) return;
+        var data = SaveSlots.Snapshot(City);
+        if (_interactive) SaveSlots.Autosave(City, data);
+        using var ms = new System.IO.MemoryStream(data);
+        var city = Millbrook.Save.SaveGame.Load(ms);
+        city.Settings.FastForward = true;
+        city.Tutorial.CouncilOpened = City.Tutorial.CouncilOpened;
+        AttachCity(city);
+        _skipFrom = city.Clock.Seconds; _skipTo = until; _skipSpeed = Speed;
+        Skipping = true;
+    }
+
+    void StepSkip()
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        double funds = City.Council.Funds;
+        while (City.Clock.Seconds < _skipTo && sw.Elapsed.TotalMilliseconds < 45)
+        {
+            City.Tick();
+            if (funds >= 0 && City.Council.Funds < 0) { FinishSkip("The council has run out of money, so the skip stopped here."); return; }
+        }
+        if (City.Clock.Seconds >= _skipTo) FinishSkip($"It's {City.Clock.Format()}. {City.Pop.Count:N0} people live here now.");
+    }
+
+    public void StopSkip() { if (Skipping) FinishSkip($"Stopped at {City.Clock.Format()}."); else Hud.CloseMenu(); }
+
+    void FinishSkip(string why)
+    {
+        Skipping = false;
+        City.Settings.FastForward = false;
+        City.Transit.Tick(City.Clock.Seconds);
+        City.Taxis.Refresh();
+        Speed = _skipSpeed; Hud.RebuildSpeeds();
+        Hud.SkipDone(why);
     }
 
     public void SetTool(Tool t)
@@ -273,7 +407,8 @@ public partial class Main : Node
     {
         // simulation, within a time budget so the frame rate holds
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        _simDebt += SpeedFactor[Speed] * Math.Min(delta, 0.1);
+        if (Skipping) { StepSkip(); _simDebt = 0; }
+        else if (!Hud.MenuOpen || Hud.TitleOpen) _simDebt += SpeedFactor[Hud.TitleOpen ? 1 : Speed] * Math.Min(delta, 0.1);
         int ticks = 0;
         while (_simDebt >= City.Dt && sw.Elapsed.TotalMilliseconds < 12)
         {
@@ -282,12 +417,19 @@ public partial class Main : Node
             ticks++;
         }
         if (_simDebt > 5) _simDebt = 5; // can't keep up: run slower instead of piling up
+        if (_interactive && !Skipping && !Hud.MenuOpen && Speed > 0 && Settings.AutosaveMinutes > 0 && (_sinceAutosave += delta) > Settings.AutosaveMinutes * 60)
+        {
+            _sinceAutosave = 0;
+            SaveSlots.Autosave(City);
+        }
+        float scale = Settings.ScaleFor(GetViewport().GetVisibleRect().Size.Y);
+        if (scale != Hud.UiScale) { Hud.UiScale = scale; _ui.Scale = new Vector2(scale, scale); }
         LastSimMs = sw.Elapsed.TotalMilliseconds;
 
         Cam.LowResHeight = (int)(_vp.Size.Y);
         // shadows cover what the camera can see at this zoom
         _sun.DirectionalShadowMaxDistance = Cam.Distance + Cam.OrthoSize * 1.4f;
-        KeyboardPan(delta);
+        if (!Hud.MenuOpen) KeyboardPan(delta);
         sw.Restart();
         _terrain.UpdateDirty();
         _roads.Refresh();
@@ -305,9 +447,9 @@ public partial class Main : Node
 
         // tool hover + preview
         var mouse = GetViewport().GetMousePosition();
-        if (MouseHover && ScreenToGround(mouse, out var g)) CurrentTool.OnHover(g);
+        if (MouseHover && !Hud.MenuOpen && ScreenToGround(mouse, out var g)) CurrentTool.OnHover(g);
         _overlay.Begin();
-        CurrentTool.Draw(_overlay);
+        if (!Hud.MenuOpen) CurrentTool.Draw(_overlay);
         _overlay.End();
         Hud.UpdateHud(delta);
     }
@@ -397,6 +539,11 @@ public partial class Main : Node
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (Hud.MenuOpen)
+        {
+            if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) Hud.MenuBack();
+            return;
+        }
         if (e is InputEventMouseButton mb)
         {
             if (mb.ButtonIndex == MouseButton.WheelUp && mb.Pressed) { if (mb.CtrlPressed) CurrentTool.OnWheel(1); else Cam.Zoom(-1); return; }
@@ -409,6 +556,7 @@ public partial class Main : Node
                 _lastClickTime = Time.GetTicksMsec() / 1000.0; _lastClickPos = g;
                 CurrentTool.OnClick(g, mb.ButtonIndex, dbl);
             }
+            else if (!mb.Pressed && mb.ButtonIndex == MouseButton.Left && ScreenToGround(mb.Position, out var up)) CurrentTool.OnRelease(up);
         }
         else if (e is InputEventMouseMotion mm && _dragging)
         {
@@ -417,6 +565,7 @@ public partial class Main : Node
         }
         else if (e is InputEventKey k && k.Pressed && !k.Echo)
         {
+            if (k.Keycode == Key.Z && k.IsCommandOrControlPressed()) { UndoBuild(); return; }
             if (CurrentTool.OnKey(k.Keycode, k.ShiftPressed)) return;
             switch (k.Keycode)
             {
@@ -424,11 +573,17 @@ public partial class Main : Node
                 case Key.E: Cam.Rotate(1); break;
                 case Key.Equal or Key.KpAdd: Cam.Zoom(-1); break;
                 case Key.Minus or Key.KpSubtract: Cam.Zoom(1); break;
-                case Key.Space: Speed = Speed == 0 ? 1 : 0; Hud.RebuildSpeeds(); break;
+                case Key.Space: if (Speed > 0) { _resume = Speed; Speed = 0; } else Speed = _resume; Hud.RebuildSpeeds(); break;
                 case Key.Key1 when CurrentTool is not (RoadTool or JunctionTool): Speed = 1; Hud.RebuildSpeeds(); break;
                 case Key.Key2 when CurrentTool is not RoadTool: Speed = 2; Hud.RebuildSpeeds(); break;
                 case Key.Key3 when CurrentTool is not RoadTool: Speed = 3; Hud.RebuildSpeeds(); break;
-                case Key.Escape: CurrentTool.Cancel(); SetTool(ToolList[0]); break;
+                case Key.Key4 when CurrentTool is not RoadTool: Speed = 4; Hud.RebuildSpeeds(); break;
+                case Key.Period: Hud.OpenSkip(); break;
+                case Key.Escape:
+                    if (Hud.ClosePanels()) break;
+                    if (CurrentTool == ToolList[0]) Hud.OpenMenu(false);
+                    else { CurrentTool.Cancel(); SetTool(ToolList[0]); }
+                    break;
                 case Key.R: SetTool(ToolList[1]); break;
                 case Key.O: SetTool(ToolList[2]); break;
                 case Key.Z: SetTool(ToolList[3]); break;
@@ -442,7 +597,7 @@ public partial class Main : Node
                 case Key.Tab when CurrentTool is not ServiceTool: SetTool(ToolList[4]); break;
                 case Key.I: SetTool(ToolList[0]); break;
                 case Key.G: Hud.ToggleLife(-1); break;
-                case Key.N: Audio.Music = !Audio.Music; Hud.Toast(Audio.Music ? "Music on" : "Music off"); break;
+                case Key.N: Audio.Music = Settings.Music = !Audio.Music; if (_interactive) Settings.Save(); Hud.Toast(Audio.Music ? "Music on" : "Music off"); break;
                 case Key.F5: SaveGame(); break;
                 case Key.F9: LoadGame(); break;
             }

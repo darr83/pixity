@@ -15,183 +15,235 @@ public partial class Hud : Control
 {
     public int CouncilTab;
     Main _game;
-    Label _date, _pop, _funds, _jobs, _happy, _cursor, _toast, _hint, _legend;
-    Control _demandR, _demandC, _demandI;
+    Label _date, _sky, _town, _townSmall, _pop, _funds, _fundsSmall, _jobs, _happy, _cursor, _toast, _hint;
+    ProgressBar _townBar;
+    readonly ProgressBar[] _wants = new ProgressBar[4];
+    readonly Label[] _wantLabels = new Label[4];
+    static readonly string[] WantNames = { "Homes", "Shops", "Offices", "Industry" };
+    static readonly Color[] WantColours = { UiKit.Mint, UiKit.Blue, new("b79cff"), UiKit.Amber };
+    Control _wantsBox, _playUi;
+    Button _undoBtn, _pauseBtn;
     VBoxContainer _options, _info, _rail, _budget, _overlayBox;
-    PanelContainer _infoPanel, _budgetPanel, _linesPanel;
+    PanelContainer _infoPanel, _budgetPanel, _linesPanel, _toastPanel, _hintPanel, _optPanel;
     VBoxContainer _lines;
     int _lineSel = -1;
     double _statsTimer, _linesTimer;
     public bool LinesOpen => _linesPanel.Visible;
     int _newsSeen;
+    City _newsCity;
     HBoxContainer _speeds;
     double _toastTime, _infoTimer;
+    bool _layersOpen;
+    /// <summary>How much bigger the interface is drawn than its design size.</summary>
+    public float UiScale = 1;
+
+    public const int TopHeight = 58, Edge = 12;
 
     public void Setup(Main game)
     {
         _game = game;
         Theme = UiKit.MakeTheme();
-        SetAnchorsPreset(LayoutPreset.FullRect);
+        SetAnchorsPreset(LayoutPreset.TopLeft);
         MouseFilter = MouseFilterEnum.Ignore;
 
-        // top bar
-        var top = new PanelContainer { Position = Vector2.Zero, CustomMinimumSize = new Vector2(1600, 56) };
-        top.AddThemeStyleboxOverride("panel", UiKit.Box(UiKit.Bg, UiKit.Shadow, 0, 0));
-        top.SetAnchorsPreset(LayoutPreset.TopWide);
-        AddChild(top);
-        var bar = new HBoxContainer(); bar.AddThemeConstantOverride("separation", 18);
-        top.AddChild(bar);
-        var logo = new PanelContainer(); logo.AddThemeStyleboxOverride("panel", UiKit.Box(UiKit.Mint, UiKit.Shadow, 3, 0));
-        UiKit.Label(logo, "M", 18, UiKit.Shadow); bar.AddChild(logo);
-        var name = new VBoxContainer(); bar.AddChild(name);
-        UiKit.Label(name, "MILLBROOK", 18);
-        UiKit.Small(name, "Pennine valley borough");
-        _date = UiKit.Label(bar, "", 16, UiKit.Amber);
-        _speeds = new HBoxContainer(); bar.AddChild(_speeds);
-        RebuildSpeeds();
-        bar.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        _pop = Stat(bar, "POPULATION");
-        _jobs = Stat(bar, "JOBS");
-        _funds = Stat(bar, "FUNDS");
-        _happy = Stat(bar, "HAPPINESS");
-        var dem = new VBoxContainer(); bar.AddChild(dem);
-        UiKit.Small(dem, "DEMAND R C I");
-        var bars = new HBoxContainer { CustomMinimumSize = new Vector2(60, 22) }; dem.AddChild(bars);
-        _demandR = DemandBar(bars, UiKit.Mint); _demandC = DemandBar(bars, UiKit.Blue); _demandI = DemandBar(bars, UiKit.Amber);
-        UiKit.Button(bar, "Lines", () => { if (_linesPanel.Visible) _linesPanel.Visible = false; else OpenLines(-1); }, false, 0);
-        UiKit.Button(bar, "Council", ToggleBudget, false, 0);
-        // one Game menu: save, load, new games and sound
-        var menu = new PopupMenu();
-        menu.AddItem("Save (F5)", 10);
-        menu.AddItem("Load (F9)", 11);
-        menu.AddSeparator();
-        menu.AddItem("New game: empty map (one road in)", 0);
-        menu.AddItem("New game: empty map with the tutorial", 3);
-        menu.AddItem("New game: demo town (10,000 people)", 1);
-        menu.AddItem("New game: demo city (54,000 people)", 2);
-        menu.AddSeparator();
-        menu.AddItem("Sound volume", 20);
-        menu.AddItem("Music on/off (N)", 21);
-        menu.IdPressed += id =>
-        {
-            switch (id)
-            {
-                case 10: _game.SaveGame(); break;
-                case 11: _game.LoadGame(); break;
-                case 0 or 3: _game.NewCity(false, tutorial: id == 3); break;
-                case 1 or 2: _game.NewCity(true, big: id == 2); break;
-                case 20: if (_game.Audio != null) Toast(_game.Audio.CycleVolume()); break;
-                case 21: if (_game.Audio != null) { _game.Audio.Music = !_game.Audio.Music; Toast(_game.Audio.Music ? "Music on" : "Music off"); } break;
-            }
-        };
-        AddChild(menu);
-        Button menuBtn = null;
-        menuBtn = UiKit.Button(bar, "Game ▾", () => menu.Popup(new Rect2I((Vector2I)(menuBtn.GlobalPosition + new Vector2(-180, menuBtn.Size.Y + 4)), Vector2I.Zero)), false, 0);
-        SetupLife(bar, _date);
+        // everything used while playing sits in one layer, so the menus can put it away
+        _playUi = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        _playUi.SetAnchorsPreset(LayoutPreset.FullRect);
+        AddChild(_playUi);
+        TopBar();
 
         // tool rail
-        var railPanel = new PanelContainer { Position = new Vector2(14, 72) };
-        AddChild(railPanel);
-        _rail = new VBoxContainer(); railPanel.AddChild(_rail);
+        var railPanel = new PanelContainer { Position = new Vector2(Edge, TopHeight + Edge) };
+        var rs = UiKit.Box(UiKit.Bg, new Color(UiKit.Border, 0.7f)); rs.SetContentMarginAll(6);
+        railPanel.AddThemeStyleboxOverride("panel", rs);
+        _playUi.AddChild(railPanel);
+        _rail = new VBoxContainer(); _rail.AddThemeConstantOverride("separation", 3); railPanel.AddChild(_rail);
         RebuildRail();
 
-        // options panel
-        var opt = new PanelContainer();
-        opt.SetAnchorsPreset(LayoutPreset.BottomLeft);
-        opt.Position = new Vector2(150, 0);
-        opt.GrowVertical = GrowDirection.Begin;
-        opt.AnchorTop = 1; opt.AnchorBottom = 1; opt.OffsetBottom = -48; opt.OffsetLeft = 150; opt.OffsetTop = -48;
-        AddChild(opt);
+        // options for the tool in hand
+        _optPanel = new PanelContainer { GrowVertical = GrowDirection.Begin };
+        _optPanel.AnchorTop = 1; _optPanel.AnchorBottom = 1; _optPanel.OffsetBottom = -Edge; _optPanel.OffsetLeft = 104; _optPanel.OffsetTop = -Edge;
+        _playUi.AddChild(_optPanel);
         _options = new VBoxContainer { CustomMinimumSize = new Vector2(330, 0) }; _options.AddThemeConstantOverride("separation", 8);
-        opt.AddChild(_options);
+        _optPanel.AddChild(_options);
 
         // inspector
         _infoPanel = new PanelContainer { Visible = false };
-        _infoPanel.AnchorLeft = 1; _infoPanel.AnchorRight = 1; _infoPanel.OffsetLeft = -340; _infoPanel.OffsetRight = -14; _infoPanel.OffsetTop = 72;
-        AddChild(_infoPanel);
+        _infoPanel.AnchorLeft = 1; _infoPanel.AnchorRight = 1; _infoPanel.OffsetLeft = -346; _infoPanel.OffsetRight = -Edge; _infoPanel.OffsetTop = TopHeight + Edge;
+        _playUi.AddChild(_infoPanel);
         _info = new VBoxContainer { CustomMinimumSize = new Vector2(310, 0) }; _info.AddThemeConstantOverride("separation", 6);
         _infoPanel.AddChild(_info);
 
-        // budget panel (toggled)
-        _budgetPanel = new PanelContainer { Visible = false };
-        _budgetPanel.AnchorLeft = 0.5f; _budgetPanel.AnchorRight = 0.5f; _budgetPanel.OffsetLeft = -340; _budgetPanel.OffsetRight = 340; _budgetPanel.OffsetTop = 72;
-        AddChild(_budgetPanel);
-        var bscroll = new ScrollContainer { CustomMinimumSize = new Vector2(680, 640), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        _budgetPanel.AddChild(bscroll);
-        _budget = new VBoxContainer { CustomMinimumSize = new Vector2(660, 0) }; _budget.AddThemeConstantOverride("separation", 6);
-        bscroll.AddChild(_budget);
+        (_budgetPanel, _budget) = BigPanel(680);
+        (_linesPanel, _lines) = BigPanel(640);
 
-        // lines and timetables (toggled)
-        _linesPanel = new PanelContainer { Visible = false };
-        _linesPanel.AnchorLeft = 0.5f; _linesPanel.AnchorRight = 0.5f; _linesPanel.OffsetLeft = -330; _linesPanel.OffsetRight = 330; _linesPanel.OffsetTop = 72;
-        AddChild(_linesPanel);
-        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(640, 600), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        _linesPanel.AddChild(scroll);
-        _lines = new VBoxContainer { CustomMinimumSize = new Vector2(620, 0) }; _lines.AddThemeConstantOverride("separation", 6);
-        scroll.AddChild(_lines);
-
-        // overlay picker, bottom right
-        var ov = new PanelContainer();
+        // map layers, bottom right
+        var ov = new PanelContainer { GrowVertical = GrowDirection.Begin, GrowHorizontal = GrowDirection.Begin };
         ov.AnchorLeft = 1; ov.AnchorRight = 1; ov.AnchorTop = 1; ov.AnchorBottom = 1;
-        ov.OffsetLeft = -560; ov.OffsetRight = -14; ov.OffsetBottom = -48; ov.GrowVertical = GrowDirection.Begin; ov.OffsetTop = -48;
-        AddChild(ov);
+        ov.OffsetLeft = -Edge; ov.OffsetRight = -Edge; ov.OffsetBottom = -Edge; ov.OffsetTop = -Edge;
+        var os = UiKit.Box(UiKit.Bg, new Color(UiKit.Border, 0.7f)); os.SetContentMarginAll(8); ov.AddThemeStyleboxOverride("panel", os);
+        _playUi.AddChild(ov);
         _overlayBox = new VBoxContainer(); ov.AddChild(_overlayBox);
         RebuildOverlays();
 
-        // footer: hint and toast
-        var foot = new PanelContainer();
-        foot.AddThemeStyleboxOverride("panel", UiKit.Box(UiKit.Bg, UiKit.Shadow, 0, 0));
-        foot.AnchorTop = 1; foot.AnchorBottom = 1; foot.AnchorRight = 1; foot.OffsetTop = -36;
-        AddChild(foot);
-        var fb = new HBoxContainer(); fb.AddThemeConstantOverride("separation", 16); foot.AddChild(fb);
-        var tag = new PanelContainer(); tag.AddThemeStyleboxOverride("panel", UiKit.Box(UiKit.Red, UiKit.Red, 0, 0)); UiKit.Label(tag, "GAZETTE", 12); fb.AddChild(tag);
-        _toast = UiKit.Label(fb, "Welcome to Millbrook.", 13);
-        fb.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill });
-        _hint = UiKit.Label(fb, "", 13, UiKit.Muted);
+        // what the tool in hand does, bottom centre
+        _hintPanel = Pill(new Color("0e1621cc"));
+        _hintPanel.AnchorLeft = 0.57f; _hintPanel.AnchorRight = 0.57f; _hintPanel.AnchorTop = 1; _hintPanel.AnchorBottom = 1;
+        _hintPanel.OffsetTop = -Edge; _hintPanel.OffsetBottom = -Edge; _hintPanel.GrowHorizontal = GrowDirection.Both; _hintPanel.GrowVertical = GrowDirection.Begin;
+        _playUi.AddChild(_hintPanel);
+        _hint = UiKit.Label(_hintPanel, "", 13, UiKit.Muted);
 
-        _cursor = new Label { Visible = false };
+        // messages and the Gazette's headlines, under the top bar
+        _toastPanel = Pill(new Color("0e1621ee"));
+        _toastPanel.AnchorLeft = 0.5f; _toastPanel.AnchorRight = 0.5f; _toastPanel.OffsetTop = TopHeight + Edge; _toastPanel.GrowHorizontal = GrowDirection.Both;
+        AddChild(_toastPanel);
+        var tr = new HBoxContainer(); _toastPanel.AddChild(tr); tr.AddThemeConstantOverride("separation", 9);
+        UiKit.Icon(tr, "info", 16, UiKit.Amber);
+        _toast = UiKit.Label(tr, "", 14);
+        _toastPanel.Visible = false;
+
+        _cursor = new Label { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
         _cursor.AddThemeFontSizeOverride("font_size", 13);
-        _cursor.AddThemeColorOverride("font_color", UiKit.Mint);
-        var cs = UiKit.Box(UiKit.Shadow, UiKit.Mint, 0, 2); cs.ContentMarginTop = 2; cs.ContentMarginBottom = 2; cs.ContentMarginLeft = 6; cs.ContentMarginRight = 6;
+        _cursor.AddThemeColorOverride("font_color", UiKit.Text);
+        var cs = UiKit.Box(new Color("0b111aee"), UiKit.Mint, 0, 1); cs.ContentMarginTop = 4; cs.ContentMarginBottom = 4; cs.ContentMarginLeft = 9; cs.ContentMarginRight = 9;
         _cursor.AddThemeStyleboxOverride("normal", cs);
-        AddChild(_cursor);
+        _playUi.AddChild(_cursor);
+        SetupLife();
+        SetupMenus();
         RefreshOptions();
     }
 
-    Label Stat(Control parent, string title)
+    static PanelContainer Pill(Color bg)
     {
-        var v = new VBoxContainer(); parent.AddChild(v);
-        UiKit.Small(v, title);
-        return UiKit.Label(v, "", 17);
+        var p = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var s = UiKit.Box(bg, UiKit.Border, 0, 0); s.SetCornerRadiusAll(15); s.ContentMarginTop = 6; s.ContentMarginBottom = 6; s.ContentMarginLeft = 14; s.ContentMarginRight = 14;
+        p.AddThemeStyleboxOverride("panel", s);
+        return p;
     }
 
-    static Control DemandBar(Control parent, Color c)
+    /// <summary>A large scrolling panel in the middle of the screen (council, lines, town life).</summary>
+    (PanelContainer, VBoxContainer) BigPanel(int width)
     {
-        var holder = new Control { CustomMinimumSize = new Vector2(14, 22) };
-        var bar = new ColorRect { Color = c, Size = new Vector2(14, 10), Position = new Vector2(0, 12) };
-        holder.AddChild(bar);
-        parent.AddChild(holder);
-        return bar;
+        var panel = new PanelContainer { Visible = false };
+        panel.AnchorLeft = 0.5f; panel.AnchorRight = 0.5f; panel.OffsetLeft = -width / 2 - 12; panel.OffsetRight = width / 2 + 12; panel.OffsetTop = TopHeight + Edge;
+        _playUi.AddChild(panel);
+        var scroll = new ScrollContainer { CustomMinimumSize = new Vector2(width, 660), HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        panel.AddChild(scroll);
+        var box = new VBoxContainer { CustomMinimumSize = new Vector2(width - 20, 0) }; box.AddThemeConstantOverride("separation", 7);
+        scroll.AddChild(box);
+        return (panel, box);
+    }
+
+    // ---------------------------------------------------------------- top bar
+
+    void TopBar()
+    {
+        var top = new PanelContainer();
+        top.SetAnchorsPreset(LayoutPreset.TopWide); top.OffsetBottom = TopHeight;
+        var ts = UiKit.Box(UiKit.Bg, UiKit.Border, 0, 0); ts.SetCornerRadiusAll(0); ts.ContentMarginTop = 6; ts.ContentMarginBottom = 6; ts.ContentMarginLeft = 16;
+        ts.ShadowColor = new Color(0, 0, 0, 0.3f); ts.ShadowSize = 8;
+        top.AddThemeStyleboxOverride("panel", ts);
+        _playUi.AddChild(top);
+        var bar = new HBoxContainer(); bar.AddThemeConstantOverride("separation", 20);
+        top.AddChild(bar);
+
+        VBoxContainer Stack(int width = 0)
+        {
+            var v = new VBoxContainer { CustomMinimumSize = new Vector2(width, 0), SizeFlagsVertical = SizeFlags.ShrinkCenter }; v.AddThemeConstantOverride("separation", 2);
+            bar.AddChild(v); return v;
+        }
+
+        var name = Stack(200);
+        _town = UiKit.Label(name, "Millbrook", 17); _town.AddThemeFontOverride("font", UiKit.Bold);
+        _townBar = UiKit.Bar(name, 0, UiKit.Mint, 200, 4);
+        _townSmall = UiKit.Label(name, "", 11, UiKit.Muted);
+        name.MouseFilter = MouseFilterEnum.Pass;
+
+        var when = Stack(158);
+        _date = UiKit.Label(when, "", 15);
+        _sky = UiKit.Label(when, "", 12, UiKit.Muted);
+
+        _speeds = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter }; _speeds.AddThemeConstantOverride("separation", 3); bar.AddChild(_speeds);
+        RebuildSpeeds();
+        UiKit.Spring(bar);
+
+        (_funds, _fundsSmall) = Stat(bar, "funds", "The council's money, and what a month at today's rates adds or takes away. Click for the budget.", 126, () => OpenCouncil(0));
+        (_pop, _) = Stat(bar, "people", "People living here", 76, null, "people");
+        (_jobs, _) = Stat(bar, "jobs", "People in work, and jobs in the town. Click for the economy.", 104, () => OpenCouncil(1), "in work / jobs");
+        (_happy, _) = Stat(bar, "happy", "How happy residents are. Click to see what the advisers say.", 62, () => ToggleLife(0), "happiness");
+
+        // what the town wants: four bars, each with its reason
+        var want = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter }; want.AddThemeConstantOverride("separation", 7); bar.AddChild(want);
+        _wantsBox = want;
+        for (int i = 0; i < 4; i++)
+        {
+            var v = new VBoxContainer { MouseFilter = MouseFilterEnum.Pass }; v.AddThemeConstantOverride("separation", 1); want.AddChild(v);
+            var b = new ProgressBar { FillMode = (int)ProgressBar.FillModeEnum.BottomToTop, MinValue = 0, MaxValue = 1, Step = 0.01, ShowPercentage = false, CustomMinimumSize = new Vector2(13, 28), SizeFlagsHorizontal = SizeFlags.ShrinkCenter, MouseFilter = MouseFilterEnum.Pass };
+            var bg = new StyleBoxFlat { BgColor = new Color("2a3a50") }; bg.SetCornerRadiusAll(3); var fg = new StyleBoxFlat { BgColor = WantColours[i] }; fg.SetCornerRadiusAll(3);
+            b.AddThemeStyleboxOverride("background", bg); b.AddThemeStyleboxOverride("fill", fg);
+            v.AddChild(b); _wants[i] = b;
+            var l = UiKit.Label(v, WantNames[i][..1], 11, WantColours[i]); l.HorizontalAlignment = HorizontalAlignment.Center; _wantLabels[i] = l;
+        }
+
+        var keys = new HBoxContainer { SizeFlagsVertical = SizeFlags.ShrinkCenter }; keys.AddThemeConstantOverride("separation", 4); bar.AddChild(keys);
+        _undoBtn = UiKit.IconButton(keys, "undo", "", "Undo the last thing you built (Ctrl+Z)", () => _game.UndoBuild());
+        _lifeBtn = UiKit.IconButton(keys, "life", "", "Town life: advisers, events, football, visitors and the Gazette (G)", () => ToggleLife(-1));
+        UiKit.IconButton(keys, "lines", "", "Bus, tram and train lines (L)", () => { if (_linesPanel.Visible) _linesPanel.Visible = false; else OpenLines(-1); });
+        UiKit.IconButton(keys, "council", "", "The council: budget, economy, housing, welfare, justice and policies (M)", ToggleBudget);
+        UiKit.IconButton(keys, "menu", "", "Menu: save, load, settings (Esc)", () => OpenMenu(false));
+    }
+
+    (Label big, Label small) Stat(Control parent, string icon, string tip, int width, Action click, string small = "")
+    {
+        var row = new HBoxContainer { TooltipText = tip, MouseFilter = MouseFilterEnum.Stop, SizeFlagsVertical = SizeFlags.ShrinkCenter }; row.AddThemeConstantOverride("separation", 8);
+        parent.AddChild(row);
+        UiKit.Icon(row, icon, 20, UiKit.Muted);
+        var v = new VBoxContainer { CustomMinimumSize = new Vector2(width, 0), MouseFilter = MouseFilterEnum.Ignore }; v.AddThemeConstantOverride("separation", 0); row.AddChild(v);
+        var a = UiKit.Label(v, "", 16); var b = UiKit.Label(v, small, 11, UiKit.Muted);
+        if (click != null)
+        {
+            row.MouseDefaultCursorShape = CursorShape.PointingHand;
+            row.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) click(); };
+        }
+        return (a, b);
     }
 
     public void RebuildOverlays()
     {
-        foreach (var c in _overlayBox.GetChildren()) c.QueueFree();
-        var row = new HFlowContainer(); _overlayBox.AddChild(row);
-        UiKit.Small(row, "OVERLAY ");
-        foreach (var (mode, name, legend) in DataOverlay.Modes)
-        {
-            var m = mode;
-            UiKit.Button(row, name, () => { _game.Data.Mode = m; RebuildOverlays(); }, _game.Data.Mode == m, 0);
-        }
+        foreach (var c in _overlayBox.GetChildren()) { _overlayBox.RemoveChild(c); c.QueueFree(); }
         var cur = DataOverlay.Modes.First(x => x.mode == _game.Data.Mode);
-        if (cur.legend != "") _legend = UiKit.Small(_overlayBox, cur.legend);
+        if (_layersOpen)
+        {
+            UiKit.Heading(_overlayBox, "Map layers");
+            var grid = new GridContainer { Columns = 3 }; grid.AddThemeConstantOverride("h_separation", 5); grid.AddThemeConstantOverride("v_separation", 5); _overlayBox.AddChild(grid);
+            foreach (var (mode, name, _) in DataOverlay.Modes)
+            {
+                var m = mode;
+                UiKit.Button(grid, name, () => { _game.Data.Mode = m; RebuildOverlays(); }, _game.Data.Mode == m, 104);
+            }
+        }
+        if (cur.legend != "")
+        {
+            var l = UiKit.Small(_overlayBox, cur.legend);
+            l.AutowrapMode = TextServer.AutowrapMode.WordSmart; l.CustomMinimumSize = new Vector2(320, 0);
+        }
+        var row = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.End }; _overlayBox.AddChild(row);
+        if (_game.Data.Mode != OverlayMode.None) UiKit.IconButton(row, "close", "Turn off", "Back to the normal view", () => { _game.Data.Mode = OverlayMode.None; RebuildOverlays(); }, false, 14);
+        UiKit.IconButton(row, "layers", _game.Data.Mode == OverlayMode.None ? "Map layers" : cur.name, "Colour the town by power, water, schools, land value and more", () => { _layersOpen = !_layersOpen; RebuildOverlays(); }, _layersOpen, 16);
     }
 
     public void ToggleBudget()
     {
         _budgetPanel.Visible = !_budgetPanel.Visible;
-        if (_budgetPanel.Visible) { _game.City.Tutorial.CouncilOpened = true; _lifePanel.Visible = false; RebuildBudget(); }
+        if (_budgetPanel.Visible) { _game.City.Tutorial.CouncilOpened = true; _lifePanel.Visible = false; _linesPanel.Visible = false; RebuildBudget(); }
+    }
+
+    /// <summary>Puts away whichever large panel is open. False if none was.</summary>
+    public bool ClosePanels()
+    {
+        bool any = _budgetPanel.Visible || _linesPanel.Visible || _lifePanel.Visible || _milestonePanel.Visible;
+        _budgetPanel.Visible = _linesPanel.Visible = _lifePanel.Visible = _milestonePanel.Visible = false;
+        return any;
     }
 
     public void OpenCouncil(int tab) { CouncilTab = tab; _budgetPanel.Visible = true; _linesPanel.Visible = false; _lifePanel.Visible = false; _game.City.Tutorial.CouncilOpened = true; RebuildBudget(); }
@@ -225,7 +277,7 @@ public partial class Hud : Control
         }
 
         var m = co.History.Count > 0 ? co.History[^1] : co.Current;
-        UiKit.Label(_budget, co.History.Count > 0 ? "LAST MONTH" : "THIS MONTH SO FAR (income is collected at the end of each month)", 12, UiKit.Amber);
+        UiKit.Label(_budget, co.History.Count > 0 ? "LAST MONTH" : "THIS MONTH SO FAR (the month's accounts are drawn up on the last day)", 12, UiKit.Amber);
         var grid = new GridContainer { Columns = 4 }; grid.AddThemeConstantOverride("h_separation", 22); _budget.AddChild(grid);
         void Row(string a, double x, string b, double y)
         {
@@ -274,30 +326,52 @@ public partial class Hud : Control
 
     public void RebuildSpeeds()
     {
-        foreach (var c in _speeds.GetChildren()) c.QueueFree();
-        string[] labels = { "II", "1", "2", "3" };
-        for (int i = 0; i < 4; i++)
+        foreach (var c in _speeds.GetChildren()) { _speeds.RemoveChild(c); c.QueueFree(); }
+        _pauseBtn = UiKit.IconButton(_speeds, "pause", "", "Pause (Space)", () => { _game.Speed = 0; RebuildSpeeds(); }, _game.Speed == 0, 15, 32);
+        if (_game.Speed == 0) UiKit.MakeActive(_pauseBtn, UiKit.Amber);
+        string[] tips = { "", "10 seconds a second: watch the streets", "A minute a second", "4 minutes a second: a day in 6 minutes", "16 minutes a second: a day in a minute and a half" };
+        for (int i = 1; i < Main.SpeedFactor.Length; i++)
         {
             int s = i;
-            UiKit.Button(_speeds, labels[i], () => { _game.Speed = s; RebuildSpeeds(); }, _game.Speed == i, 34);
+            var b = UiKit.Button(_speeds, i.ToString(), () => { _game.Speed = s; RebuildSpeeds(); }, _game.Speed == i, 30);
+            b.TooltipText = $"{tips[i]} ({i})";
         }
+        UiKit.IconButton(_speeds, "skip", "", "Skip ahead: a night, a week or a month in a few seconds", OpenSkip, false, 15, 32);
     }
+
+    static readonly Dictionary<string, string> ToolIcons = new()
+    {
+        ["Inspect"] = "inspect", ["Roads"] = "roads", ["Roundabout"] = "roundabout", ["Zoning"] = "zoning", ["Services"] = "services", ["Bulldoze"] = "bulldoze",
+        ["Transport"] = "transport", ["Junctions"] = "junctions", ["Railway"] = "railway",
+    };
+    static readonly Dictionary<string, string> ToolKeys = new()
+    {
+        ["Inspect"] = "I", ["Roads"] = "R", ["Roundabout"] = "O", ["Zoning"] = "Z", ["Services"] = "V", ["Bulldoze"] = "B", ["Transport"] = "T", ["Junctions"] = "J", ["Railway"] = "Y",
+    };
 
     public void RebuildRail()
     {
-        foreach (var c in _rail.GetChildren()) c.QueueFree();
+        foreach (var c in _rail.GetChildren()) { _rail.RemoveChild(c); c.QueueFree(); }
         foreach (var t in _game.ToolList)
         {
             var tool = t;
-            var b = UiKit.Button(_rail, tool.Name, () => _game.SetTool(tool), _game.CurrentTool == tool, 104);
-            b.CustomMinimumSize = new Vector2(104, 44);
+            bool on = _game.CurrentTool == tool;
+            var b = UiKit.IconButton(_rail, ToolIcons.GetValueOrDefault(tool.Name, "info"), tool.Name, $"{tool.Name} ({ToolKeys.GetValueOrDefault(tool.Name, "")})", () => _game.SetTool(tool), on, 22, 72);
+            b.CustomMinimumSize = new Vector2(72, 54);
+            b.IconAlignment = HorizontalAlignment.Center; b.VerticalIconAlignment = VerticalAlignment.Top; b.AddThemeFontSizeOverride("font_size", 11);
+            b.AddThemeConstantOverride("h_separation", 0);
+            if (on) continue;
+            var flat = UiKit.Box(new Color(0, 0, 0, 0), UiKit.Border, 0, 0); flat.SetContentMarginAll(5);
+            b.AddThemeStyleboxOverride("normal", flat);
         }
     }
 
     public void RefreshOptions()
     {
-        foreach (var c in _options.GetChildren()) c.QueueFree();
+        foreach (var c in _options.GetChildren()) { _options.RemoveChild(c); c.QueueFree(); }
         _game.CurrentTool?.BuildOptions(_options);
+        // let the panel shrink again when the new tool has fewer options
+        _optPanel.OffsetTop = _optPanel.OffsetBottom; _optPanel.ResetSize();
         RebuildRail();
     }
 
@@ -305,7 +379,8 @@ public partial class Hud : Control
     {
         if (string.IsNullOrEmpty(msg)) return;
         _toast.Text = msg;
-        _toastTime = 6;
+        _toastPanel.Visible = true; _toastPanel.OffsetLeft = _toastPanel.OffsetRight = 0;
+        _toastTime = 3 + msg.Length * 0.05;
     }
 
     string _cursorText;
@@ -313,17 +388,36 @@ public partial class Hud : Control
 
     public void UpdateHud(double delta)
     {
-        var vs = GetViewportRect().Size;
+        var vs = GetViewport().GetVisibleRect().Size / UiScale;
         if (Size != vs) { Position = Vector2.Zero; Size = vs; }
         var c = _game.City;
         _date.Text = c.Clock.Format();
-        _pop.Text = c.Pop.Count.ToString("N0");
+        _sky.Text = $"{Millbrook.Leisure.Weather.Name(c.Weather.Season)}, {c.Weather.Describe()}";
         _statsTimer -= delta;
         if (_statsTimer <= 0)
         {
             _statsTimer = 0.5;
-            int jobs = c.Zones.Buildings.Where(b => b.Alive && b.State == BuildState.Built).Sum(b => b.Jobs);
+            int people = c.Pop.Count, jobs = 0;
+            foreach (var b in c.Zones.Buildings) if (b.Alive && b.State == BuildState.Built) jobs += b.Jobs;
+            _pop.Text = people.ToString("N0");
             _jobs.Text = $"{c.Pop.Employed:N0} / {jobs:N0}";
+            _happy.Text = people == 0 ? "–" : $"{c.Life.AvgHappiness:F0}%";
+            _happy.AddThemeColorOverride("font_color", people == 0 ? UiKit.Muted : c.Life.AvgHappiness >= 60 ? UiKit.Mint : c.Life.AvgHappiness >= 45 ? UiKit.Amber : UiKit.Red);
+            c.RefreshForecast();
+            double f = c.MonthlyForecast;
+            _fundsSmall.Text = $"{(f < 0 ? "−" : "+")}£{Short(Math.Abs(f))} a month";
+            _fundsSmall.AddThemeColorOverride("font_color", f < 0 ? UiKit.Red : UiKit.Mint);
+            UpdateTown(c, people);
+            var w = c.Wants;
+            double[] v = { w.Homes, w.Shops, w.Offices, w.Industry }; string[] why = { w.HomesWhy, w.ShopsWhy, w.OfficesWhy, w.IndustryWhy };
+            for (int i = 0; i < 4; i++)
+            {
+                _wants[i].Value = Math.Max(0.04, v[i]);
+                var tip = $"{WantNames[i]}: {(v[i] > 0.66 ? "badly needed" : v[i] > 0.33 ? "wanted" : v[i] > 0.05 ? "a few would do" : "none needed")}" + (string.IsNullOrEmpty(why[i]) ? "" : "\n" + why[i]);
+                _wants[i].TooltipText = tip; ((Control)_wants[i].GetParent()).TooltipText = tip;
+            }
+            _undoBtn.Disabled = !c.CanUndo;
+            _undoBtn.TooltipText = c.CanUndo ? $"Undo: {c.UndoText} (Ctrl+Z)" : "Nothing to undo (Ctrl+Z)";
         }
         _councilTimer -= delta;
         if (_budgetPanel.Visible && _councilTimer <= 0 && CouncilTab is 1 or 2 or 3) { _councilTimer = 5; RebuildBudget(); }
@@ -331,25 +425,31 @@ public partial class Hud : Control
         if (_linesPanel.Visible && _linesTimer <= 0) { _linesTimer = 2; RebuildLines(); }
         _funds.Text = $"£{c.Council.Funds:N0}";
         _funds.AddThemeColorOverride("font_color", c.Council.Funds < 0 ? UiKit.Red : UiKit.Text);
-        _happy.Text = $"{c.Life.AvgHappiness:F0}%";
-        _happy.AddThemeColorOverride("font_color", DataOverlay.Ramp((c.Life.AvgHappiness - 35) / 50f));
         // the Gazette prints the latest town news
+        if (_newsCity != c) { _newsCity = c; _newsSeen = c.NewsLog.Count; }
         if (c.NewsLog.Count != _newsSeen)
         {
-            if (c.NewsLog.Count > 0 && c.NewsLog.Count > _newsSeen) Toast(c.NewsLog[^1].text);
+            if (c.NewsLog.Count > _newsSeen && !_game.Skipping) Toast(c.NewsLog[^1].text);
             _newsSeen = c.NewsLog.Count;
         }
-        float r = (float)c.Demand, cm = Mathf.Clamp(c.Pop.Count / 4000f, 0.1f, 1), ind = Mathf.Clamp(c.Pop.Unemployed / 300f, 0.05f, 1);
-        Set(_demandR, r); Set(_demandC, cm); Set(_demandI, ind);
-        _hint.Text = _game.CurrentTool?.Hint ?? "";
-
-        if (_cursorText != null)
+        if (_toastTime > 0)
         {
-            _cursor.Visible = true; _cursor.Text = _cursorText;
-            _cursor.Position = GetViewport().GetMousePosition() + new Vector2(18, 14);
+            _toastTime -= delta;
+            _toastPanel.Modulate = new Color(1, 1, 1, Mathf.Clamp((float)_toastTime * 2, 0, 1));
+            if (_toastTime <= 0) _toastPanel.Visible = false;
+        }
+        var hint = _game.CurrentTool?.Hint ?? "";
+        if (_hint.Text != hint) { _hint.Text = hint; _hintPanel.ResetSize(); _hintPanel.OffsetLeft = _hintPanel.OffsetRight = 0; }
+        _hintPanel.Visible = hint != "" && !MenuOpen;
+
+        if (_cursorText != null && !MenuOpen)
+        {
+            _cursor.Visible = true; _cursor.Text = _cursorText; _cursor.ResetSize();
+            _cursor.Position = (GetViewport().GetMousePosition() / UiScale + new Vector2(18, 14)).Min(Size - _cursor.Size - new Vector2(4, 4));
         }
         else _cursor.Visible = false;
         _cursorText = null;
+        UpdateMenus(delta);
 
         UpdateLife(delta);
         _infoTimer -= delta;
@@ -369,7 +469,17 @@ public partial class Hud : Control
             }
     }
 
-    static void Set(Control bar, float v) { float h = 4 + 18 * Mathf.Clamp(v, 0, 1); bar.Size = new Vector2(14, h); bar.Position = new Vector2(0, 22 - h); }
+    static string Short(double v) => v >= 9_950_000 ? $"{v / 1e6:F0}m" : v >= 999_500 ? $"{v / 1e6:F1}m" : v >= 9_950 ? $"{v / 1e3:F0}k" : v >= 1000 ? $"{v / 1e3:F1}k" : $"{v:F0}";
+
+    void UpdateTown(City c, int people)
+    {
+        var m = c.Milestones;
+        _townSmall.Text = m.TitleFor(people) + (m.Next is { } n && m.Active ? $" · {n.Title.ToLower()} at {n.People:N0}" : "");
+        float from = m.Reached > 0 && m.Active ? Millbrook.Leisure.Milestones.All[m.Reached - 1].People : 0;
+        _townBar.Visible = m.Active && m.Next != null;
+        if (_townBar.Visible) _townBar.Value = Mathf.Clamp((people - from) / (m.Next.People - from), 0, 1);
+        ((Control)_townBar.GetParent()).TooltipText = m.Active && m.Next is { } x ? $"At {x.People:N0} people Millbrook becomes a {x.Title.ToLower()} and gets a growth grant of £{x.Grant / 1e6:0.#}m." : "";
+    }
 
     void UpdateInfo()
     {
@@ -405,6 +515,14 @@ public partial class Hud : Control
         {
             var b = c.Zones.Buildings[insp.Building];
             if (b.IsService) { ServiceCard(b); return; }
+            if (b.State != BuildState.Built)
+            {
+                UiKit.Title(_info, c.Describe(b));
+                UiKit.Small(_info, $"{StyleInfo.Get(b.Style).Name} plot{(b.Homes > 0 ? $" · {b.Homes} home{(b.Homes == 1 ? "" : "s")} · {b.Tenure.ToString().ToLower()}" : $" · {b.Jobs} jobs")}");
+                if (b.State == BuildState.Building) Meter("Building", b.Progress, $"{b.Progress * 100:F0}%");
+                else UiKit.Label(_info, c.WaitingFor(b), 13, UiKit.Amber);
+                return;
+            }
             if (c.Market.Of(b) is { } firm) { BusinessCard(b, firm); if (b.Homes == 0) return; }
             UiKit.Title(_info, c.Describe(b));
             UiKit.Small(_info, $"{StyleInfo.Get(b.Style).Name} · {b.Tenure} · {b.State}");
@@ -447,7 +565,7 @@ public partial class Hud : Control
             p.WorksOutside ? "Works outside Millbrook" :
             p.School >= 0 ? $"Pupil at {c.Describe(c.Zones.Buildings[p.School])}" :
             p.AwayUntil >= 0 ? "Away at university" : p.RetrainUntil >= 0 ? "On a retraining course" :
-            p.Retired ? "Retired" : p.Age < 4 ? "Too young for school" : p.Age < 16 ? "Child (no school place!)" : $"Looking for work for {p.DaysUnemployed} days ({Why(p.LostJob)})";
+            p.Retired ? "Retired" : p.Age < 4 ? "Too young for school" : p.Age < 16 ? "Child (no school place)" : $"Looking for work for {p.DaysUnemployed} days ({Why(p.LostJob)})";
         UiKit.Small(_info, job);
         string[] edu = { "No qualifications", "GCSEs", "A-levels", "Apprenticeship", "Degree" };
         var hh = c.Pop.Households[p.Household];
@@ -676,16 +794,18 @@ public partial class Hud : Control
                 var u = c.Utilities;
                 switch (b.Service)
                 {
-                    case ServiceType.GasPowerStation or ServiceType.WindTurbine or ServiceType.Substation:
+                    case ServiceType.GasPowerStation or ServiceType.WindTurbine or ServiceType.Substation or ServiceType.GridConnection or ServiceType.SolarFarm:
                         Meter("Grid load", (float)(u.PowerDemandKw / Math.Max(1, u.PowerSupplyKw)), $"{u.PowerDemandKw / 1000:F1} of {u.PowerSupplyKw / 1000:F1} MW");
                         if (b.Service == ServiceType.WindTurbine) UiKit.Small(_info, $"Wind {u.Wind * 100:F0}% · makes up to {info.Capacity / 1000.0:F1} MW");
+                        if (b.Service == ServiceType.SolarFarm) UiKit.Small(_info, $"Sun {u.Sun * 100:F0}% · makes up to {info.Capacity / 1000.0:F1} MW");
+                        if (b.Service == ServiceType.GridConnection) UiKit.Small(_info, $"Brings in up to {info.Capacity / 1000.0:F1} MW from the national grid");
                         if (u.Unpowered > 0) UiKit.Label(_info, $"{u.Unpowered} buildings without power", 13, UiKit.Red);
                         break;
                     case ServiceType.WasteDepot:
                         UiKit.Label(_info, $"Lorries out {st.UnitsOut} / {info.Units}", 13);
                         UiKit.Small(_info, $"{u.BinRounds:N0} rounds · {u.BagsCollected:N0} bags collected");
                         break;
-                    case ServiceType.SewageWorks:
+                    case ServiceType.SewageWorks or ServiceType.SmallSewage:
                         UiKit.Label(_info, u.RiverPolluted ? "Overloaded: sewage is reaching the river" : "Treating the town's sewage", 13, u.RiverPolluted ? UiKit.Red : UiKit.Mint);
                         break;
                     default:

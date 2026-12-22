@@ -19,6 +19,9 @@ public sealed partial class City
 {
     public readonly DemandState Wants = new();
 
+    /// <summary>Until a new town has this many people, settlers come whatever the town can offer yet.</summary>
+    const int Founders = 150;
+
     /// <summary>One shop unit for this many residents is about what the tills can stand.</summary>
     public const double ResidentsPerShop = 38;
 
@@ -73,6 +76,8 @@ public sealed partial class City
         Wants.IndustryWhy = Wants.IndustryRoom <= 0 ? $"{vacInd + comingInd:N0} factory and warehouse jobs are already empty or on the way" : $"{manual:N0} people without A-levels are looking for work";
 
         Wants.Homes = vacantHomes + plannedHomes > Math.Max(30, homes * 0.12) ? Math.Min(Demand, 0.25) : Demand;
+        bool founding = Milestones.Active && people < Founders;
+        if (founding && vacantHomes + plannedHomes < 60) { Wants.Homes = Math.Max(Wants.Homes, 0.7); Wants.HomesWhy = "The first settlers are waiting for somewhere to live"; return; }
         Wants.HomesWhy = vacantHomes + plannedHomes > Math.Max(30, homes * 0.12) ? $"{vacantHomes + plannedHomes:N0} homes are empty or still to be built" :
             Demand > 0.6 ? "People want to move in: there's work and the town is well liked" : Demand > 0.3 ? "A steady stream of people want to move in" :
             Life.AvgHappiness < 50 ? "People are put off: residents aren't happy" : "Few people want to move here: more jobs would bring them";
@@ -84,7 +89,7 @@ public sealed partial class City
         var info = StyleInfo.Get(b.Style);
         double want = b.IsService ? 1 : info.Zone switch
         {
-            ZoneType.Residential => 0.12 + Demand * 0.88,
+            ZoneType.Residential => 0.12 + (Milestones.Active && Pop.Count < Founders ? Math.Max(Demand, 0.7) : Demand) * 0.88,
             ZoneType.Industrial => Wants.IndustryRoom > 0 ? 0.25 + Wants.Industry * 0.75 : 0,
             _ => b.Style == Style.Shops ? (Wants.ShopRoom > 0 ? 0.25 + Wants.Shops * 0.75 : 0) : Wants.OfficeRoom > 0 ? 0.25 + Wants.Offices * 0.75 : 0,
         };
