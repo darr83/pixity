@@ -236,7 +236,7 @@ public static class Phase6Tests
         c.RunFor(2 * 86400);
         foreach (var a in c.Advisers.Current) Console.WriteLine($"      [{Advisers.Name(a.Kind)} {a.Severity}] {a.Text} — {a.Fix}{(a.At.HasValue ? $" @ {a.At.Value.X:F0},{a.At.Value.Y:F0}" : "")}");
         var water = c.Advisers.Current.FirstOrDefault(a => a.Key == "water");
-        var school = c.Advisers.Current.FirstOrDefault(a => a.Key == "school");
+        var school = c.Advisers.Current.FirstOrDefault(a => a.Key.StartsWith("school"));
         Assert.NotNull(water, "the utilities adviser notices the taps are dry");
         Assert.True(water.Severity == 3 && water.At.HasValue, "it's urgent and points at the map");
         Assert.NotNull(school, "the education adviser notices children without a school place");

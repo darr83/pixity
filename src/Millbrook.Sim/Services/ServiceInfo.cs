@@ -13,6 +13,8 @@ public enum ServiceType : byte
     JobCentre, Hostel, FoodBank, MagistratesCourt, CrownCourt, Prison, ProbationOffice, CctvCamera,
     // Phase 6: leisure, sport and tourism
     Park, PlayingFields, LeisureCentre, Stadium, MarketSquare, Museum, Hotel, VisitorCentre,
+    // small-town versions and more ways to make power (after version 1)
+    CommunitySchool, GridConnection, SolarFarm, SmallSewage,
     None = 255,
 }
 
@@ -81,6 +83,10 @@ public sealed class ServiceInfo
         new() { Type = ServiceType.Museum,           Name = "Museum",             Category = ServiceCategory.Tourism,   Width = 56, Depth = 44,  Floors = 2, FloorHeight = 4.4f, Jobs = 18, MinEdu = 3, Capacity = 900, Cost = 5_000_000, Upkeep = 28_000, Blurb = "Mill heritage museum. A big draw for visitors; residents like it too." },
         new() { Type = ServiceType.Hotel,            Name = "Hotel",              Category = ServiceCategory.Tourism,   Width = 40, Depth = 34,  Floors = 5, FloorHeight = 3.2f, Jobs = 38, MinEdu = 0, Capacity = 120, Cost = 300_000, Upkeep = 0, Blurb = "A private hotel on a council site: 120 rooms so visitors stay the night. Pays business rates on rooms let." },
         new() { Type = ServiceType.VisitorCentre,    Name = "Visitor centre",     Category = ServiceCategory.Tourism,   Width = 28, Depth = 24,  Floors = 1, Jobs = 6,   MinEdu = 2, Capacity = 400,  Cost = 600_000,   Upkeep = 7_000,  Blurb = "Maps, tours and souvenirs. Raises the town's appeal and runs a tour coach on busy days." },
+        new() { Type = ServiceType.CommunitySchool,  Name = "Community high school", Category = ServiceCategory.Education, Width = 74, Depth = 70, Floors = 2, Jobs = 26, MinEdu = 4, Capacity = 320, Cost = 1_900_000, Upkeep = 34_000, Blurb = "A small secondary school, ages 11–15, for a town that can't fill a big one yet. 320 places." },
+        new() { Type = ServiceType.GridConnection,   Name = "National Grid link", Category = ServiceCategory.Utilities, Width = 40, Depth = 34,  Floors = 1, Jobs = 0,   MinEdu = 0, Capacity = 6_000, Cost = 900_000,  Upkeep = 21_000, Radius = 650, Blurb = "Buys 6 MW from the grid day and night, whatever the wind. Dear to run. Also connects buildings within 650 m." },
+        new() { Type = ServiceType.SolarFarm,        Name = "Solar farm",         Category = ServiceCategory.Utilities, Width = 90, Depth = 70,  Floors = 1, Jobs = 0,   MinEdu = 0, Capacity = 2_500, Cost = 1_300_000, Upkeep = 2_500, Blurb = "Up to 2.5 MW in the middle of a sunny day; much less under cloud and nothing at night." },
+        new() { Type = ServiceType.SmallSewage,      Name = "Reed-bed sewage works", Category = ServiceCategory.Utilities, Width = 50, Depth = 44, Floors = 1, Jobs = 3, MinEdu = 1, Capacity = 700,  Cost = 550_000,   Upkeep = 4_500, Blurb = "Cleans 700 m³ a day, enough for about 4,000 people." },
     };
 
     public static ServiceInfo Get(ServiceType t) => All[(int)t];

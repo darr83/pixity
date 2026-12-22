@@ -50,7 +50,7 @@ public sealed class Parking
                 ServiceType.CarPark or ServiceType.MultiStoreyCarPark => ServiceInfo.Get(b.Service).Capacity,
                 ServiceType.Hospital => 220,
                 ServiceType.College => 60,
-                ServiceType.PrimarySchool or ServiceType.SecondarySchool => 30,
+                ServiceType.PrimarySchool or ServiceType.SecondarySchool or ServiceType.CommunitySchool => 30,
                 ServiceType.GpSurgery or ServiceType.CareHome => 16,
                 ServiceType.BusDepot or ServiceType.TramDepot => 50,
                 _ => 20,

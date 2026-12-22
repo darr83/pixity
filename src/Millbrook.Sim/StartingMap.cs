@@ -35,6 +35,7 @@ public static class StartingMap
         city.Settings.FreeBuilding = free;
         // enough to lay the first streets and build power, water and a school (the tutorial's steps cost about £8.5m)
         city.Council.Funds = StartFunds;
+        city.Milestones.Active = city.Council.NewTownSupport = true;
         city.LastMessage = "";
         city.StartDay();
     }

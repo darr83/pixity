@@ -142,6 +142,8 @@ public sealed partial class RoadNetwork
     /// <summary>Raised when a segment is split: (old, firstPart, secondPart, tSplit).</summary>
     public event Action<int, int, int, float> SegmentSplit;
     public event Action<int> SegmentRemoved;
+    /// <summary>Raised when two pieces of road are joined back into one: (first, second, merged).</summary>
+    public event Action<int, int, int> SegmentsMerged;
 
     /// <summary>Road length taken up by a pedestrian crossing (between the stop line and the junction).</summary>
     public const float CrossDepth = 3.4f;
@@ -372,6 +374,45 @@ public sealed partial class RoadNetwork
         foreach (var nid in new[] { s.A, s.B })
             if (Nodes[nid].Segs.Count == 0) Nodes[nid].Alive = false;
         Finish();
+    }
+
+    /// <summary>
+    /// Joins the two roads at a node back into one when nothing else needs the cut: same kind of road, in line,
+    /// no crossing or sign there. Used after a side road is taken away, so old junctions don't leave scars.
+    /// </summary>
+    public bool Heal(int nodeId)
+    {
+        var n = Nodes[nodeId];
+        if (!n.Alive || n.Segs.Count != 2 || n.RoundaboutId >= 0 || n.RailCrossing) return false;
+        var s1 = Segments[n.Segs[0]]; var s2 = Segments[n.Segs[1]];
+        if (s1.Id == s2.Id || s1.Spec != s2.Spec || RoadType.IsRing(s1.Type) || s1.Tram != s2.Tram || MathF.Abs(s1.PavementCut - s2.PavementCut) > 0.01f) return false;
+        if (s1.Other(nodeId) == s2.Other(nodeId)) return false;
+        int e1 = s1.EndAt(nodeId), e2 = s2.EndAt(nodeId);
+        if (s1.Cross[e1] != Crossing.None || s2.Cross[e2] != Crossing.None || s1.Sign[e1] != ApproachSign.Auto || s2.Sign[e2] != ApproachSign.Auto) return false;
+        // run the first piece into the node and the second out of it
+        if (e1 == 0 && e2 == 1) { (s1, s2) = (s2, s1); (e1, e2) = (e2, e1); }
+        bool rev1 = e1 == 0, rev2 = e2 == 1;
+        if (s1.RT.OneWay && (rev1 != rev2 ? s1.Flip == s2.Flip : s1.Flip != s2.Flip)) return false;
+        var c1 = rev1 ? new CubicBezier(s1.Curve.P3, s1.Curve.P2, s1.Curve.P1, s1.Curve.P0) : s1.Curve;
+        var c2 = rev2 ? new CubicBezier(s2.Curve.P3, s2.Curve.P2, s2.Curve.P1, s2.Curve.P0) : s2.Curve;
+        float a = Vector2.Distance(c1.P2, c1.P3), b = Vector2.Distance(c2.P0, c2.P1);
+        if (a < 1e-3f || b < 1e-3f) return false;
+        float t = a / (a + b);
+        var whole = new CubicBezier(c1.P0, c1.P0 + (c1.P1 - c1.P0) / t, c2.P3 + (c2.P2 - c2.P3) / (1 - t), c2.P3);
+        // only if the joined curve really follows the two pieces
+        whole.Split(t, out var w1, out var w2);
+        for (int i = 1; i <= 8; i++)
+            if (Vector2.Distance(w1.Eval(i / 8f), c1.Eval(i / 8f)) > 0.4f || Vector2.Distance(w2.Eval(i / 8f), c2.Eval(i / 8f)) > 0.4f) return false;
+        int na = s1.Other(nodeId), nb = s2.Other(nodeId);
+        KillSegment(s1, false); KillSegment(s2, false);
+        n.Alive = false;
+        var m = NewSegment(na, nb, whole, s1.Spec, rev1 ? !s1.Flip : s1.Flip);
+        m.Tram = s1.Tram; m.PavementCut = s1.PavementCut;
+        int o1 = 1 - e1, o2 = 1 - e2;
+        m.Sign[0] = s1.Sign[o1]; m.Cross[0] = s1.Cross[o1]; m.LaneTurns[0] = s1.LaneTurns[o1];
+        m.Sign[1] = s2.Sign[o2]; m.Cross[1] = s2.Cross[o2]; m.LaneTurns[1] = s2.LaneTurns[o2];
+        SegmentsMerged?.Invoke(s1.Id, s2.Id, m.Id);
+        return true;
     }
 
     // ---------------------------------------------------------------- roundabouts
