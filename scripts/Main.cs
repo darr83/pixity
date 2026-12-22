@@ -47,6 +47,7 @@ public partial class Main : Node
     public MillbrookGame.Audio.AudioManager Audio;
     DirectionalLight3D _sun;
     Godot.Environment _env;
+    public Godot.Environment Env => _env;
     double _simDebt;
     public double LastSimMs, LastViewMs;
     TransportView _transport;
@@ -78,8 +79,11 @@ public partial class Main : Node
         {
             BackgroundMode = Godot.Environment.BGMode.Color, BackgroundColor = new Color("cfe0ee"),
             AmbientLightSource = Godot.Environment.AmbientSource.Color, AmbientLightColor = new Color("c6d4e6"), AmbientLightEnergy = 0.5f, AmbientLightSkyContribution = 0,
-            TonemapMode = Godot.Environment.ToneMapper.Filmic, TonemapExposure = 1.0f, TonemapWhite = 6f,
-            SsaoEnabled = true, SsaoRadius = 1.6f, SsaoIntensity = 1.4f,
+            // no reflections of the plain background: they lay a grey haze over everything in Forward+
+            ReflectedLightSource = Godot.Environment.ReflectionSource.Disabled,
+            TonemapMode = Godot.Environment.ToneMapper.Filmic, TonemapExposure = 1.12f, TonemapWhite = 3f,
+            SsaoEnabled = true, SsaoRadius = 2.2f, SsaoIntensity = 2.2f,
+            GlowEnabled = true, GlowIntensity = 0.5f, GlowStrength = 0.9f, GlowBloom = 0, GlowHdrThreshold = 1.05f, GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive,
             AdjustmentEnabled = true, AdjustmentSaturation = 1.08f, AdjustmentContrast = 1.04f,
         };
         _world.AddChild(new WorldEnvironment { Environment = _env });
@@ -151,6 +155,7 @@ public partial class Main : Node
             int frames = int.TryParse(args.FirstOrDefault(a => a.StartsWith("--frames="))?.Split('=')[1], out int f) ? f : 600;
             AddChild(new Testing.Benchmark { Game = this, OutFile = file, Quit = args.Contains("--quit"), Frames = frames });
         }
+        else if (args.Contains("--uitest")) AddChild(new Testing.UiTest { Game = this });
         else if (args.Any(a => a.StartsWith("--showcase")))
         {
             var dir = args.First(a => a.StartsWith("--showcase")).Split('=').ElementAtOrDefault(1) ?? "user://showcase";
@@ -514,6 +519,7 @@ public partial class Main : Node
         _terrain.WaterMat?.SetShaderParameter("tint", tint);
         _roads.PoolMat.SetShaderParameter("night", night);
         var back = new Color("1c2440").Lerp(new Color("cfe0ee").Lerp(new Color("b9c0c9"), cloud), day).Lerp(new Color("f0c8a0"), dusk * 0.35f * (1 - cloud));
+        _env.GlowEnabled = night > 0.2f && Settings.Quality > 0;
         _env.BackgroundColor = back.Lerp(_env.FogLightColor, fog);
     }
 

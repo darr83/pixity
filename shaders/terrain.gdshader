@@ -20,7 +20,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 c = to_srgb(COLOR.rgb);   // vertex colours arrive in linear light; the mixing below is done by eye
+	vec3 c = vertex_srgb(COLOR.rgb);
 	float crop = 1.0 - COLOR.a;
 	float px = max(length(dFdx(wpos)), length(dFdy(wpos)));
 	vec2 p = wpos.xz;

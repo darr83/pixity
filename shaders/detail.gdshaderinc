@@ -3,6 +3,15 @@
 vec3 to_linear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 vec3 to_srgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
 
+// Vertex colours as they were written (sRGB): the Compatibility renderer hands them over in linear light, the others don't.
+vec3 vertex_srgb(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	return to_srgb(c);
+#else
+	return c;
+#endif
+}
+
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);

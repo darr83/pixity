@@ -26,7 +26,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 c = to_srgb(COLOR.rgb);   // vertex colours arrive in linear light; the mixing below is done by eye
+	vec3 c = vertex_srgb(COLOR.rgb);
 	float a = COLOR.a;
 	float up = clamp(world_n.y, 0.0, 1.0);
 	float px = max(length(dFdx(wpos)), length(dFdy(wpos)));   // metres covered by one pixel
