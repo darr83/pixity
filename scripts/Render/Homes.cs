@@ -17,7 +17,7 @@ public static class Homes
 {
     const float FH = 2.8f;
 
-    static bool Lit(uint seed, int i) => ((seed * 2654435761u >> (i % 27)) & 7) == 0;
+    static bool Lit(uint seed, int i) => ((seed * 2654435761u >> (i % 27)) & 7) < 3;
 
     static (Color frame, W style) Frames(ref Kit.Dice r, float modern, W old)
     {

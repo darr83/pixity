@@ -4,28 +4,32 @@ using Millbrook.World;
 
 namespace MillbrookGame.Render;
 
-/// <summary>Terrain chunks: low-poly ground with colours blended corner to corner (grass, banks, rock, hedged fields, woodland).</summary>
+/// <summary>Terrain chunks: low-poly ground with colours blended corner to corner (grass, banks, rock, fields, woodland), and the water.</summary>
 public partial class TerrainView : Node3D
 {
     City _city;
     Terrain T => _city.Terrain;
     MeshInstance3D[] _chunks;
-    ValueNoise _noise;
-    Material _mat;
+    public Countryside Land;
+    public ShaderMaterial Mat;
+    ImageTexture _bed;
+    bool _bedDirty;
     MeshInstance3D _water;
     public ShaderMaterial WaterMat;
 
-    public void Setup(City city, Material mat)
+    public void Setup(City city)
     {
         _city = city;
-        _mat = mat;
-        _noise = new ValueNoise(city.Settings.Seed + 99);
+        Mat ??= new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/terrain.gdshader") };
+        Land = new Countryside(city);
+        Land.Claim();
+        _zonesV = city.Zones.Version;
         foreach (var c in GetChildren()) c.QueueFree();
         int n = T.ChunksPerSide;
         _chunks = new MeshInstance3D[n * n];
         for (int i = 0; i < _chunks.Length; i++)
         {
-            _chunks[i] = new MeshInstance3D { MaterialOverride = _mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+            _chunks[i] = new MeshInstance3D { MaterialOverride = Mat, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
             AddChild(_chunks[i]);
         }
         System.Array.Fill(T.DirtyChunks, true);
@@ -38,22 +42,57 @@ public partial class TerrainView : Node3D
             MaterialOverride = WaterMat,
             Position = new Vector3(T.Size / 2, T.WaterLevel - 0.15f, T.Size / 2),
         };
+        _water.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
         AddChild(_water);
+        _bed = null; UpdateBed();
+        WaterMat.SetShaderParameter("size", T.Size); WaterMat.SetShaderParameter("level", T.WaterLevel - 0.15f);
         UpdateDirty(int.MaxValue);
+    }
+
+    int _zonesV = -1;
+
+    /// <summary>The ground's height as a texture, so the water knows how deep it is.</summary>
+    void UpdateBed()
+    {
+        _bedDirty = false;
+        var bytes = new byte[T.H.Length * 4];
+        System.Buffer.BlockCopy(T.H, 0, bytes, 0, bytes.Length);
+        var img = Image.CreateFromData(T.Stride, T.Stride, false, Image.Format.Rf, bytes);
+        if (_bed == null) { _bed = ImageTexture.CreateFromImage(img); WaterMat.SetShaderParameter("bed", _bed); }
+        else _bed.Update(img);
     }
 
     /// <summary>Re-meshes changed chunks; at most 'budget' per call.</summary>
     public void UpdateDirty(int budget = 6)
     {
         int n = T.ChunksPerSide;
+        // a field the town has just reached stops being farmed
+        if (_zonesV != _city.Zones.Version)
+        {
+            _zonesV = _city.Zones.Version;
+            if (Land.Claim().Count > 0)
+                foreach (var lot in _city.Zones.Lots.Skip(_lotsSeen).Where(l => l.Alive))
+                {
+                    const float reach = Countryside.FieldW;
+                    int cs = (int)(Terrain.ChunkCells * T.CellSize);
+                    int x0 = Mathf.Clamp((int)(lot.Centre.X - reach) / cs, 0, n - 1), x1 = Mathf.Clamp((int)(lot.Centre.X + reach) / cs, 0, n - 1);
+                    int y0 = Mathf.Clamp((int)(lot.Centre.Y - reach) / cs, 0, n - 1), y1 = Mathf.Clamp((int)(lot.Centre.Y + reach) / cs, 0, n - 1);
+                    for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) T.DirtyChunks[y * n + x] = true;
+                }
+            _lotsSeen = _city.Zones.Lots.Count;
+        }
         for (int i = 0; i < _chunks.Length && budget > 0; i++)
         {
             if (!T.DirtyChunks[i]) continue;
             T.DirtyChunks[i] = false;
             BuildChunk(i % n, i / n);
             budget--;
+            _bedDirty = true;
         }
+        if (_bedDirty && budget > 0) UpdateBed();
     }
+
+    int _lotsSeen;
 
     void BuildChunk(int cx, int cy)
     {
@@ -99,32 +138,10 @@ public partial class TerrainView : Node3D
         float h = (h00 + h10 + h01 + h11) * 0.25f;
         float wl = T.WaterLevel;
         if (hmax < wl) return Pal.Mud;
-        if (hmin < wl + 0.5f) return Pal.Sand;
+        if (hmin < wl + 0.35f) return Pal.Sand;
         float slope = (hmax - hmin) / T.CellSize;
         if (slope > 0.55f) return Pal.Rock;
-        uint hash = Millbrook.Core.Rng.Hash(ix, iy, 7);
-        float x = ix * T.CellSize, y = iy * T.CellSize;
-        float u = x / T.Size, v = y / T.Size;
-        // woodland on higher ground
-        float wood = _noise.Fbm(u * 9, v * 9, 3);
-        if (h > 11 && wood > 0.58f) return Pal.Forest;
-        // hedged patchwork fields on the hillsides
-        if (h > 8.5f && slope < 0.3f)
-        {
-            float jx = (_noise.Noise(u * 20, v * 20) - 0.5f) * 30, jy = (_noise.Noise(u * 20 + 7, v * 20) - 0.5f) * 30;
-            float fx = (x + jx) / 90f, fy = (y + jy) / 64f;
-            int fieldX = Mathf.FloorToInt(fx), fieldY = Mathf.FloorToInt(fy);
-            float bx = fx - fieldX, by = fy - fieldY;
-            if (bx < 0.05f || by < 0.07f) return Pal.Hedge;
-            uint fh = Millbrook.Core.Rng.Hash(fieldX, fieldY, 3) % 9;
-            return fh switch
-            {
-                0 => Pal.Rape, 1 or 2 => Pal.Wheat, 3 => Pal.Plough, 4 => Pal.GrassL,
-                _ => Pal.Grass,
-            };
-        }
-        // gentle, wide changes of green rather than speckles
-        float clump = _noise.Noise(x / 60f, y / 60f);
-        return Pal.GrassD.Lerp(Pal.GrassL, Mathf.Clamp(clump * 1.2f - 0.1f, 0, 1));
+        var (col, crop) = Land.Ground(new System.Numerics.Vector2((ix + 0.5f) * T.CellSize, (iy + 0.5f) * T.CellSize), h, slope);
+        return new Color(col, crop ? 0 : 1);
     }
 }

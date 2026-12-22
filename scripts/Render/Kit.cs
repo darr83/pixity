@@ -236,9 +236,12 @@ public sealed class Kit
     // ---------------------------------------------------------------- colours
 
     static Color H(string h) => new(h);
-    public static readonly Color[] Bricks = { H("b5654a"), H("a85a44"), H("c27a5c"), H("9c5a48"), H("c98f6b"), H("d9b48a") };
+    // the shader draws brick courses and roof tiles on these, told apart by their alpha (see world.gdshader)
+    static Color B(string hex) => new(new Color(hex), Pal.BrickA);
+    static Color T(string hex) => new(new Color(hex), Pal.TileA);
+    public static readonly Color[] Bricks = { B("b5654a"), B("a85a44"), B("c27a5c"), B("9c5a48"), B("c98f6b"), B("d9b48a") };
     public static readonly Color[] Renders = { H("f3efe6"), H("ece4d4"), H("dfe6e4"), H("e9dcc9"), H("d8dfd0"), H("f0e2d0"), H("cfd6dc") };
-    public static readonly Color[] Roofs = { H("4a5260"), H("565d6b"), H("b4573c"), H("7a4f3e"), H("6d7178"), H("3b3f46") };
+    public static readonly Color[] Roofs = { T("4a5260"), T("565d6b"), T("b4573c"), T("7a4f3e"), T("6d7178"), T("3b3f46") };
     public static readonly Color[] Doors = { H("c8382e"), H("1f3a5f"), H("2f6b4f"), H("1d1f24"), H("e0b040"), H("6b8fa3"), H("7b3b5b"), H("f2f2ee"), H("3d6e7a") };
     public static readonly Color[] Frames = { H("f4f4f0"), H("f4f4f0"), H("f4f4f0"), H("ece6d6"), H("8a6a4a"), H("3a3d42") };
     public static readonly Color[] Accents = { H("e8e3d8"), H("4b5a66"), H("d27a4a"), H("6f8f7a"), H("e0b65a"), H("9aa7b3") };

@@ -151,6 +151,11 @@ public partial class Main : Node
             int frames = int.TryParse(args.FirstOrDefault(a => a.StartsWith("--frames="))?.Split('=')[1], out int f) ? f : 600;
             AddChild(new Testing.Benchmark { Game = this, OutFile = file, Quit = args.Contains("--quit"), Frames = frames });
         }
+        else if (args.Any(a => a.StartsWith("--showcase")))
+        {
+            var dir = args.First(a => a.StartsWith("--showcase")).Split('=').ElementAtOrDefault(1) ?? "user://showcase";
+            AddChild(new Testing.Showcase { Game = this, OutDir = dir, Only = args.FirstOrDefault(a => a.StartsWith("--only="))?.Split('=')[1].Split(',') });
+        }
         else if (args.Any(a => a.StartsWith("--artshots")))
         {
             var dir = args.First(a => a.StartsWith("--artshots")).Split('=').ElementAtOrDefault(1) ?? "user://artshots";
@@ -230,10 +235,10 @@ public partial class Main : Node
     void AttachCity(City city)
     {
         City = city;
-        _terrain.Setup(city, _world3d);
+        _terrain.Setup(city);
         _roads.Setup(city, _world3d);
         _buildings.Setup(city, _world3d);
-        _trees.Setup(city, _world3d, _buildings);
+        _trees.Setup(city, _world3d, _buildings, _terrain.Land);
         _traffic.Setup(city);
         _services.Setup(city, _world3d);
         _transport.Setup(city, _world3d, _traffic.Mat);
@@ -245,7 +250,7 @@ public partial class Main : Node
         foreach (var t in ToolList) t.Cancel();
         _roads.Refresh();
         _buildings.RefreshAll();
-        _trees.Refresh();
+        _trees.RefreshAll();
     }
 
     // ---------------------------------------------------------------- saving
@@ -467,41 +472,49 @@ public partial class Main : Node
     void DayNight()
     {
         double h = City.Clock.TimeOfDay / 3600.0;
-        // sunrise ~6:30, sunset ~19:30 in spring
-        float day = Mathf.Clamp((float)Math.Min((h - 5.5) / 2, (20.5 - h) / 2), 0, 1);
-        var dusk = 1 - Mathf.Abs(day - 0.5f) * 2;
+        // light by five in the morning and until about nine at night, so the player always sees what they're building
+        float day = Mathf.SmoothStep(0, 1, Mathf.Clamp((float)Math.Min((h - 4.6) / 2.2, (21.2 - h) / 2.4), 0, 1));
+        float dusk = 1 - Mathf.Abs(day - 0.5f) * 2;
+        // golden light for an hour or two either side
+        float gold = Mathf.Clamp((float)Math.Max(1 - Math.Abs(h - 6.6) / 1.9, 1 - Math.Abs(h - 19.2) / 2.2), 0, 1);
         // the sun stays over the viewer's shoulder whichever way the camera faces, so fronts are always lit;
         // it climbs through the day and drops low at dawn and dusk. The sky light turns blue at night.
-        float arc = Mathf.Clamp((float)((h - 6) / 14.0), 0, 1);
-        _sun.RotationDegrees = new Vector3(-(22 + 30 * Mathf.Sin(arc * Mathf.Pi)), Cam.YawNow + 35 - 30 * (arc - 0.5f), 0);
-        // at night the same light is a dim blue moon; cloud and rain take the edge off the sun, fog greys everything
+        float arc = Mathf.Clamp((float)((h - 5) / 16.0), 0, 1);
+        _sun.RotationDegrees = new Vector3(-(27 + 27 * Mathf.Sin(arc * Mathf.Pi)), Cam.YawNow + 38 - 34 * (arc - 0.5f), 0);
+        // at night the same light is a blue moon; cloud and rain take the edge off the sun, fog greys everything
         var wv = _weather;
         float cloud = wv.Overcast, fog = wv.Fog;
-        _sun.LightEnergy = (1.6f * day + 0.3f * (1 - day)) * (1 - 0.55f * cloud) * (1 - 0.3f * fog);
-        _sun.LightColor = new Color("a4b0c8").Lerp(new Color("fff1dc"), day).Lerp(new Color("ffb070"), dusk * 0.6f * (1 - cloud)).Lerp(new Color("dfe3ea"), cloud * 0.6f);
+        _sun.LightEnergy = Mathf.Lerp(0.42f, 1.22f, day) * (1 - 0.55f * cloud) * (1 - 0.3f * fog);
+        _sun.LightColor = new Color("8fa6e0").Lerp(new Color("fff0d8"), day).Lerp(new Color("ffb878"), gold * 0.55f * day * (1 - cloud)).Lerp(new Color("dfe3ea"), cloud * 0.6f * day);
         _sun.ShadowEnabled = true;
-        _sun.ShadowOpacity = 1 - 0.6f * cloud;
-        _env.AmbientLightColor = new Color("4a5266").Lerp(new Color("c6d4e6"), day).Lerp(new Color("c4c8cf"), cloud * day * 0.7f);
-        _env.AmbientLightEnergy = (0.55f - 0.05f * day) * (1 + 0.45f * cloud);
-        _env.AdjustmentSaturation = 1.08f - 0.28f * cloud - 0.2f * fog;
-        _env.AdjustmentContrast = 1.04f - 0.06f * cloud;
+        _sun.ShadowOpacity = (0.55f + 0.33f * day) * (1 - 0.55f * cloud);
+        _env.AmbientLightColor = new Color("6f82c0").Lerp(new Color("b9d0ee"), day).Lerp(new Color("e2c4b8"), gold * 0.35f * (1 - cloud)).Lerp(new Color("c8ccd3"), cloud * day * 0.7f);
+        _env.AmbientLightEnergy = Mathf.Lerp(0.42f, 0.47f, day) * (1 + 0.4f * cloud);
+        _env.AdjustmentSaturation = 1.10f - 0.28f * cloud - 0.2f * fog;
+        _env.AdjustmentContrast = 1.05f - 0.05f * cloud;
         _env.FogEnabled = fog > 0.02f;
         _env.FogLightColor = new Color("bfc5cc").Lerp(new Color("2a3042"), 1 - day);
         _env.FogDensity = 0.0006f + 0.004f * fog * fog;
         _env.FogSkyAffect = 1;
-        var tint = new Vector3(0.82f, 0.85f, 0.94f).Lerp(new Vector3(1, 1, 1), day);
-        _world3d.SetShaderParameter("tint", tint);
-        _world3d.SetShaderParameter("night", 1 - day);
-        _world3d.SetShaderParameter("snow", wv.SnowCover);
-        _world3d.SetShaderParameter("wet", wv.Rain);
-        _world3d.SetShaderParameter("autumn", wv.Autumn);
-        _world3d.SetShaderParameter("winter", wv.Winter);
+        var tint = new Vector3(0.86f, 0.90f, 1.0f).Lerp(new Vector3(1, 1, 1), day);
+        float night = 1 - day;
+        var skyCol = new Color("9cc4e8").Lerp(new Color("ffd2a4"), gold * 0.5f).Lerp(new Color("c4cad2"), cloud);
+        _world3d.SetShaderParameter("sky", skyCol);
+        foreach (var m in new[] { _world3d, _terrain.Mat })
+        {
+            m.SetShaderParameter("tint", tint);
+            m.SetShaderParameter("snow", wv.SnowCover);
+            m.SetShaderParameter("wet", wv.Rain);
+            m.SetShaderParameter("autumn", wv.Autumn);
+            m.SetShaderParameter("winter", wv.Winter);
+        }
+        _world3d.SetShaderParameter("night", night);
         _traffic.Mat.SetShaderParameter("tint", tint);
-        _traffic.Mat.SetShaderParameter("night", 1 - day);
+        _traffic.Mat.SetShaderParameter("night", night);
         _terrain.WaterMat?.SetShaderParameter("tint", tint);
-        _roads.PoolMat.SetShaderParameter("night", 1 - day);
-        var sky = new Color("1c2440").Lerp(new Color("cfe0ee").Lerp(new Color("b9c0c9"), cloud), day).Lerp(new Color("f0c8a0"), dusk * 0.35f * (1 - cloud));
-        _env.BackgroundColor = sky.Lerp(_env.FogLightColor, fog);
+        _roads.PoolMat.SetShaderParameter("night", night);
+        var back = new Color("1c2440").Lerp(new Color("cfe0ee").Lerp(new Color("b9c0c9"), cloud), day).Lerp(new Color("f0c8a0"), dusk * 0.35f * (1 - cloud));
+        _env.BackgroundColor = back.Lerp(_env.FogLightColor, fog);
     }
 
     // ---------------------------------------------------------------- input

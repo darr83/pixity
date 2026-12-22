@@ -100,6 +100,9 @@ public partial class BuildingView : Node3D
                 float u = 0.25f + (h >> 8) % 50 / 100f;
                 GardenTrees.Add((lot.At(u, 0.88f), lot.Ground, 0.8f + (h >> 16) % 40 / 100f));
             }
+            // shrubs along the back fence and by the front door (small sizes are drawn as bushes)
+            if ((h >> 4) % 100 < 60) GardenTrees.Add((lot.At(0.12f + (h >> 10) % 70 / 100f, 0.95f), lot.Ground, 0.3f + (h >> 18) % 15 / 100f));
+            if (b.Style is Style.Semi or Style.Detached && (h >> 7) % 100 < 55) GardenTrees.Add((lot.At(0.42f + (h >> 13) % 20 / 100f, 0.1f), lot.Ground, 0.25f + (h >> 20) % 10 / 100f));
         }
         TreesVersion++;
     }
