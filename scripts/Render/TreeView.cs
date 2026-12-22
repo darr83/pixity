@@ -29,6 +29,8 @@ public partial class TreeView : Node3D
     List<Plant>[] _wild, _garden;
     MultiMeshInstance3D[][] _drawn;
     bool[] _dirty;
+    int _railV = -1;
+    readonly HashSet<int> _tracksAlive = new();
     int _roadsV = -1, _zonesV = -1, _gardensV = -1, _lotsSeen;
     readonly HashSet<int> _segsAlive = new();
 
@@ -44,6 +46,7 @@ public partial class TreeView : Node3D
         Sow();
         _roadsV = city.Roads.Version; _zonesV = city.Zones.Version; _gardensV = -1;
         _lotsSeen = city.Zones.Lots.Count;
+        _railV = -1; _tracksAlive.Clear();
         _segsAlive.Clear(); foreach (var s in city.Roads.Segments) if (s.Alive) _segsAlive.Add(s.Id);
     }
 
@@ -88,6 +91,18 @@ public partial class TreeView : Node3D
             _roadsV = net.Version;
             foreach (var s in net.Segments)
                 if (s.Alive ? _segsAlive.Add(s.Id) : _segsAlive.Remove(s.Id)) TouchRoad(s);
+        }
+        var rail = _city.Rail.Net;
+        if (_railV != rail.Version)
+        {
+            _railV = rail.Version;
+            foreach (var t in rail.Tracks)
+                if (t.Alive ? _tracksAlive.Add(t.Id) : _tracksAlive.Remove(t.Id))
+                {
+                    var lo = t.Center.P[0]; var hi = lo;
+                    foreach (var p in t.Center.P) { lo = SV2.Min(lo, p); hi = SV2.Max(hi, p); }
+                    Touch(lo, hi);
+                }
         }
         if (_zonesV != zm.Version)
         {
@@ -239,6 +254,7 @@ public partial class TreeView : Node3D
         {
             if (net.NearRoad(w.P, w.Kind >= Hedge ? 1.8f : 2.8f)) continue;
             if (tile >= _side * _side && _onward.Any(o => { var v = w.P - o.at; float t = SV2.Dot(v, o.dir); return t > 0 && (v - o.dir * t).Length() < o.half + 3; })) continue;
+            if (_tracksAlive.Count > 0 && _city.Rail.Net.Occupied(w.P, w.Kind >= Hedge ? 1.5f : 3f)) continue;
             bool taken = false;
             foreach (var l in zm.LotsNear(w.P, 30))
             {

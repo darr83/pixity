@@ -535,6 +535,13 @@ public sealed partial class RoadNetwork
 
     // ---------------------------------------------------------------- heights
 
+    /// <summary>Raises or lowers a junction and ramps the roads into it to match (level crossings meet the track this way).</summary>
+    public void SetNodeHeight(int nodeId, float height)
+    {
+        Nodes[nodeId].Height = height;
+        foreach (var id in Nodes[nodeId].Segs) ComputeProfile(Segments[id]);
+    }
+
     void ComputeProfile(RoadSegment s)
     {
         var P = s.Center.P;

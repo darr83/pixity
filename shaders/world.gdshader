@@ -75,10 +75,10 @@ void fragment() {
 			c *= 0.93 + 0.14 * vnoise(wpos.xz * 0.35) + 0.10 * (vnoise(wpos.xz * 3.1) - 0.5) * visible_at(px, 0.5);
 		} else if (dark > 0.5) {
 			// tarmac: aggregate, patches of wear
-			c *= 0.95 + 0.08 * vnoise(wpos.xz * 0.21) + 0.10 * (hash21(floor(wpos.xz * 6.0)) - 0.5) * visible_at(px, 0.24);
+			c *= 0.95 + 0.08 * vnoise(wpos.xz * 0.21) + 0.12 * (vnoise(wpos.xz * 7.0) - 0.5) * visible_at(px, 0.24);
 			rough = 0.95;
 		} else {
-			c *= 0.96 + 0.07 * vnoise(wpos.xz * 0.6) + 0.05 * (hash21(floor(wpos.xz * 1.6)) - 0.5) * visible_at(px, 0.7);
+			c *= 0.96 + 0.07 * vnoise(wpos.xz * 0.6) + 0.06 * (vnoise(wpos.xz * 4.0) - 0.5) * visible_at(px, 0.35);
 		}
 	} else if (green > 0.4) {
 		// leaves and hedges: dappled

@@ -149,6 +149,24 @@ public static class RailTests
 
     // ---------------------------------------------------------------- stations and depots
 
+    /// <summary>On hilly ground a road is ramped to meet the track, and neither buries the other.</summary>
+    [Test]
+    public static void LevelCrossingsMeetOnHills()
+    {
+        var c = Phase6Tests.Town();
+        DemoRail.Build(c);
+        int seen = 0;
+        foreach (var t in c.Rail.Net.Tracks.Where(t => t.Alive))
+            foreach (var (s, node) in t.Crossings)
+            {
+                seen++;
+                Assert.True(MathF.Abs(c.Roads.Nodes[node].Height - t.HeightAtS(s)) < 0.06f, $"the road meets the track ({c.Roads.Nodes[node].Height:F2} m against {t.HeightAtS(s):F2} m)");
+                for (float q = MathF.Max(0, s - 36); q < MathF.Min(t.Length, s + 36); q += 3)
+                    Assert.True(c.Terrain.HeightAt(t.Center.PointAt(q)) < t.HeightAtS(q) + 0.25f, $"the track isn't buried {q - s:F0} m from the crossing ({c.Terrain.HeightAt(t.Center.PointAt(q)):F2} m of ground, track at {t.HeightAtS(q):F2} m)");
+            }
+        Assert.True(seen > 0, "the demo railway has level crossings");
+    }
+
     [Test]
     public static void StationsDepotsAndTheMainLineBecomeStops()
     {

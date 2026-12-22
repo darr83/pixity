@@ -602,8 +602,34 @@ public sealed class RailNetwork
             if (n.RailCrossing != want) { n.RailCrossing = want; changed = true; }
         }
         foreach (var t in Tracks) t.Crossings.Sort((x, y) => x.s.CompareTo(y.s));
+        changed |= LevelCrossings();
         if (changed) net.Finish();
         return changed;
+    }
+
+    /// <summary>
+    /// Brings each road to the height of the track it crosses. Shaping the ground for the road can bury the
+    /// track either side of it, so the ground is shaped for the track again last.
+    /// </summary>
+    bool LevelCrossings()
+    {
+        bool moved = false;
+        foreach (var t in Tracks)
+            foreach (var (s, node) in t.Crossings)
+            {
+                float h = t.HeightAtS(s);
+                if (MathF.Abs(_c.Roads.Nodes[node].Height - h) < 0.05f) continue;
+                _c.Roads.SetNodeHeight(node, h);
+                moved = true;
+            }
+        if (!moved) return false;
+        foreach (var t in Tracks)
+            foreach (var (s, _) in t.Crossings)
+            {
+                float from = MathF.Max(0, s - 40), to = MathF.Min(t.Length, s + 40);
+                _c.Terrain.FlattenAlong(t.Center.Slice(from, to), q => t.HeightAtS(from + q), HalfWidth + 0.5f, 7f);
+            }
+        return true;
     }
 
     // ---------------------------------------------------------------- signal blocks
